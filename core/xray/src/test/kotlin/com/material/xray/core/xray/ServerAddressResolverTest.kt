@@ -16,9 +16,10 @@ import org.junit.Test
 class ServerAddressResolverTest {
 
     @Test
-    fun `raw endpoint extraction includes proxy addresses and endpoints only`() {
-        val hosts = rawProxyEndpointHosts(
-            """
+    fun `raw configs resolve the hosts of proxy addresses and endpoints only`() = runTest {
+        val resolver = ServerAddressResolver(hostLookup = { listOf("192.0.2.1") })
+        val raw = rawServer("unused").copy(
+            rawConfigJson = """
                 {
                   "outbounds": [
                     {
@@ -42,6 +43,8 @@ class ServerAddressResolverTest {
                 }
             """.trimIndent(),
         )
+
+        val hosts = resolver.resolve(raw).server.bootstrapDnsHosts.keys.toList()
 
         assertEquals(listOf("one.example", "two.example", "internal", "xn--bcher-kva.example"), hosts)
     }

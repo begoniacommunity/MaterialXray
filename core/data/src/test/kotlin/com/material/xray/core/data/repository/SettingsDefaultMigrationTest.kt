@@ -97,31 +97,6 @@ class SettingsDefaultMigrationTest {
     }
 
     @Test
-    fun `future boolean default change migrates matching stored value`() = runTest {
-        val change = settingDefaultChange(
-            revision = 4,
-            key = SettingsRepository.PASSIVE_HEALTH_MONITORING_ENABLED,
-            previousDefault = true,
-        )
-        val migration = SettingsDefaultMigration(currentRevision = 4, changes = listOf(change))
-        val matching = mutablePreferencesOf(
-            SETTINGS_DEFAULTS_REVISION to 3,
-            SettingsRepository.PASSIVE_HEALTH_MONITORING_ENABLED to true,
-        )
-        val different = mutablePreferencesOf(
-            SETTINGS_DEFAULTS_REVISION to 3,
-            SettingsRepository.PASSIVE_HEALTH_MONITORING_ENABLED to false,
-        )
-
-        val migratedMatching = migration.migrate(matching)
-        val migratedDifferent = migration.migrate(different)
-
-        assertNull(migratedMatching[SettingsRepository.PASSIVE_HEALTH_MONITORING_ENABLED])
-        assertFalse(requireNotNull(migratedDifferent[SettingsRepository.PASSIVE_HEALTH_MONITORING_ENABLED]))
-        assertEquals(4, migratedMatching[SETTINGS_DEFAULTS_REVISION])
-    }
-
-    @Test
     fun `migration leaves a resolver list that matches no provider alone`() = runTest {
         val preferences = mutablePreferencesOf(
             SETTINGS_DEFAULTS_REVISION to 3,
@@ -385,16 +360,6 @@ class SettingsDefaultMigrationTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `newer settings revision is rejected instead of downgraded`() {
-        applySettingsDefaultChanges(
-            preferences = mutablePreferencesOf(),
-            sourceRevision = 2,
-            currentRevision = 1,
-            changes = emptyList(),
-        )
-    }
-
-    @Test(expected = IllegalArgumentException::class)
     fun `DataStore lifecycle rejects newer settings revision`() = runTest {
         SettingsDefaultMigration().shouldMigrate(
             mutablePreferencesOf(SETTINGS_DEFAULTS_REVISION to CURRENT_SETTINGS_DEFAULTS_REVISION + 1),
@@ -431,12 +396,7 @@ class SettingsDefaultMigrationTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `negative settings revision is rejected`() {
-        applySettingsDefaultChanges(
-            preferences = mutablePreferencesOf(),
-            sourceRevision = -1,
-            currentRevision = 1,
-            changes = emptyList(),
-        )
+    fun `negative settings revision is rejected`() = runTest {
+        SettingsDefaultMigration().shouldMigrate(mutablePreferencesOf(SETTINGS_DEFAULTS_REVISION to -1))
     }
 }

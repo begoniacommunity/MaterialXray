@@ -438,11 +438,6 @@ internal class UserXrayProcessSupervisor(
     }
 }
 
-internal fun parseStatmResidentPages(line: String?): Long? {
-    if (line == null) return null
-    return parseStatmResidentPages(line.toByteArray(Charsets.US_ASCII), line.length)
-}
-
 private fun readStatmResidentPages(file: File): Long? = FileInputStream(file).use { input ->
     val buffer = ByteArray(STATM_BUFFER_SIZE)
     val length = input.read(buffer)

@@ -54,17 +54,6 @@ class AppRouteAssignmentTest {
         assertFalse(bypass.manual)
     }
 
-    @Test
-    fun isManualRouteOverrideIgnoresDefaultSelectedAssignments() {
-        assertTrue(entity(routeMode = "direct", manual = true).isManualRouteOverride())
-        assertTrue(entity(serverId = 42, routeMode = "server", manual = true).isManualRouteOverride())
-        assertTrue(entity(routeMode = "default_selected", alwaysProxied = true, manual = true).isManualRouteOverride())
-
-        assertFalse(entity(routeMode = "direct", manual = false).isManualRouteOverride())
-        assertFalse(entity(routeMode = "default_selected", manual = true).isManualRouteOverride())
-        assertFalse(entity(routeMode = null, manual = true).isManualRouteOverride())
-    }
-
     private fun entity(
         excluded: Boolean = false,
         serverId: Long? = null,

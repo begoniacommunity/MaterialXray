@@ -200,14 +200,14 @@ class XrayProcessSupervisorTest {
     }
 
     @Test
-    fun `statm parser reads resident pages without splitting the full line`() {
-        assertEquals(15_950L, parseStatmResidentPages("3102804 15950 7671 3740 0 31099 0"))
-        assertEquals(15_950L, parseStatmResidentPages("3102804\t15950\t7671"))
-        val bytes = "3102804 15950 7671\n".toByteArray()
-        assertEquals(15_950L, parseStatmResidentPages(bytes, bytes.size))
-        assertNull(parseStatmResidentPages("3102804"))
-        assertNull(parseStatmResidentPages(bytes, 0))
-        assertNull(parseStatmResidentPages(null))
+    fun `statm parser reads the resident page count`() {
+        fun parse(statm: String): Long? = statm.toByteArray().let { parseStatmResidentPages(it, it.size) }
+
+        assertEquals(15_950L, parse("3102804 15950 7671 3740 0 31099 0"))
+        assertEquals(15_950L, parse("3102804\t15950\t7671"))
+        assertEquals(15_950L, parse("3102804 15950 7671\n"))
+        assertNull(parse("3102804"))
+        assertNull(parseStatmResidentPages(ByteArray(128), -1))
     }
 
     @Test

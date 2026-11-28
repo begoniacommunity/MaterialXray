@@ -247,8 +247,6 @@ internal suspend fun dnsLookupWithFallback(
     return addresses?.takeIf(List<String>::isNotEmpty) ?: fallbackLookup()
 }
 
-internal fun rawProxyEndpointHosts(rawJson: String): List<String> = rawProxyEndpoints(rawJson).hosts
-
 private data class RawProxyEndpoints(
     val hosts: List<String>,
     val ipv6Addresses: List<String>,

@@ -50,9 +50,6 @@ fun AppBypassEntity.routeAssignment(): AppRouteAssignment = when {
     }
 }
 
-fun AppBypassEntity.isManualRouteOverride(): Boolean = manual &&
-    (routeAssignment().mode != AppRouteMode.DefaultSelected || routeAssignment().alwaysProxied)
-
 fun AppRouteAssignment.toAppBypassEntity(
     packageName: String,
     profileId: Int,

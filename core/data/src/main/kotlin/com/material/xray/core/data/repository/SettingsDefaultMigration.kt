@@ -15,12 +15,12 @@ import com.material.xray.core.model.canonicalDnsServers
 
 internal val SETTINGS_DEFAULTS_REVISION = intPreferencesKey("__settings_defaults_revision")
 
-internal interface SettingDefaultChange {
+private interface SettingDefaultChange {
     val revision: Int
     fun apply(preferences: MutablePreferences)
 }
 
-internal fun <T> settingDefaultChange(
+private fun <T> settingDefaultChange(
     revision: Int,
     key: Preferences.Key<T>,
     previousDefault: T,
@@ -32,7 +32,7 @@ internal fun <T> settingDefaultChange(
     }
 }
 
-internal fun <T> removedSettingChange(
+private fun <T> removedSettingChange(
     revision: Int,
     key: Preferences.Key<T>,
 ): SettingDefaultChange = object : SettingDefaultChange {
@@ -43,14 +43,11 @@ internal fun <T> removedSettingChange(
     }
 }
 
-internal class SettingsDefaultMigration(
-    private val currentRevision: Int = CURRENT_SETTINGS_DEFAULTS_REVISION,
-    private val changes: List<SettingDefaultChange> = SETTINGS_DEFAULT_CHANGES,
-) : DataMigration<Preferences> {
+internal class SettingsDefaultMigration : DataMigration<Preferences> {
     override suspend fun shouldMigrate(currentData: Preferences): Boolean {
         val sourceRevision = currentData[SETTINGS_DEFAULTS_REVISION] ?: 0
-        validateSettingsDefaultsRevision(sourceRevision, currentRevision)
-        return sourceRevision < currentRevision
+        validateSettingsDefaultsRevision(sourceRevision)
+        return sourceRevision < CURRENT_SETTINGS_DEFAULTS_REVISION
     }
 
     override suspend fun migrate(currentData: Preferences): Preferences = mutablePreferencesOf()
@@ -59,8 +56,6 @@ internal class SettingsDefaultMigration(
             applySettingsDefaultChanges(
                 preferences = this,
                 sourceRevision = currentData[SETTINGS_DEFAULTS_REVISION] ?: 0,
-                currentRevision = currentRevision,
-                changes = changes,
             )
         }
 
@@ -70,16 +65,14 @@ internal class SettingsDefaultMigration(
 internal fun applySettingsDefaultChanges(
     preferences: MutablePreferences,
     sourceRevision: Int,
-    currentRevision: Int = CURRENT_SETTINGS_DEFAULTS_REVISION,
-    changes: List<SettingDefaultChange> = SETTINGS_DEFAULT_CHANGES,
 ) {
-    validateSettingsDefaultsRevision(sourceRevision, currentRevision)
-    changes
+    validateSettingsDefaultsRevision(sourceRevision)
+    SETTINGS_DEFAULT_CHANGES
         .asSequence()
-        .filter { it.revision > sourceRevision && it.revision <= currentRevision }
+        .filter { it.revision > sourceRevision && it.revision <= CURRENT_SETTINGS_DEFAULTS_REVISION }
         .sortedBy { it.revision }
         .forEach { it.apply(preferences) }
-    preferences[SETTINGS_DEFAULTS_REVISION] = currentRevision
+    preferences[SETTINGS_DEFAULTS_REVISION] = CURRENT_SETTINGS_DEFAULTS_REVISION
 }
 
 internal fun settingsDefaultsRevisionFromBackup(
@@ -96,11 +89,8 @@ internal fun settingsDefaultsRevisionFromBackup(
     0
 }
 
-private fun validateSettingsDefaultsRevision(
-    sourceRevision: Int,
-    currentRevision: Int = CURRENT_SETTINGS_DEFAULTS_REVISION,
-) {
-    require(sourceRevision in 0..currentRevision) {
+private fun validateSettingsDefaultsRevision(sourceRevision: Int) {
+    require(sourceRevision in 0..CURRENT_SETTINGS_DEFAULTS_REVISION) {
         "Unsupported settings defaults revision $sourceRevision"
     }
 }
