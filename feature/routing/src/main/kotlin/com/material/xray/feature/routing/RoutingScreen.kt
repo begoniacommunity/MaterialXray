@@ -430,8 +430,7 @@ private fun rememberRoutingSearch(
             // Another tab may own input focus while this saved search is being reset.
             searchRequested = false
             searchClosing = false
-            rulesSearchQuery.edit { replace(0, length, "") }
-            appsSearchQuery.edit { replace(0, length, "") }
+            clearQueries()
             savedSearchRevision = searchRevision
         }
     }
@@ -440,23 +439,20 @@ private fun rememberRoutingSearch(
         bottomBarVisibility?.value = !searching
         onDispose { bottomBarVisibility?.value = true }
     }
-    var keyboardSeen by remember { mutableStateOf(false) }
-    LaunchedEffect(searching, keyboardVisible, requestRevision) {
-        if (searching && keyboardVisible) keyboardSeen = true
-        if (!keyboardVisible && (keyboardSeen || searchClosing)) {
-            keyboardSeen = false
-            val dismissalRevision = requestRevision
-            // Let the final IME frame settle before rebuilding the app list and restoring bars.
-            withFrameNanos { }
-            if (dismissalRevision != requestRevision) return@LaunchedEffect
-            if (searchClosing) {
-                clearQueries()
-                searchClosing = false
-            } else if (searchRequested && searchQuery.text.isBlank()) {
-                closeSearch()
-            }
-        }
-    }
+    RoutingSearchKeyboardDismissEffect(
+        searching = searching,
+        keyboardVisible = keyboardVisible,
+        requestRevision = requestRevision,
+        currentRequestRevision = { requestRevision },
+        isClosing = { searchClosing },
+        isRequested = { searchRequested },
+        isQueryBlank = { searchQuery.text.isBlank() },
+        onFinishClosing = {
+            clearQueries()
+            searchClosing = false
+        },
+        onCloseSearch = ::closeSearch,
+    )
     BackHandler(enabled = currentSearch && searchRequested) {
         if (keyboardVisible && searchQuery.text.isNotBlank()) {
             focusManager.clearFocus(force = true)
@@ -481,6 +477,36 @@ private fun rememberRoutingSearch(
         },
         close = ::closeSearch,
     )
+}
+
+@Composable
+private fun RoutingSearchKeyboardDismissEffect(
+    searching: Boolean,
+    keyboardVisible: Boolean,
+    requestRevision: Int,
+    currentRequestRevision: () -> Int,
+    isClosing: () -> Boolean,
+    isRequested: () -> Boolean,
+    isQueryBlank: () -> Boolean,
+    onFinishClosing: () -> Unit,
+    onCloseSearch: () -> Unit,
+) {
+    var keyboardSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(searching, keyboardVisible, requestRevision) {
+        if (searching && keyboardVisible) keyboardSeen = true
+        if (!keyboardVisible && (keyboardSeen || isClosing())) {
+            keyboardSeen = false
+            val dismissalRevision = requestRevision
+            // Let the final IME frame settle before rebuilding the app list and restoring bars.
+            withFrameNanos { }
+            if (dismissalRevision != currentRequestRevision()) return@LaunchedEffect
+            if (isClosing()) {
+                onFinishClosing()
+            } else if (isRequested() && isQueryBlank()) {
+                onCloseSearch()
+            }
+        }
+    }
 }
 
 private data class RoutingSearchState(
