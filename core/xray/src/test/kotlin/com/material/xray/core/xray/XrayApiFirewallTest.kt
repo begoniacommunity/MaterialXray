@@ -2,85 +2,95 @@ package com.material.xray.core.xray
 
 import com.material.xray.core.root.RootShell
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class XrayApiFirewallTest {
-    @Test
-    fun `apply installs a UID-restricted atomic replacement`() = runTest {
-        val commands = mutableListOf<String>()
-        val firewall = XrayApiFirewall { command ->
-            commands += command
-            successfulCommand()
+    private val fakeIptables = """
+        iptables() {
+            shift 2
+            [ "$*" = -S ] || echo "$*"
+            [ "$*" = "${'$'}fail" ] && return 1
+            case "$1" in
+                -S) printf '%s\n' "${'$'}state" ;;
+                -N) state+=$'\n'"-N $2" ;;
+                -I) state+=$'\n'"-A OUTPUT -j $5" ;;
+                -D) state=${'$'}{state/$'\n'"-A OUTPUT -j $4"/} ;;
+                -X) state=${'$'}{state/$'\n'"-N $2"/} ;;
+            esac
         }
+        iptables-restore() { cat; }
+    """.trimIndent()
 
-        assertTrue(firewall.apply(port = 48_123, appUid = 10_518))
+    @Test
+    fun `fresh install restricts the API port to the app in one restore`() = runTest {
+        val command = applyCommand()
+        val run = runWithFakeIptables(command, rules = emptyList())
 
-        val command = commands.single()
-        assertTrue(command.contains("refresh_ruleset() { ruleset=\$(iptables -w 2 -S) || return 1; }"))
-        assertTrue(command.contains("refresh_ruleset || exit 1"))
-        assertTrue(command.contains("--dport 48123 -m owner --uid-owner 10518 -j ACCEPT"))
-        assertTrue(command.contains("--dport 48123 -j REJECT"))
-        assertTrue(command.contains("iptables -w 2 -I OUTPUT 1 -j \"\$replacement\""))
-        assertTrue(command.contains("iptables-restore --noflush -w 2"))
-        assertFalse(command.contains("| grep"))
-        assertTrue(ProcessBuilder("sh", "-n", "-c", command).start().waitFor() == 0)
+        assertEquals(0, run.exitCode)
+        assertEquals(
+            listOf(
+                "*filter",
+                "-N mxray_api_10518_a",
+                "-A mxray_api_10518_a -p tcp -d 127.0.0.1 --dport 48123 -m owner --uid-owner 10518 -j ACCEPT",
+                "-A mxray_api_10518_a -p tcp -d 127.0.0.1 --dport 48123 -j REJECT",
+                "-I OUTPUT 1 -j mxray_api_10518_a",
+                "COMMIT",
+            ),
+            run.calls,
+        )
+        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
     }
 
     @Test
-    fun `fresh API firewall uses one restore instead of individual mutations`() = runTest {
-        val command = XrayApiFirewall { successfulCommand() }.buildApplyCommand("mxray_api_10518_a", "mxray_api_10518_b", 48_123, 10_518)
-        val tools = """
-            iptables() { [ "${'$'}*" = '-w 2 -S' ] && { printf '%s\n' '-P OUTPUT ACCEPT'; return 0; }; return 1; }
-            iptables-restore() { cat >/dev/null; return 0; }
-        """.trimIndent()
+    fun `replacing a live chain activates the new one before removing the old`() = runTest {
+        val run = runWithFakeIptables(applyCommand(), rules = listOf("-N mxray_api_10518_a", "-A OUTPUT -j mxray_api_10518_a"))
 
-        assertTrue(ProcessBuilder("bash", "-c", "$tools\n$command").start().waitFor() == 0)
+        assertEquals(0, run.exitCode)
+        assertEquals(
+            listOf(
+                "-N mxray_api_10518_b",
+                "-A mxray_api_10518_b -p tcp -d 127.0.0.1 --dport 48123 -m owner --uid-owner 10518 -j ACCEPT",
+                "-A mxray_api_10518_b -p tcp -d 127.0.0.1 --dport 48123 -j REJECT",
+                "-I OUTPUT 1 -j mxray_api_10518_b",
+                "-D OUTPUT -j mxray_api_10518_a",
+                "-F mxray_api_10518_a",
+                "-X mxray_api_10518_a",
+            ),
+            run.calls,
+        )
     }
 
     @Test
-    fun `apply activates replacement before removing live chain`() = runTest {
-        var command = ""
-        val firewall = XrayApiFirewall { value ->
-            command = value
-            successfulCommand()
-        }
+    fun `a failed replacement removes its partial chain and keeps the live one`() = runTest {
+        val run = runWithFakeIptables(
+            applyCommand(),
+            rules = listOf("-N mxray_api_10518_a", "-A OUTPUT -j mxray_api_10518_a"),
+            failing = "-A mxray_api_10518_b -p tcp -d 127.0.0.1 --dport 48123 -j REJECT",
+        )
 
-        assertTrue(firewall.apply(port = 48_123, appUid = 10_518))
-
-        val activationIndex = command.indexOf("-I OUTPUT 1 -j \"\$replacement\"")
-        val oldChainRemovalIndex = command.lastIndexOf("remove_chain \"\$active\"")
-        assertTrue(activationIndex >= 0)
-        assertTrue(oldChainRemovalIndex > activationIndex)
+        assertNotEquals(0, run.exitCode)
+        assertEquals(
+            listOf(
+                "-N mxray_api_10518_b",
+                "-A mxray_api_10518_b -p tcp -d 127.0.0.1 --dport 48123 -m owner --uid-owner 10518 -j ACCEPT",
+                "-A mxray_api_10518_b -p tcp -d 127.0.0.1 --dport 48123 -j REJECT",
+                "-F mxray_api_10518_b",
+                "-X mxray_api_10518_b",
+            ),
+            run.calls,
+        )
     }
 
     @Test
-    fun `apply command aborts before mutation when inspection fails`() = runTest {
-        var command = ""
-        val firewall = XrayApiFirewall { value ->
-            command = value
-            RootShell.Result(exitCode = 1, output = "", error = "unavailable")
-        }
+    fun `nothing changes when the ruleset cannot be read`() = runTest {
+        val run = runWithFakeIptables(applyCommand(), rules = emptyList(), failing = "-S")
 
-        assertFalse(firewall.apply(port = 48_123, appUid = 10_518))
-
-        assertTrue(command.indexOf("refresh_ruleset || exit 1") < command.indexOf("setup_replacement"))
-    }
-
-    @Test
-    fun `apply command cleans partial replacement on configuration or activation failure`() = runTest {
-        var command = ""
-        val firewall = XrayApiFirewall { value ->
-            command = value
-            successfulCommand()
-        }
-
-        firewall.apply(port = 48_123, appUid = 10_518)
-
-        val cleanup = "remove_chain \"\$replacement\"; exit 1; fi"
-        assertTrue(command.contains(cleanup))
-        assertTrue(command.contains(cleanup))
+        assertNotEquals(0, run.exitCode)
+        assertEquals(emptyList<String>(), run.calls)
     }
 
     @Test
@@ -97,15 +107,43 @@ class XrayApiFirewallTest {
     }
 
     @Test
-    fun `remove handles both UID-scoped chains in one transaction`() {
-        val command = XrayApiFirewall { successfulCommand() }.removeCommand(appUid = 10_518)
+    fun `remove deletes both app chains and leaves other rules alone`() {
+        val run = runWithFakeIptables(
+            XrayApiFirewall { successfulCommand() }.removeCommand(appUid = 10_518),
+            rules = listOf("-N mxray_api_10518_a", "-N mxray_api_10518_b", "-A OUTPUT -j mxray_api_10518_a", "-A OUTPUT -j other"),
+        )
 
-        assertTrue(command.contains("remove_chain mxray_api_10518_a"))
-        assertTrue(command.contains("remove_chain mxray_api_10518_b"))
-        assertTrue(command.contains("remove_chain mxray_api_10518_a || status=1"))
-        assertTrue(command.contains("remove_chain mxray_api_10518_b || status=1"))
-        assertFalse(command.contains("-F OUTPUT") || command.contains("-X OUTPUT"))
+        assertEquals(0, run.exitCode)
+        assertEquals(
+            listOf("-D OUTPUT -j mxray_api_10518_a", "-F mxray_api_10518_a", "-X mxray_api_10518_a", "-F mxray_api_10518_b", "-X mxray_api_10518_b"),
+            run.calls,
+        )
     }
+
+    private suspend fun applyCommand(): String {
+        var command = ""
+        val firewall = XrayApiFirewall { value ->
+            command = value
+            successfulCommand()
+        }
+        assertTrue(firewall.apply(port = 48_123, appUid = 10_518))
+        return command
+    }
+
+    /**
+     * Runs [command] against a fake `iptables` whose ruleset starts as [rules]. Every call but a
+     * listing is printed, [failing] fails, and `iptables-restore` prints its input.
+     */
+    private fun runWithFakeIptables(command: String, rules: List<String>, failing: String = ""): ShellRun {
+        val process = ProcessBuilder("bash", "-c", "$fakeIptables\n$command").apply {
+            environment()["state"] = (listOf("-P OUTPUT ACCEPT") + rules).joinToString("\n")
+            environment()["fail"] = failing
+        }.start()
+        val calls = process.inputStream.bufferedReader().readLines()
+        return ShellRun(process.waitFor(), calls)
+    }
+
+    private data class ShellRun(val exitCode: Int, val calls: List<String>)
 
     private fun successfulCommand() = RootShell.Result(exitCode = 0, output = "", error = "")
 }

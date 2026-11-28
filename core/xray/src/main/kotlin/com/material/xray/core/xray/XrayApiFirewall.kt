@@ -26,7 +26,7 @@ class XrayApiFirewall(
         }
     }
 
-    internal fun buildApplyCommand(chainA: String, chainB: String, port: Int, appUid: Int): String = buildString {
+    private fun buildApplyCommand(chainA: String, chainB: String, port: Int, appUid: Int): String = buildString {
         append(shellHelpers())
         append("; refresh_ruleset || exit 1")
         append("; if ! has_jump $chainA && ! has_jump $chainB && ! chain_exists $chainA && ! chain_exists $chainB")
