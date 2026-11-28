@@ -127,7 +127,10 @@ class TproxyIpv6BlockingTest {
             ip() {
                 case "${'$'}*" in
                     '-6 rule show')
+                        printf '0:\tfrom all lookup local \n'
                         [ -e ${marker.absolutePath} ] || printf '9990:\tfrom all iif lo uidrange 10000-10019 lookup 300 \n'
+                        printf '9990:\tfrom all lookup 52 \n'
+                        printf '15040:\tfrom all fwmark 0x10095/0x1ffff iif lo uidrange 10134-10134 lookup wlan0 \n'
                         ;;
                     '-6 route show table 300')
                         [ -e ${marker.absolutePath} ] || printf 'unreachable default dev lo metric 1024\nthrow fc00::/7 dev lo metric 1024\n'
@@ -147,6 +150,10 @@ class TproxyIpv6BlockingTest {
         assertTrue(recorded, recorded.contains("rule del pref 9990 \tfrom all iif lo uidrange 10000-10019 lookup 300 |"))
         assertTrue(recorded, recorded.contains("route del unreachable default table 300|"))
         assertTrue(recorded, recorded.contains("route del throw fc00::/7 table 300|"))
+
+        val stuckStubs = stubs.replace(": > ${marker.absolutePath}", ":")
+        val stuckExit = ProcessBuilder("bash", "-c", "$stuckStubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
+        assertFalse("Cleanup must fail if our priority 9990 uidrange rule survives", stuckExit == 0)
     }
 
     @Test

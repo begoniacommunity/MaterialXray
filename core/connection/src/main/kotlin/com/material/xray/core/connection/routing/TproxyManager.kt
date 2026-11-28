@@ -890,7 +890,11 @@ class TproxyManager internal constructor(
                     add("case \"\$rules\" in *'fwmark $prefix/$mask'*) false;; esac")
                     add("case \"\$rules\" in *'fwmark $mirrorSelector'*) false;; esac")
                     if (ipCommand == "ip -6") {
-                        add("case \"\$newline\$rules\" in *\"\$newline$priority:\"*'iif lo uidrange '*) false;; esac")
+                        add(
+                            "set -f; old_ifs=\$IFS; IFS=\$newline; matched=; " +
+                                "for line in \$rules; do case \"\$line\" in \"$priority:\"*'iif lo uidrange '*) matched=1; break;; esac; done; " +
+                                "IFS=\$old_ifs; set +f; [ -z \"\$matched\" ]",
+                        )
                     }
                     table?.let { routeTable ->
                         add("routes=\$($ipCommand route show table $routeTable) || false")
