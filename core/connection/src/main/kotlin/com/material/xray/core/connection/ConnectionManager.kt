@@ -538,7 +538,9 @@ class ConnectionManager(
                 retryDelayMs = CONNECTION_STEP_RETRY_DELAY_MS,
                 isSuccessful = { it != null },
                 reported = false,
-                action = { tunGateway.detectPhysicalRoute(tunName) },
+                action = {
+                    if (environment.hasPhysicalNetwork()) tunGateway.detectPhysicalRoute(tunName) else null
+                },
             ),
         )
         if (route == null) {

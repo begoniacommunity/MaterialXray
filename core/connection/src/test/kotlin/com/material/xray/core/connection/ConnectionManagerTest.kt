@@ -1303,6 +1303,19 @@ class ConnectionManagerTest {
     }
 
     @Test
+    fun `root connect waits for network when offline even if a stale default route is present`() = runTest {
+        val harness = Harness()
+        harness.environment.physicalNetworkAvailable = false
+
+        harness.manager.connect(server(), runtimeSettings().copy(rootConnectionBackend = RootConnectionBackend.Tproxy))
+
+        assertEquals(ConnectionState.WaitingForNetwork(server().name), harness.stateCoordinator.state.value)
+        assertTrue(harness.tunGateway.detectedRouteTunNames.isEmpty())
+        assertEquals(0, harness.rootProcess.startCalls)
+        assertFalse(harness.manager.hasTransitionGuard)
+    }
+
+    @Test
     fun `root connect waits for network instead of erroring when offline with no physical route`() = runTest {
         val harness = Harness()
         harness.environment.physicalNetworkAvailable = false
