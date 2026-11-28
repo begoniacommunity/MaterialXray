@@ -180,6 +180,7 @@ class SettingsBackupRoundTripTest {
             "passive_health_monitoring_enabled" to false,
             "auto_connect" to true,
             "bypass_lan" to false,
+            "bypass_captive_portal" to false,
             "tunnel_tethered_clients" to true,
             "device_tunnel" to false,
             "local_proxy_enabled" to true,

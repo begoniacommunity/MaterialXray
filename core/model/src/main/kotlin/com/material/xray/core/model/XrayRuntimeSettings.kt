@@ -12,6 +12,7 @@ data class XrayRuntimeSettings(
     val logLevel: XrayLogLevel,
     val defaultOutbound: XrayOutbound,
     val bypassLan: Boolean,
+    val bypassCaptivePortal: Boolean = true,
     val tunnelTetheredClients: Boolean = false,
     val otherVpnMode: OtherVpnMode = OtherVpnMode.default,
     val allowIpv6: Boolean,

@@ -16,6 +16,7 @@ Tap **Last updated on…** below **GeoIP URL** or **GeoSite URL** to open that a
 | Setting | What it does |
 | --- | --- |
 | **Bypass LAN** | Routes private IPs and LAN domains directly. |
+| **Bypass Wi-Fi login pages** | Lets Android's captive portal sign-in app connect directly so public Wi-Fi login pages can load. Advanced options only. |
 | **Routing policy** | *Subscription provider* (default) applies routing and per-app rules from the selected subscription. *User* keeps your own. |
 | **Default outbound** | Where rootful *Default outbound* app routes go. |
 | **IPv6 connections** | **Off**: IPv4 only. **Auto**: uses IPv6 once a quick check through the server passes. **On**: always prefers IPv6 when the network has it. |

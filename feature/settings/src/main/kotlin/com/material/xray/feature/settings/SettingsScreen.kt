@@ -250,6 +250,7 @@ private fun SettingsScreenContent(
     val useRootService = settings.useRootService
     val rootConnectionBackend = settings.rootConnectionBackend
     val bypassLan = settings.bypassLan
+    val bypassCaptivePortal = settings.bypassCaptivePortal
     val ipv6Mode = settings.ipv6Mode
     val xrayBufferSizeKiB = settings.xrayBufferSizeKiB
     val tunMtu = settings.tunMtu
@@ -587,6 +588,16 @@ private fun SettingsScreenContent(
                             checked = bypassLan,
                             onCheckedChange = { viewModel.setBypassLan(it) },
                         )
+
+                        AnimatedOptionContent(visible = showAdvancedOptions) {
+                            Spacer(Modifier.height(SettingsItemSpacing))
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_bypass_captive_portal_title),
+                                description = stringResource(R.string.settings_bypass_captive_portal_description),
+                                checked = bypassCaptivePortal,
+                                onCheckedChange = viewModel::setBypassCaptivePortal,
+                            )
+                        }
 
                         Spacer(Modifier.height(SettingsFieldSpacing))
                         val ipv6Selectable = isIpv6SelectionEnabled(rootServiceActive, rootConnectionBackend, tproxyCompatibility)

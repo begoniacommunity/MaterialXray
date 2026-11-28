@@ -40,6 +40,7 @@ import com.material.xray.core.connection.routing.TproxyManager
 import com.material.xray.core.connection.routing.TunManager
 import com.material.xray.core.data.repository.ProviderGeoDataManager
 import com.material.xray.core.data.repository.ServerRepository
+import com.material.xray.core.data.repository.SettingsRepository
 import com.material.xray.core.database.dao.AppBypassDao
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.network.loadX509Certificates
@@ -53,10 +54,13 @@ import com.material.xray.core.xray.ProviderGeoDataResolution
 import com.material.xray.core.xray.ServerAddressResolver
 import com.material.xray.core.xray.TproxyPortAllocator
 import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import org.koin.core.annotation.Factory
 
 internal class AndroidConnectionEnvironment(
@@ -113,8 +117,16 @@ internal class AndroidConnectionEnvironment(
 
     // Another app's VPN can be the active network in root mode, so it is skipped for the physical
     // network underneath. Link-local resolvers need a scope Xray cannot express.
+    override fun networkDnsServers(): List<String> = physicalNetworkDnsAddresses()
+        .filterNot { it.isLinkLocalAddress }
+        .mapNotNull { it.hostAddress }
+
+    override fun hasIpv6OnlyNetworkDns(): Boolean = physicalNetworkDnsAddresses().let { servers ->
+        servers.isNotEmpty() && servers.none { it is Inet4Address }
+    }
+
     @Suppress("DEPRECATION") // allNetworks is the only listing of every network, VPNs included.
-    override fun networkDnsServers(): List<String> {
+    private fun physicalNetworkDnsAddresses(): List<InetAddress> {
         val connectivityManager = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
         fun Network.capabilities() = connectivityManager.getNetworkCapabilities(this)
         fun Network.isPhysical() = capabilities()?.let {
@@ -125,8 +137,6 @@ internal class AndroidConnectionEnvironment(
                 .maxByOrNull { it.capabilities()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true }
             ?: return emptyList()
         return connectivityManager.getLinkProperties(network)?.dnsServers.orEmpty()
-            .filterNot { it.isLinkLocalAddress }
-            .mapNotNull { it.hostAddress }
     }
 
     @Suppress("DEPRECATION") // allNetworks is the only listing of every network, VPNs included.
@@ -187,6 +197,7 @@ class ConnectionManagerFactory(
     private val providerGeoDataManager: ProviderGeoDataManager,
     private val appBypassDao: AppBypassDao,
     private val serverRepository: ServerRepository,
+    private val settingsRepository: SettingsRepository,
     private val appInventory: AppInventory,
     private val stateCoordinator: ConnectionStateCoordinator,
     private val log: LogBuffer,
@@ -242,6 +253,7 @@ class ConnectionManagerFactory(
             appInventory = appInventory,
             serverAddressResolver = serverAddressResolver,
             log = log,
+            bypassCaptivePortal = { settingsRepository.bypassCaptivePortal.first() },
         )
         val dependencies = ConnectionManagerDependencies(
             environment = environment,

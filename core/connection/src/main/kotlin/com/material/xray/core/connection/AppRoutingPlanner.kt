@@ -40,6 +40,7 @@ class AppRoutingPlanner(
     private val appInventory: AppInventorySource,
     private val serverAddressResolver: ServerAddressResolver,
     private val log: LogBuffer,
+    private val bypassCaptivePortal: suspend () -> Boolean = { true },
 ) : RoutingPlanBuilder {
     override suspend fun build(
         baseRouteTable: Int,
@@ -61,9 +62,17 @@ class AppRoutingPlanner(
             .map { it.uid }
             .filter { it > 0 }
             .toSet()
-        val routeProfileIds = (appSnapshot.profileIds + assignmentUids.map(::profileIdForUid)).ifEmpty { setOf(0) }
+        val autoBypassUids = if (bypassCaptivePortal()) {
+            appSnapshot.captivePortalLoginUids
+                .asSequence()
+                .filter { it > 0 && it !in assignmentUids }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        val routeProfileIds = (appSnapshot.profileIds + (assignmentUids + autoBypassUids).map(::profileIdForUid)).ifEmpty { setOf(0) }
 
-        val directUids = assignmentsWithUid.directUids()
+        val directUids = assignmentsWithUid.directUids() + autoBypassUids
 
         if (!includeTunRoutes) {
             return emptyPlan(directUids, routeProfileIds)
@@ -73,7 +82,7 @@ class AppRoutingPlanner(
             .filter { it.route.mode == AppRouteMode.DefaultSelected && !it.route.alwaysProxied }
             .map { it.uid }
             .filter { it > 0 }
-            .toSet() + defaultSelectedUidsForUnassignedApps(appSnapshot.apps.map { it.uid }, assignmentUids)
+            .toSet() + defaultSelectedUidsForUnassignedApps(appSnapshot.apps.map { it.uid }, assignmentUids + autoBypassUids)
         val alwaysProxiedUids = assignmentsWithUid
             .filter { it.route.mode == AppRouteMode.DefaultSelected && it.route.alwaysProxied }
             .map { it.uid }

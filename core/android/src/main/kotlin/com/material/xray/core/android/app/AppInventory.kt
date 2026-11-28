@@ -1,9 +1,13 @@
 package com.material.xray.core.android.app
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
@@ -51,13 +55,59 @@ class AppInventory(
 
     suspend fun loadSnapshotWithProgress(onProgress: (processed: Int, total: Int) -> Unit): AppInventorySnapshot = loadSnapshot(includeUiMetadata = true, onProgress = onProgress)
 
-    override suspend fun loadRoutingSnapshot(): RoutableAppSnapshot {
+    override suspend fun loadRoutingSnapshot(): RoutableAppSnapshot = withContext(ioDispatcher) {
         val snapshot = loadSnapshot(includeUiMetadata = false)
-        return RoutableAppSnapshot(
+        val portalPackages = resolveCaptivePortalLoginPackages(context.packageManager)
+        val matchedPackages = mutableSetOf<String>()
+        val portalUids = buildSet {
+            snapshot.apps.forEach { app ->
+                if (app.systemApp && app.packageName in portalPackages && app.uid > 0) {
+                    add(app.uid)
+                    matchedPackages += app.packageName
+                }
+            }
+            (portalPackages - matchedPackages).forEach { packageName ->
+                systemApplicationInfo(context.packageManager, packageName)?.uid?.takeIf { it > 0 }?.let(::add)
+            }
+        }
+        RoutableAppSnapshot(
             apps = snapshot.apps.map { RoutableApp(packageName = it.packageName, profileId = it.profileId, uid = it.uid) },
             profileIds = snapshot.profileIds,
+            captivePortalLoginUids = portalUids,
         )
     }
+
+    override suspend fun captivePortalLoginPackages(): Set<String> = withContext(ioDispatcher) {
+        resolveCaptivePortalLoginPackages(context.packageManager)
+    }
+
+    private fun resolveCaptivePortalLoginPackages(pm: PackageManager): Set<String> {
+        val intent = Intent(ConnectivityManager.ACTION_CAPTIVE_PORTAL_SIGN_IN)
+        val resolved = runCatching {
+            @Suppress("DEPRECATION")
+            val activities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_SYSTEM_ONLY.toLong()),
+                )
+            } else {
+                pm.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY)
+            }
+            activities.mapNotNull { it.activityInfo?.packageName?.takeIf(String::isNotBlank) }
+        }.getOrDefault(emptyList())
+        val knownInstalled = KNOWN_CAPTIVE_PORTAL_LOGIN_PACKAGES.filter { systemApplicationInfo(pm, it) != null }
+        return (resolved + knownInstalled).toSet()
+    }
+
+    private fun systemApplicationInfo(pm: PackageManager, packageName: String): ApplicationInfo? = runCatching {
+        @Suppress("DEPRECATION")
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+        } else {
+            pm.getApplicationInfo(packageName, 0)
+        }
+        info.takeIf { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+    }.getOrNull()
 
     private suspend fun loadSnapshot(
         includeUiMetadata: Boolean,
@@ -188,4 +238,11 @@ class AppInventory(
     private fun UserHandle.identifierOrNull(): Int? = runCatching {
         javaClass.getMethod("getIdentifier").invoke(this) as? Int
     }.getOrNull()
+
+    private companion object {
+        val KNOWN_CAPTIVE_PORTAL_LOGIN_PACKAGES = setOf(
+            "com.google.android.captiveportallogin",
+            "com.android.captiveportallogin",
+        )
+    }
 }

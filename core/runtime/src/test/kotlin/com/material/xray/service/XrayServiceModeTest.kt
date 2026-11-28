@@ -166,4 +166,25 @@ class XrayServiceModeTest {
         assertFalse(shouldRetryWaitingNetworkMatch(attempt = 1, androidInterfaceName = "wlan0", routeDevice = "wlan0"))
         assertFalse(shouldRetryWaitingNetworkMatch(attempt = 1, androidInterfaceName = null, routeDevice = "rmnet_data0"))
     }
+
+    @Test
+    fun `rootless captive portal bypass skips explicitly assigned packages and respects toggle`() {
+        val portals = setOf("com.google.android.captiveportallogin", "com.android.captiveportallogin")
+        assertEquals(
+            setOf("com.android.captiveportallogin"),
+            rootlessCaptivePortalBypassPackages(
+                bypassCaptivePortal = true,
+                portalPackages = portals,
+                assignedPackages = setOf("com.google.android.captiveportallogin"),
+            ),
+        )
+        assertEquals(
+            emptySet<String>(),
+            rootlessCaptivePortalBypassPackages(
+                bypassCaptivePortal = false,
+                portalPackages = portals,
+                assignedPackages = emptySet(),
+            ),
+        )
+    }
 }

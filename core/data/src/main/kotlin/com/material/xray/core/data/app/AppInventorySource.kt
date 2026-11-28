@@ -14,6 +14,7 @@ data class RoutableApp(
 data class RoutableAppSnapshot(
     val apps: List<RoutableApp>,
     val profileIds: Set<Int>,
+    val captivePortalLoginUids: Set<Int> = emptySet(),
 )
 
 /**
@@ -22,4 +23,6 @@ data class RoutableAppSnapshot(
  */
 interface AppInventorySource {
     suspend fun loadRoutingSnapshot(): RoutableAppSnapshot
+
+    suspend fun captivePortalLoginPackages(): Set<String> = emptySet()
 }

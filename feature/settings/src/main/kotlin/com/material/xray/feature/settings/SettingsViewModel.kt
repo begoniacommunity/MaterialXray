@@ -247,6 +247,11 @@ class SettingsViewModel(
         settingsRepo.setBypassLan(enabled)
         reloadActiveConnectionIfConnected()
     }
+    fun setBypassCaptivePortal(enabled: Boolean) = viewModelScope.launch {
+        if (enabled == currentSettings().bypassCaptivePortal) return@launch
+        settingsRepo.setBypassCaptivePortal(enabled)
+        reloadActiveConnectionIfConnected()
+    }
     fun setTunnelTetheredClients(enabled: Boolean) = viewModelScope.launch {
         if (enabled == currentSettings().tunnelTetheredClients) return@launch
         settingsRepo.setTunnelTetheredClients(enabled)

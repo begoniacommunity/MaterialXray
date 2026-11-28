@@ -274,6 +274,72 @@ class AppRoutingPlannerTest {
         assertTrue(plan.proxyRoutes.none { it.inboundTag == "app-in-64" })
     }
 
+    @Test
+    fun `captive portal login app bypasses tunnel unless disabled or explicitly routed`() = runTest {
+        val defaultServer = server("Default", "198.51.100.1")
+        val inventory = FakeAppInventory(
+            apps = listOf(
+                app("com.google.android.captiveportallogin", uid = 10_050),
+                app("ordinary.app", uid = 10_051),
+            ),
+            captivePortalLoginUids = setOf(10_050),
+        )
+
+        val enabledPlan = AppRoutingPlanner(
+            appBypassDao = FakeAppBypassDao(emptyList()),
+            serverRepository = ServerRepository(FakeServerDao()),
+            appInventory = inventory,
+            serverAddressResolver = ServerAddressResolver(),
+            log = LogBuffer(),
+            bypassCaptivePortal = { true },
+        ).build(
+            baseRouteTable = BASE_TABLE,
+            includeProxyRoutes = true,
+            defaultProxyServer = defaultServer,
+        )
+        assertEquals(setOf(10_050), enabledPlan.directUids)
+        assertEquals(setOf(10_051), enabledPlan.tunRoutes.single().uids)
+
+        val disabledPlan = AppRoutingPlanner(
+            appBypassDao = FakeAppBypassDao(emptyList()),
+            serverRepository = ServerRepository(FakeServerDao()),
+            appInventory = inventory,
+            serverAddressResolver = ServerAddressResolver(),
+            log = LogBuffer(),
+            bypassCaptivePortal = { false },
+        ).build(
+            baseRouteTable = BASE_TABLE,
+            includeProxyRoutes = true,
+            defaultProxyServer = defaultServer,
+        )
+        assertEquals(emptySet<Int>(), disabledPlan.directUids)
+        assertEquals(setOf(10_050, 10_051), disabledPlan.tunRoutes.single().uids)
+
+        val explicitOverridePlan = AppRoutingPlanner(
+            appBypassDao = FakeAppBypassDao(
+                listOf(
+                    assignment(
+                        "com.google.android.captiveportallogin",
+                        uid = 10_050,
+                        excluded = false,
+                        routeMode = "default_selected",
+                    ),
+                ),
+            ),
+            serverRepository = ServerRepository(FakeServerDao()),
+            appInventory = inventory,
+            serverAddressResolver = ServerAddressResolver(),
+            log = LogBuffer(),
+            bypassCaptivePortal = { true },
+        ).build(
+            baseRouteTable = BASE_TABLE,
+            includeProxyRoutes = true,
+            defaultProxyServer = defaultServer,
+        )
+        assertEquals(emptySet<Int>(), explicitOverridePlan.directUids)
+        assertEquals(setOf(10_050, 10_051), explicitOverridePlan.tunRoutes.single().uids)
+    }
+
     private class FakeAppBypassDao(
         private val assignments: List<AppBypassEntity>,
     ) : AppBypassDao {
@@ -317,8 +383,13 @@ class AppRoutingPlannerTest {
 
     private class FakeAppInventory(
         private val apps: List<RoutableApp>,
+        private val captivePortalLoginUids: Set<Int> = emptySet(),
     ) : AppInventorySource {
-        override suspend fun loadRoutingSnapshot(): RoutableAppSnapshot = RoutableAppSnapshot(apps = apps, profileIds = setOf(0))
+        override suspend fun loadRoutingSnapshot(): RoutableAppSnapshot = RoutableAppSnapshot(
+            apps = apps,
+            profileIds = setOf(0),
+            captivePortalLoginUids = captivePortalLoginUids,
+        )
     }
 
     private companion object {

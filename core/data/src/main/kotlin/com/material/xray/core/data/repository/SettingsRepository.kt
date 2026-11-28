@@ -57,6 +57,7 @@ data class SettingsSnapshot(
     val useRootService: Boolean,
     val rootConnectionBackend: RootConnectionBackend,
     val bypassLan: Boolean,
+    val bypassCaptivePortal: Boolean = true,
     val tunnelTetheredClients: Boolean,
     val deviceTunnel: Boolean,
     val localProxyEnabled: Boolean,
@@ -122,6 +123,7 @@ class SettingsRepository(
         val PASSIVE_HEALTH_MONITORING_ENABLED = booleanPreferencesKey("passive_health_monitoring_enabled")
         val AUTO_CONNECT = booleanPreferencesKey("auto_connect")
         val BYPASS_LAN = booleanPreferencesKey("bypass_lan")
+        val BYPASS_CAPTIVE_PORTAL = booleanPreferencesKey("bypass_captive_portal")
         val TUNNEL_TETHERED_CLIENTS = booleanPreferencesKey("tunnel_tethered_clients")
         val DEVICE_TUNNEL = booleanPreferencesKey("device_tunnel")
         val LOCAL_PROXY_ENABLED = booleanPreferencesKey("local_proxy_enabled")
@@ -231,6 +233,7 @@ class SettingsRepository(
     }
     val autoConnect: Flow<Boolean> = store.data.map { it[AUTO_CONNECT] ?: false }
     val bypassLan: Flow<Boolean> = store.data.map { it[BYPASS_LAN] ?: true }
+    val bypassCaptivePortal: Flow<Boolean> = store.data.map { it[BYPASS_CAPTIVE_PORTAL] ?: true }
     val tunnelTetheredClients: Flow<Boolean> = store.data.map { it[TUNNEL_TETHERED_CLIENTS] ?: false }
     val deviceTunnel: Flow<Boolean> = store.data.map { it[DEVICE_TUNNEL] ?: true }
 
@@ -433,6 +436,7 @@ class SettingsRepository(
             useRootService = prefs[USE_ROOT_SERVICE] ?: false,
             rootConnectionBackend = RootConnectionBackend.fromValue(prefs[ROOT_CONNECTION_BACKEND]),
             bypassLan = prefs[BYPASS_LAN] ?: true,
+            bypassCaptivePortal = prefs[BYPASS_CAPTIVE_PORTAL] ?: true,
             tunnelTetheredClients = prefs[TUNNEL_TETHERED_CLIENTS] ?: false,
             deviceTunnel = prefs[DEVICE_TUNNEL] ?: true,
             localProxyEnabled = prefs[LOCAL_PROXY_ENABLED] ?: false,
@@ -507,6 +511,7 @@ class SettingsRepository(
             logLevel = xrayLogLevel.first(),
             defaultOutbound = defaultOutbound.first(),
             bypassLan = bypassLan.first(),
+            bypassCaptivePortal = bypassCaptivePortal.first(),
             tunnelTetheredClients = tunnelTetheredClients.first(),
             otherVpnMode = otherVpnMode.first(),
             // Auto is settled per session by the service, which starts from IPv4.
@@ -550,6 +555,7 @@ class SettingsRepository(
     }
     suspend fun setAutoConnect(enabled: Boolean) = store.edit { it[AUTO_CONNECT] = enabled }
     suspend fun setBypassLan(enabled: Boolean) = store.edit { it[BYPASS_LAN] = enabled }
+    suspend fun setBypassCaptivePortal(enabled: Boolean) = store.edit { it[BYPASS_CAPTIVE_PORTAL] = enabled }
     suspend fun setTunnelTetheredClients(enabled: Boolean) = store.edit { it[TUNNEL_TETHERED_CLIENTS] = enabled }
     suspend fun setDeviceTunnel(enabled: Boolean) = store.edit { it[DEVICE_TUNNEL] = enabled }
     suspend fun setLocalProxyEnabled(enabled: Boolean) = store.edit { it[LOCAL_PROXY_ENABLED] = enabled }
@@ -889,6 +895,7 @@ class SettingsRepository(
                 ?.let { prefs[PASSIVE_HEALTH_MONITORING_ENABLED] = it }
             map["auto_connect"]?.let { prefs[AUTO_CONNECT] = it.toBooleanStrictOrNull() ?: false }
             map["bypass_lan"]?.toBooleanStrictOrNull()?.let { prefs[BYPASS_LAN] = it }
+            map["bypass_captive_portal"]?.toBooleanStrictOrNull()?.let { prefs[BYPASS_CAPTIVE_PORTAL] = it }
             map["tunnel_tethered_clients"]
                 ?.toBooleanStrictOrNull()
                 ?.let { prefs[TUNNEL_TETHERED_CLIENTS] = it }

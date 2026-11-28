@@ -57,6 +57,7 @@ import com.material.xray.core.connection.readOutboundTraffic
 import com.material.xray.core.connection.retryNetworkRetarget
 import com.material.xray.core.connection.routing.TproxyCompatibilityDetector
 import com.material.xray.core.connection.routing.TunManager
+import com.material.xray.core.data.app.AppInventorySource
 import com.material.xray.core.data.repository.ProviderRoutingActiveUpdate
 import com.material.xray.core.data.repository.ProviderRoutingCoordinator
 import com.material.xray.core.data.repository.ServerRepository
@@ -142,6 +143,8 @@ class XrayService(
     private val rootShell: RootShell by inject()
 
     private val appBypassDao: AppBypassDao by inject()
+
+    private val appInventory: AppInventorySource by inject()
 
     private val databaseOpenChecker: DatabaseOpenChecker by inject()
 
@@ -2359,6 +2362,18 @@ class XrayService(
 
         addDisallowedPackage(builder, packageName, ignoreMissing = true)
         val appRouteAssignments = withContext(ioDispatcher) { appBypassDao.getAll() }
+        val captivePortalPackages = rootlessCaptivePortalBypassPackages(
+            bypassCaptivePortal = runtimeSettings.bypassCaptivePortal,
+            portalPackages = if (runtimeSettings.bypassCaptivePortal) {
+                appInventory.captivePortalLoginPackages()
+            } else {
+                emptySet()
+            },
+            assignedPackages = appRouteAssignments.map { it.packageName }.toSet(),
+        )
+        captivePortalPackages.forEach { portalPackage ->
+            addDisallowedPackage(builder, portalPackage, ignoreMissing = true)
+        }
         val bypassPackages = appRouteAssignments
             .filter { entity ->
                 when (entity.routeAssignment()) {
@@ -2987,6 +3002,12 @@ class XrayService(
         }
     }
 }
+
+internal fun rootlessCaptivePortalBypassPackages(
+    bypassCaptivePortal: Boolean,
+    portalPackages: Set<String>,
+    assignedPackages: Set<String>,
+): Set<String> = if (bypassCaptivePortal) portalPackages - assignedPackages else emptySet()
 
 internal fun shouldUseRootService(
     requested: Boolean,
