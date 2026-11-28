@@ -392,6 +392,7 @@ class ConnectionManager(
                 bypassLan = runtimeSettings.bypassLan,
                 otherVpnMode = runtimeSettings.otherVpnMode,
                 otherVpnRoutes = environment.otherVpnRoutes(),
+                rejectSystemIpv6Dns = !environment.hasIpv6OnlyNetworkDns(),
             ),
         )
     }

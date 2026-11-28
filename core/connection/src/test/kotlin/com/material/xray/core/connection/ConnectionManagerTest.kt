@@ -695,6 +695,22 @@ class ConnectionManagerTest {
     }
 
     @Test
+    fun `IPv6-disabled TPROXY leaves system IPv6 DNS open only on IPv6-only DNS networks`() = runTest {
+        val harness = Harness()
+        harness.environment.networkDns = listOf("2001:4860:4860::8888")
+        val settings = runtimeSettings().copy(rootConnectionBackend = RootConnectionBackend.Tproxy, allowIpv6 = false)
+
+        harness.manager.connect(server(), settings, preparation = ConnectionPreparation.ReusePreparedRuntime)
+        val connected = harness.stateCoordinator.state.value as ConnectionState.Connected
+        assertEquals(false, harness.stateStore.state?.tproxy?.rejectSystemIpv6Dns)
+
+        harness.environment.networkDns = listOf("192.168.1.1", "2001:db8::1")
+        harness.manager.followOtherVpnRouting(connected, settings)
+        assertEquals(listOf(true), harness.tproxyGateway.updatedStates.map { it.rejectSystemIpv6Dns })
+        assertEquals(true, harness.stateStore.state?.tproxy?.rejectSystemIpv6Dns)
+    }
+
+    @Test
     fun `tethered TPROXY updates upstream without reconnecting`() = runTest {
         val harness = Harness()
         val settings = runtimeSettings().copy(
@@ -1582,6 +1598,7 @@ class ConnectionManagerTest {
             bypassLan: Boolean,
             otherVpnMode: OtherVpnMode,
             otherVpnRoutes: List<String>,
+            rejectSystemIpv6Dns: Boolean,
         ): TproxyTrafficPlan {
             val state = existingState ?: TproxyManager.createRuntimeState(
                 routeTable = routeTable + 200,
@@ -1592,6 +1609,7 @@ class ConnectionManagerTest {
                 bypassLan = bypassLan,
                 otherVpnMode = otherVpnMode,
                 otherVpnRoutes = otherVpnRoutes,
+                rejectSystemIpv6Dns = rejectSystemIpv6Dns,
             )
             return TproxyTrafficPlan(
                 runtimeState = state,

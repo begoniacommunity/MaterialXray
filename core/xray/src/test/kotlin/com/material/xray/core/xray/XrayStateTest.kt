@@ -41,6 +41,9 @@ class XrayStateTest {
         assertNull(state.tproxy?.tetherUpstreamInterface)
         assertTrue(state.tproxy?.bypassLan == true)
         assertFalse(state.tproxy?.ipv6Enabled == true)
+        assertTrue(state.tproxy?.rejectSystemIpv6Dns == true)
+        assertFalse(state.tproxy?.ipv6UnreachableRouting == true)
+        assertFalse(state.tproxy?.hasActiveIpv6UnreachableRouting == true)
     }
 
     @Test

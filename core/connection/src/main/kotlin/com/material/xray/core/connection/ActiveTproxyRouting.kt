@@ -86,9 +86,17 @@ internal class ActiveTproxyRouting(
         val tproxyState = persistedState.tproxy ?: return
         if (tproxyState.otherVpnMode == OtherVpnMode.TunnelInTunnel) {
             syncOtherVpnRules(tproxyState)
-            return
         }
-        val next = tproxyState.followingOtherVpn(environment.otherVpnRoutes())
+        val withVpnRoutes = if (tproxyState.otherVpnMode == OtherVpnMode.TunnelInTunnel) {
+            tproxyState
+        } else {
+            tproxyState.followingOtherVpn(environment.otherVpnRoutes())
+        }
+        val next = if (withVpnRoutes.ipv6Enabled) {
+            withVpnRoutes
+        } else {
+            withVpnRoutes.copy(rejectSystemIpv6Dns = !environment.hasIpv6OnlyNetworkDns())
+        }
         if (next == tproxyState) return
         if (!updateOutput(connectedState, runtimeSettings, persistedState, next)) {
             log.append(LogSource.APP, "Could not follow the other VPN's routes")
@@ -100,6 +108,16 @@ internal class ActiveTproxyRouting(
         if (next.standDownRoutes != tproxyState.standDownRoutes) {
             val routes = next.standDownRoutes.joinToString()
             log.append(LogSource.APP, if (routes.isEmpty()) "No longer standing down for the other VPN" else "Standing down for the other VPN: $routes")
+        }
+        if (next.rejectSystemIpv6Dns != tproxyState.rejectSystemIpv6Dns) {
+            log.append(
+                LogSource.APP,
+                if (next.rejectSystemIpv6Dns) {
+                    "Rejecting system IPv6 DNS so queries use the IPv4 resolver"
+                } else {
+                    "Allowing system IPv6 DNS because the network has no IPv4 resolver"
+                },
+            )
         }
     }
 

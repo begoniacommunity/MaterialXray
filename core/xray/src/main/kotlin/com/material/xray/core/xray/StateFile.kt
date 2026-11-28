@@ -32,10 +32,22 @@ data class TproxyRuntimeState(
     val otherVpnRoutes: List<String> = emptyList(),
     /** What Stand down hands to another VPN claiming the internet: everything it routes, for every app. */
     val standDownRoutes: List<String> = emptyList(),
+    /** Whether IPv6-disabled TPROXY also rejects system-resolver (netd) IPv6 DNS/DoT so it falls back to IPv4. */
+    val rejectSystemIpv6Dns: Boolean = true,
+    /** Whether IPv6-disabled TPROXY installs an unreachable IPv6 policy-routing table for managed apps. */
+    val ipv6UnreachableRouting: Boolean = false,
 ) {
     val tetherIngress: TetherIngressState
         get() = tetherUpstreamInterface?.let { TetherIngressState.Active(it, dynamicLocalAddresses) }
             ?: TetherIngressState.Disabled
+
+    /** Whether IPv6-disabled TPROXY currently enforces an unreachable IPv6 routing table for managed apps. */
+    val hasActiveIpv6UnreachableRouting: Boolean
+        get() = !ipv6Enabled && ipv6UnreachableRouting && standDownRoutes.none { ':' in it && it.endsWith("/0") }
+
+    /** Whether this state installs any `ip -6` policy rules or routes in [routeTable]. */
+    val usesIpv6Routing: Boolean
+        get() = ipv6Enabled || ipv6UnreachableRouting
 
     fun nextTetherChainSlot(): String = if (tetherChainSlot == "a") "b" else "a"
 }

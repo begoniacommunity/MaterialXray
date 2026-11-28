@@ -5,6 +5,7 @@ import com.material.xray.core.connection.routing.TproxyManager
 import com.material.xray.core.connection.routing.TproxyTrafficGroup
 import com.material.xray.core.connection.routing.TproxyTrafficPlan
 import com.material.xray.core.connection.routing.TunManager
+import com.material.xray.core.connection.routing.shouldRejectSystemIpv6Dns
 import com.material.xray.core.model.ActiveBalancerSelection
 import com.material.xray.core.model.ConnectionProgress
 import com.material.xray.core.model.OtherVpnMode
@@ -47,6 +48,9 @@ interface ConnectionEnvironment {
 
     /** The resolvers the current physical network hands out, as plain addresses. */
     fun networkDnsServers(): List<String> = emptyList()
+
+    /** Whether the physical network advertises DNS servers and all of them (including link-local) are IPv6. */
+    fun hasIpv6OnlyNetworkDns(): Boolean = !shouldRejectSystemIpv6Dns(networkDnsServers())
 
     /** Whether Android currently reports any non-VPN physical network with internet capability. */
     fun hasPhysicalNetwork(): Boolean = true
@@ -191,6 +195,7 @@ interface TproxyRoutingGateway {
         bypassLan: Boolean = true,
         otherVpnMode: OtherVpnMode = OtherVpnMode.default,
         otherVpnRoutes: List<String> = emptyList(),
+        rejectSystemIpv6Dns: Boolean = true,
     ): TproxyTrafficPlan
 
     suspend fun localAddressesChanged(): Boolean = false
@@ -221,6 +226,7 @@ class TproxyManagerRoutingGateway(
         bypassLan: Boolean,
         otherVpnMode: OtherVpnMode,
         otherVpnRoutes: List<String>,
+        rejectSystemIpv6Dns: Boolean,
     ): TproxyTrafficPlan {
         val inboundTags = if (appRoutingPlan.proxyRoutes.isEmpty()) {
             appRoutingPlan.proxyServerIds.mapIndexed { index, routeKey ->
@@ -242,6 +248,8 @@ class TproxyManagerRoutingGateway(
         } else {
             false
         }
+        val ipv6UnreachableRouting = existingState?.ipv6UnreachableRouting
+            ?: (!allowIpv6 && manager.supportsIpv6UnreachableRouting())
         val state = existingState ?: TproxyManager.createRuntimeState(
             routeTable = routeTable + TPROXY_ROUTE_TABLE_OFFSET,
             groups = routeIdentities,
@@ -253,6 +261,8 @@ class TproxyManagerRoutingGateway(
             dynamicLocalAddresses = dynamicLocalAddresses,
             otherVpnMode = otherVpnMode,
             otherVpnRoutes = otherVpnRoutes,
+            rejectSystemIpv6Dns = rejectSystemIpv6Dns,
+            ipv6UnreachableRouting = ipv6UnreachableRouting,
         )
         require(state.groups.map { it.routeKey } == routeIdentities.map { it.first }) {
             "TPROXY traffic group topology changed"

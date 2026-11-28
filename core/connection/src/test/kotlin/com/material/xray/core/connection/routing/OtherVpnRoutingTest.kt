@@ -106,9 +106,30 @@ class OtherVpnRoutingTest {
         // With IPv6 off for the core, the other VPN gets IPv6 instead of it being refused.
         assertTrue(
             command.indexOf(ipv6StandDown) in 0 until
-                command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -m owner --uid-owner 10000-99999 -p tcp --dport 53 -j REJECT"),
+                command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 53 -j REJECT"),
         )
         assertFalse(TproxyManager.activationCommand(plan(otherVpnRoutes = listOf("0.0.0.0/0")), APP_UID).contains(standDown))
+    }
+
+    @Test
+    fun `full IPv6 stand down skips IPv6 unreachable policy routing`() {
+        val fullStandDown = plan(
+            otherVpnRoutes = listOf("0.0.0.0/0", "::/0"),
+            otherVpnMode = OtherVpnMode.StandDown,
+            ipv6UnreachableRouting = true,
+        )
+        assertFalse(fullStandDown.runtimeState.hasActiveIpv6UnreachableRouting)
+        assertFalse(TproxyManager.activationCommand(fullStandDown, APP_UID).contains("unreachable default"))
+
+        val halvesStandDown = plan(
+            otherVpnRoutes = listOf("::/1", "8000::/1"),
+            otherVpnMode = OtherVpnMode.StandDown,
+            ipv6UnreachableRouting = true,
+        )
+        assertTrue(halvesStandDown.runtimeState.hasActiveIpv6UnreachableRouting)
+        val halvesCommand = TproxyManager.activationCommand(halvesStandDown, APP_UID)
+        assertTrue(halvesCommand.contains("route replace throw 0:0:0:0:0:0:0:0/1 table 300"))
+        assertTrue(halvesCommand.contains("route replace throw 8000:0:0:0:0:0:0:0/1 table 300"))
     }
 
     @Test
@@ -178,6 +199,7 @@ class OtherVpnRoutingTest {
         allowIpv6: Boolean = false,
         otherVpnRoutes: List<String> = emptyList(),
         otherVpnMode: OtherVpnMode = OtherVpnMode.default,
+        ipv6UnreachableRouting: Boolean = false,
     ): TproxyTrafficPlan {
         val state = TproxyManager.createRuntimeState(
             routeTable = 300,
@@ -186,6 +208,7 @@ class OtherVpnRoutingTest {
             allowIpv6 = allowIpv6,
             otherVpnMode = otherVpnMode,
             otherVpnRoutes = otherVpnRoutes,
+            ipv6UnreachableRouting = ipv6UnreachableRouting,
         )
         return TproxyTrafficPlan(
             runtimeState = state,

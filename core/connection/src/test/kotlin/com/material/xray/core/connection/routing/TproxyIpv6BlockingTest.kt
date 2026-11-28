@@ -1,0 +1,196 @@
+package com.material.xray.core.connection.routing
+
+import com.material.xray.core.root.RootShell
+import java.io.File
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TproxyIpv6BlockingTest {
+    @Test
+    fun `IPv6-only DNS guard keeps netd IPv6 DNS open while rejecting app DNS`() {
+        assertTrue(shouldRejectSystemIpv6Dns(emptyList()))
+        assertTrue(shouldRejectSystemIpv6Dns(listOf("192.168.1.1")))
+        assertTrue(shouldRejectSystemIpv6Dns(listOf("192.168.1.1", "2001:db8::1")))
+        assertFalse(shouldRejectSystemIpv6Dns(listOf("2001:4860:4860::8888", "2001:4860:4860::8844")))
+
+        val command = TproxyManager.activationCommand(plan(rejectSystemIpv6Dns = false), APP_UID)
+        assertFalse(command.contains("ip6tables -w 2 -t filter -A MXOA278b -p udp --dport 53 -j REJECT"))
+        assertFalse(command.contains("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 853 -j REJECT"))
+        val appDnsReject = command.indexOf(
+            "ip6tables -w 2 -t filter -A MXOA278b -m owner --uid-owner 10000-99999 -p udp --dport 53 " +
+                "-j REJECT --reject-with icmp6-no-route",
+        )
+        val ulaReturn = command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -d fc00::/7 -j RETURN")
+        assertTrue(appDnsReject in 0..<ulaReturn)
+    }
+
+    @Test
+    fun `IPv6 unreachable routing adds uidrange rules and LAN throws on activation`() {
+        val command = TproxyManager.activationCommand(plan(ipv6UnreachableRouting = true), APP_UID)
+
+        assertTrue(command.contains("route replace unreachable default table 300"))
+        assertTrue(command.contains("route replace throw ff00::/8 table 300"))
+        assertTrue(command.contains("route replace throw fc00::/7 table 300"))
+        assertTrue(command.contains("route replace throw fe80::/10 table 300"))
+        assertTrue(command.contains("rule add iif lo uidrange 10000-10019 table 300 pref 9990"))
+        assertTrue(command.contains("rule add iif lo uidrange 10021-10122 table 300 pref 9990"))
+        assertTrue(command.contains("rule add iif lo uidrange 10124-99999 table 300 pref 9990"))
+        assertTrue(command.contains("| ip -6 -batch -"))
+
+        val noLanBypass = TproxyManager.activationCommand(
+            plan(bypassLan = false, ipv6UnreachableRouting = true),
+            APP_UID,
+        )
+        assertTrue(noLanBypass.contains("route replace throw ff00::/8 table 300"))
+        assertFalse(noLanBypass.contains("route replace throw fc00::/7 table 300"))
+        assertFalse(noLanBypass.contains("route replace throw fe80::/10 table 300"))
+    }
+
+    @Test
+    fun `IPv6 unreachable routing updates rules on live app-routing changes and verifies health`() {
+        val updatedPlan = plan(ipv6UnreachableRouting = true)
+        val updateCommand = TproxyManager.updateCommand(updatedPlan, APP_UID, TproxyManager.SLOT_A, TproxyManager.SLOT_B)
+        val log = File.createTempFile("v6-update", ".log").apply { deleteOnExit() }
+        val stubs = """
+            iptables() { :; }
+            ip6tables() { :; }
+            ip() {
+                case "${'$'}*" in
+                    '-6 rule show')
+                        printf '9990:\tfrom all iif lo uidrange 10000-99999 lookup 300 \n'
+                        printf '9990:\tfrom all iif lo uidrange 10000-99999 lookup 3000 \n'
+                        ;;
+                    '-6 route show table 300')
+                        printf 'unreachable default dev lo metric 1024 pref medium\n'
+                        printf 'throw fc00::/7 dev lo metric 1024 pref medium\n'
+                        ;;
+                    '-6 -force -batch -')
+                        echo "del: ${'$'}(cat | tr '\n' '|')" >> ${log.absolutePath}
+                        ;;
+                    '-6 -batch -')
+                        echo "add: ${'$'}(cat | tr '\n' '|')" >> ${log.absolutePath}
+                        ;;
+                esac
+            }
+        """.trimIndent()
+
+        assertEquals(0, ProcessBuilder("sh", "-c", "$stubs\n$updateCommand").start().waitFor())
+        val recorded = log.readText()
+        assertTrue(
+            recorded,
+            recorded.contains(
+                "del: rule del pref 9990 \tfrom all iif lo uidrange 10000-99999 lookup 300 |" +
+                    "route del unreachable default table 300|route del throw fc00::/7 table 300|",
+            ),
+        )
+        assertFalse(recorded, recorded.contains("lookup 3000"))
+        assertTrue(recorded, recorded.contains("add: route replace unreachable default table 300|"))
+        assertTrue(recorded, recorded.contains("rule add iif lo uidrange 10000-10019 table 300 pref 9990"))
+
+        val healthCommand = TproxyManager(APP_UID) { RootShell.Result(0, "", "") }
+            .healthCheckCommand(updatedPlan.runtimeState)
+        val healthStubs = """
+            iptables() { printf '%s\n' '-A OUTPUT -j MXO278b' '-A PREROUTING -j MXP278b'; }
+            ip6tables() { echo '-A OUTPUT -j MXO278b'; }
+            ip() {
+                case "${'$'}*" in
+                    'rule show') echo '9990: from all fwmark 0x10000000/0x10000000 lookup 300';;
+                    'route show table 300') echo 'local default dev lo table 300';;
+                    '-6 rule show pref 9990') echo '9990: from all iif lo uidrange 10000-10019 lookup 300';;
+                    '-6 route show table 300') printf 'unreachable default table 300\nthrow fc00::/7 table 300\n';;
+                esac
+            }
+            ss() {
+                case "${'$'}1" in
+                    -lnt) printf '%s\n' 'LISTEN 0 5 127.0.0.1:48321 0.0.0.0:*' 'LISTEN 0 5 127.0.0.1:48322 0.0.0.0:*';;
+                    -lnu) printf '%s\n' 'UNCONN 0 0 127.0.0.1:48321 0.0.0.0:*' 'UNCONN 0 0 127.0.0.1:48322 0.0.0.0:*';;
+                esac
+            }
+        """.trimIndent()
+        assertEquals(0, ProcessBuilder("sh", "-c", "$healthStubs\n$healthCommand").start().waitFor())
+        val missingV6Rule = healthStubs.replace("echo '9990: from all iif lo uidrange 10000-10019 lookup 300'", ":")
+        assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6Rule\n$healthCommand").start().waitFor())
+        val missingV6Route = healthStubs.replace("unreachable default table 300", "throw fc00::/7 table 300")
+        assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6Route\n$healthCommand").start().waitFor())
+    }
+
+    @Test
+    fun `cleanup removes IPv6 unreachable uidrange rules and owned routes`() {
+        val log = File.createTempFile("v6-cleanup", ".log").apply { deleteOnExit() }
+        val marker = File(log.absolutePath + ".done")
+        val stubs = """
+            iptables() { :; }
+            ip6tables() { :; }
+            ip() {
+                case "${'$'}*" in
+                    '-6 rule show')
+                        [ -e ${marker.absolutePath} ] || printf '9990:\tfrom all iif lo uidrange 10000-10019 lookup 300 \n'
+                        ;;
+                    '-6 route show table 300')
+                        [ -e ${marker.absolutePath} ] || printf 'unreachable default dev lo metric 1024\nthrow fc00::/7 dev lo metric 1024\n'
+                        ;;
+                    '-6 -force -batch -')
+                        echo "${'$'}(cat | tr '\n' '|')" >> ${log.absolutePath}
+                        : > ${marker.absolutePath}
+                        ;;
+                esac
+            }
+        """.trimIndent()
+
+        val exitCode = ProcessBuilder("bash", "-c", "$stubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
+        marker.delete()
+        assertEquals(0, exitCode)
+        val recorded = log.readText()
+        assertTrue(recorded, recorded.contains("rule del pref 9990 \tfrom all iif lo uidrange 10000-10019 lookup 300 |"))
+        assertTrue(recorded, recorded.contains("route del unreachable default table 300|"))
+        assertTrue(recorded, recorded.contains("route del throw fc00::/7 table 300|"))
+    }
+
+    @Test
+    fun `supportsIpv6UnreachableRouting caches probe verdict`() = runTest {
+        val commands = mutableListOf<String>()
+        val manager = TproxyManager(APP_UID) { command ->
+            commands += command
+            RootShell.Result(0, "", "")
+        }
+
+        assertTrue(manager.supportsIpv6UnreachableRouting())
+        assertTrue(manager.supportsIpv6UnreachableRouting())
+        assertEquals(1, commands.size)
+        assertTrue(commands.single().contains("ip -6 route replace unreachable default"))
+        assertTrue(commands.single().contains("ip -6 route replace throw fc00::/7"))
+        assertTrue(commands.single().contains("ip -6 rule add iif lo uidrange"))
+    }
+
+    private fun plan(
+        bypassLan: Boolean = true,
+        rejectSystemIpv6Dns: Boolean = true,
+        ipv6UnreachableRouting: Boolean = false,
+    ): TproxyTrafficPlan {
+        val state = TproxyManager.createRuntimeState(
+            routeTable = 300,
+            groups = listOf(Long.MAX_VALUE to "tproxy-in-default", 7L to "app-in-7"),
+            ports = listOf(48_321, 48_322),
+            allowIpv6 = false,
+            bypassLan = bypassLan,
+            rejectSystemIpv6Dns = rejectSystemIpv6Dns,
+            ipv6UnreachableRouting = ipv6UnreachableRouting,
+        )
+        return TproxyTrafficPlan(
+            runtimeState = state,
+            groups = listOf(
+                TproxyTrafficGroup(state.groups[0], emptySet(), isBase = true),
+                TproxyTrafficGroup(state.groups[1], setOf(10_030)),
+            ),
+            bypassUids = setOf(APP_UID, 10_020),
+            routeProfileIds = setOf(0),
+        )
+    }
+
+    private companion object {
+        const val APP_UID = 10_123
+    }
+}

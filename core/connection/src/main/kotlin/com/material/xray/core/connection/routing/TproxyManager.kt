@@ -41,6 +41,7 @@ class TproxyManager internal constructor(
     private var activationAppliedAtomically = false
     private val localAddressTracker = LocalAddressChangeTracker()
     private var dynamicLocalAddresses = false
+    private var ipv6UnreachableRoutingSupported: Boolean? = null
 
     internal suspend fun readLocalAddresses(includeIpv6: Boolean): List<String> = LocalAddresses.read(includeIpv6, executeCommand)
 
@@ -52,6 +53,13 @@ class TproxyManager internal constructor(
     suspend fun supportsDynamicLocalAddresses(includeIpv6: Boolean): Boolean {
         val tools = if (includeIpv6) FirewallCommands.tools else listOf(IPV4)
         return tools.all { tool -> executeCommand(localAddressMatchProbeCommand(tool, appUid)).isSuccess }
+    }
+
+    suspend fun supportsIpv6UnreachableRouting(): Boolean {
+        ipv6UnreachableRoutingSupported?.let { return it }
+        return executeCommand(ipv6UnreachableRoutingProbeCommand()).isSuccess.also { supported ->
+            ipv6UnreachableRoutingSupported = supported
+        }
     }
 
     private fun localAddressMatchProbeCommand(tool: String, appUid: Int): String {
@@ -356,6 +364,11 @@ class TproxyManager internal constructor(
                 add("printf '%s\\n' \"\$rules6\" | grep -Eq 'fwmark $mark.*lookup ${state.routeTable}([[:space:]]|$)'")
                 add("routes6=\$(ip -6 route show table ${state.routeTable})")
                 add("printf '%s\\n' \"\$routes6\" | grep -Eq '^local default dev lo([[:space:]]|$)'")
+            } else if (state.hasActiveIpv6UnreachableRouting) {
+                add("rules6=\$(ip -6 rule show pref ${state.rulePriority})")
+                add("printf '%s\\n' \"\$rules6\" | grep -Eq 'iif lo uidrange .*lookup ${state.routeTable}([[:space:]]|$)'")
+                add("routes6=\$(ip -6 route show table ${state.routeTable})")
+                add("printf '%s\\n' \"\$routes6\" | grep -Eq '^unreachable default([[:space:]]|$)'")
             }
             addAll(listenerChecks(state))
         }.shellAnd()
@@ -385,10 +398,10 @@ class TproxyManager internal constructor(
 
     private fun activationInspectionCommand(state: TproxyRuntimeState): String = buildList {
         add("ip rule show")
-        if (state.ipv6Enabled) add("ip -6 rule show")
+        if (state.usesIpv6Routing) add("ip -6 rule show")
         add("printf '\\n$ACTIVATION_INSPECTION_SEPARATOR\\n'")
         add("ip route show table ${state.routeTable}")
-        if (state.ipv6Enabled) add("ip -6 route show table ${state.routeTable}")
+        if (state.usesIpv6Routing) add("ip -6 route show table ${state.routeTable}")
     }.joinToString(" && ")
 
     internal fun guardRemovalRestoreCommand(includeFilterTables: Boolean): String {
@@ -451,6 +464,8 @@ class TproxyManager internal constructor(
             dynamicLocalAddresses: Boolean = false,
             otherVpnMode: OtherVpnMode = OtherVpnMode.default,
             otherVpnRoutes: List<String> = emptyList(),
+            rejectSystemIpv6Dns: Boolean = true,
+            ipv6UnreachableRouting: Boolean = false,
         ): TproxyRuntimeState {
             require(groups.isNotEmpty())
             require(groups.size == ports.size)
@@ -478,6 +493,8 @@ class TproxyManager internal constructor(
                 localAddresses = localAddresses,
                 dynamicLocalAddresses = dynamicLocalAddresses,
                 otherVpnMode = otherVpnMode,
+                rejectSystemIpv6Dns = rejectSystemIpv6Dns,
+                ipv6UnreachableRouting = ipv6UnreachableRouting && !allowIpv6,
             ).followingOtherVpn(otherVpnRoutes)
         }
 
@@ -487,7 +504,7 @@ class TproxyManager internal constructor(
 
         fun activationCommand(plan: TproxyTrafficPlan, appUid: Int): String {
             validatePlan(plan, appUid)
-            return (routingActivationCommands(plan) + firewallActivationCommands(plan, appUid).flatMap { it.commands })
+            return (routingActivationCommands(plan, appUid) + firewallActivationCommands(plan, appUid).flatMap { it.commands })
                 .shellAnd()
         }
 
@@ -495,7 +512,7 @@ class TproxyManager internal constructor(
             validatePlan(plan, appUid)
             val restores = firewallActivationCommands(plan, appUid)
             val activation = buildList {
-                addAll(routingActivationCommands(plan))
+                addAll(routingActivationCommands(plan, appUid))
                 restores.forEach { restore ->
                     add(restore.command())
                 }
@@ -570,7 +587,7 @@ class TproxyManager internal constructor(
             }
         }
 
-        private fun routingActivationCommands(plan: TproxyTrafficPlan): List<String> {
+        private fun routingActivationCommands(plan: TproxyTrafficPlan, appUid: Int): List<String> {
             val state = plan.runtimeState
             val markPrefix = hex(state.markPrefix)
             val markMask = hex(state.markMask)
@@ -580,6 +597,8 @@ class TproxyManager internal constructor(
                 if (state.ipv6Enabled) {
                     add("ip -6 route replace local ::/0 dev lo table ${state.routeTable}")
                     add("ip -6 rule add fwmark $markPrefix/$markMask table ${state.routeTable} pref ${state.rulePriority}")
+                } else {
+                    ipv6UnreachableSetup(plan, appUid)?.let(::add)
                 }
             }
         }
@@ -620,6 +639,9 @@ class TproxyManager internal constructor(
                 commands += buildOutputUpdateCommands(IPV6, names, plan, appUid, currentSlot, nextSlot)
             } else {
                 commands += buildIpv6RejectUpdateCommands(names, plan, appUid, currentSlot, nextSlot)
+                if (plan.runtimeState.ipv6UnreachableRouting) {
+                    commands += ipv6UnreachableUpdate(plan, appUid)
+                }
             }
             return commands.shellAnd()
         }
@@ -733,7 +755,25 @@ class TproxyManager internal constructor(
                 commands += ruleCheckFunction("v6", "$IPV6 -t filter -S")
                 commands += hasV6("OUTPUT -j ${names.output}")
                 commands += hasV6("${names.output} -j ${names.slot(state.outputChainSlot)}")
+                commands += hasV6("${names.slot(state.outputChainSlot)} -m owner --gid-owner $appUid -j RETURN")
+                if (state.rejectSystemIpv6Dns) {
+                    for (protocol in listOf("tcp", "udp")) {
+                        commands += hasV6(
+                            "${names.slot(state.outputChainSlot)} -p $protocol -m $protocol --dport 53 " +
+                                "-j REJECT --reject-with icmp6-no-route",
+                        )
+                    }
+                    commands += hasV6(
+                        "${names.slot(state.outputChainSlot)} -p tcp -m tcp --dport 853 " +
+                            "-j REJECT --reject-with icmp6-no-route",
+                    )
+                }
                 commands += "case \"\$v6_slot_rules\" in *'--reject-with icmp6-no-route'*) true;; *) false;; esac"
+                if (state.hasActiveIpv6UnreachableRouting) {
+                    commands += "ip -6 rule show pref ${state.rulePriority} | " +
+                        "grep -Eq 'iif lo uidrange .*lookup ${state.routeTable}([[:space:]]|$)'"
+                    commands += "ip -6 route show table ${state.routeTable} | grep -Eq '^unreachable default([[:space:]]|$)'"
+                }
             }
             state.tetherUpstreamInterface?.let { upstream ->
                 val tetherChain = names.tetherSlot(state.tetherChainSlot)
@@ -849,6 +889,9 @@ class TproxyManager internal constructor(
                     add("rules=\$($ipCommand rule show) || false")
                     add("case \"\$rules\" in *'fwmark $prefix/$mask'*) false;; esac")
                     add("case \"\$rules\" in *'fwmark $mirrorSelector'*) false;; esac")
+                    if (ipCommand == "ip -6") {
+                        add("case \"\$newline\$rules\" in *\"\$newline$priority:\"*'iif lo uidrange '*) false;; esac")
+                    }
                     table?.let { routeTable ->
                         add("routes=\$($ipCommand route show table $routeTable) || false")
                         add("[ -z \"\$routes\" ]")
@@ -1264,20 +1307,35 @@ class TproxyManager internal constructor(
             plan: TproxyTrafficPlan,
             appUid: Int,
         ): List<String> = buildList {
+            val reject = "REJECT --reject-with icmp6-no-route"
+            add("$IPV6 -t filter -A $chain -m owner --gid-owner $appUid -j RETURN")
             add("$IPV6 -t filter -A $chain -m owner --uid-owner $appUid -j RETURN")
-            uidRanges(plan.bypassUids - appUid).forEach { range ->
-                add("$IPV6 -t filter -A $chain -m owner --uid-owner ${range.asArgument()} -j RETURN")
+            outputReturnedCidrs(IPV6).forEach { cidr ->
+                add("$IPV6 -t filter -A $chain -d $cidr -j RETURN")
             }
             // With IPv6 off for the core, what Stand down hands over goes to the other VPN instead of being refused.
             plan.runtimeState.standDownRoutes.filter { ':' in it }.forEach { cidr ->
                 add("$IPV6 -t filter -A $chain -d $cidr -j RETURN")
             }
+            uidRanges(plan.bypassUids - appUid).forEach { range ->
+                add("$IPV6 -t filter -A $chain -m owner --uid-owner ${range.asArgument()} -j RETURN")
+            }
+            // Android's system resolver (netd) runs outside managed app UIDs. Rejecting its IPv6
+            // DNS/DoT forces fallback to IPv4 (which TPROXY captures), except on IPv6-only-DNS
+            // networks (e.g. 464XLAT) where no IPv4 resolver exists.
+            if (plan.runtimeState.rejectSystemIpv6Dns) {
+                for (protocol in listOf("tcp", "udp")) {
+                    add("$IPV6 -t filter -A $chain -p $protocol --dport 53 -j $reject")
+                }
+                add("$IPV6 -t filter -A $chain -p tcp --dport 853 -j $reject")
+            }
             if (plan.runtimeState.bypassLan) {
-                val reject = "REJECT --reject-with icmp6-no-route"
-                plan.routeProfileIds.toSortedSet().forEach { profileId ->
-                    val profile = appUidRangeForProfile(profileId).asArgument()
-                    for (protocol in listOf("tcp", "udp")) {
-                        add("$IPV6 -t filter -A $chain -m owner --uid-owner $profile -p $protocol --dport 53 -j $reject")
+                if (!plan.runtimeState.rejectSystemIpv6Dns) {
+                    plan.routeProfileIds.toSortedSet().forEach { profileId ->
+                        val profile = appUidRangeForProfile(profileId).asArgument()
+                        for (protocol in listOf("tcp", "udp")) {
+                            add("$IPV6 -t filter -A $chain -m owner --uid-owner $profile -p $protocol --dport 53 -j $reject")
+                        }
                     }
                 }
                 plan.groups.filter { it.isForced }.forEach { group ->
@@ -1292,7 +1350,7 @@ class TproxyManager internal constructor(
             plan.routeProfileIds.toSortedSet().forEach { profileId ->
                 add(
                     "$IPV6 -t filter -A $chain -m owner --uid-owner ${appUidRangeForProfile(profileId).asArgument()} " +
-                        "-j REJECT --reject-with icmp6-no-route",
+                        "-j $reject",
                 )
             }
         }
@@ -1599,6 +1657,93 @@ private data class BatchedDeletion(
 )
 
 /**
+ * Whether IPv6-disabled TPROXY should reject system-resolver (netd) IPv6 DNS/DoT so queries fall
+ * back to IPv4. False only when the physical network advertises DNS servers and every one of them
+ * is IPv6 (e.g. cellular 464XLAT), where rejecting IPv6 DNS would leave netd with no fallback.
+ */
+fun shouldRejectSystemIpv6Dns(networkDnsServers: List<String>): Boolean = networkDnsServers.isEmpty() || networkDnsServers.any { ':' !in it }
+
+private const val IPV6_UNREACHABLE_PROBE_TABLE = 19_600
+private const val IPV6_UNREACHABLE_PROBE_PRIORITY = 9_989
+private const val IPV6_UNREACHABLE_PROBE_UID = 99_998
+
+internal fun ipv6UnreachableRoutingProbeCommand(): String {
+    val table = IPV6_UNREACHABLE_PROBE_TABLE
+    val priority = IPV6_UNREACHABLE_PROBE_PRIORITY
+    val uidRange = "$IPV6_UNREACHABLE_PROBE_UID-$IPV6_UNREACHABLE_PROBE_UID"
+    return "[ -z \"\$(ip -6 rule show pref $priority 2>/dev/null)\" ] && " +
+        "[ -z \"\$(ip -6 route show table $table 2>/dev/null)\" ] && " +
+        "{ ip -6 route replace unreachable default table $table && " +
+        "ip -6 route replace throw fc00::/7 table $table && " +
+        "ip -6 rule add iif lo uidrange $uidRange table $table pref $priority; " +
+        "result=\$?; " +
+        "ip -6 rule del pref $priority iif lo uidrange $uidRange table $table 2>/dev/null || true; " +
+        "ip -6 route del throw fc00::/7 table $table 2>/dev/null || true; " +
+        "ip -6 route del unreachable default table $table 2>/dev/null || true; " +
+        "[ \$result -eq 0 ]; }"
+}
+
+private fun ipv6UnreachableSetup(plan: TproxyTrafficPlan, appUid: Int): String? {
+    val state = plan.runtimeState
+    if (!state.hasActiveIpv6UnreachableRouting) return null
+    val ranges = routedUidRanges(plan.bypassUids + appUid, plan.routeProfileIds)
+    if (ranges.isEmpty()) return null
+    val table = state.routeTable
+    val priority = state.rulePriority
+    val throwCidrs = buildList {
+        add("ff00::/8")
+        if (state.bypassLan) addAll(listOf("fc00::/7", "fe80::/10"))
+        addAll(state.standDownRoutes.filter { ':' in it })
+    }.distinct()
+    val batch = buildList {
+        add("route replace unreachable default table $table")
+        throwCidrs.forEach { cidr -> add("route replace throw $cidr table $table") }
+        ranges.forEach { range ->
+            add("rule add iif lo uidrange ${range.first}-${range.last} table $table pref $priority")
+        }
+    }.joinToString("\n")
+    return "printf '%s\\n' ${shellQuote(batch)} | ip -6 -batch -"
+}
+
+private fun ipv6UnreachableUpdate(plan: TproxyTrafficPlan, appUid: Int): String {
+    val state = plan.runtimeState
+    val priority = state.rulePriority
+    val table = state.routeTable
+    val removeOld = "newline='\n'; ip_rules=\$(ip -6 rule show 2>/dev/null) || exit 1; " +
+        "ip_routes=\$(ip -6 route show table $table 2>/dev/null) || exit 1; " +
+        "ip_batch=; set -f; ip_ifs=\$IFS; IFS=\$newline; " +
+        "for line in \$ip_rules; do case \" \$line \" in " +
+        "\" $priority:\"*\"iif lo uidrange \"*\" lookup $table \"*) " +
+        "ip_batch=\"\${ip_batch}rule del pref $priority \${line#*:}\$newline\";; esac; done; " +
+        "for rline in \$ip_routes; do case \"\$rline\" in " +
+        "'unreachable default'*) ip_batch=\"\${ip_batch}route del unreachable default table $table\$newline\";; " +
+        "'throw '*) rdest=\${rline#throw }; rdest=\${rdest%% *}; " +
+        "ip_batch=\"\${ip_batch}route del throw \$rdest table $table\$newline\";; esac; done; " +
+        "IFS=\$ip_ifs; set +f; " +
+        "[ -z \"\$ip_batch\" ] || echo \"\$ip_batch\" | ip -6 -force -batch - >/dev/null 2>&1"
+    val setup = ipv6UnreachableSetup(plan, appUid)
+    return if (setup != null) "$removeOld && $setup" else removeOld
+}
+
+private fun routedUidRanges(
+    bypassUids: Set<Int>,
+    profileIds: Set<Int>,
+): List<IntRange> {
+    val ranges = mutableListOf<IntRange>()
+    profileIds.toSortedSet().forEach { profileId ->
+        val profileRange = appUidRangeForProfile(profileId)
+        val excluded = bypassUids.filter { it in profileRange }.toSortedSet()
+        var start = profileRange.first
+        for (uid in excluded) {
+            if (start < uid) ranges += start..(uid - 1)
+            start = uid + 1
+        }
+        if (start <= profileRange.last) ranges += start..profileRange.last
+    }
+    return ranges
+}
+
+/**
  * Removes one IP family's TPROXY rules and routes through a single `ip -batch`, planned from one
  * rule listing with shell builtins: every `ip` process costs more than the change it makes. A
  * listing that cannot be read leaves the batch empty, and the caller's read-back fails the stage.
@@ -1619,15 +1764,37 @@ private fun ipRoutingCleanupCommand(
             if (ipCommand == "ip -6") add("route del unreachable default table $it")
         }
     }
-    val plan = "ip_rules=\$($ipCommand rule show 2>/dev/null); ip_batch=; set -f; ip_ifs=\$IFS; IFS=\$newline; " +
+    val ipv6UnreachableCleanup = if (ipCommand == "ip -6") {
+        "\"$priority:\"*\"iif lo uidrange \"*\" lookup \"*) ip_table=\${line##*lookup }; ip_table=\${ip_table%% *}; " +
+            "case \"\$ip_table\" in ''|*[!0-9]*) ;; " +
+            "*) case \"\$newline\$ip_v6_tables\" in *\"\$newline\$ip_table\$newline\"*) ;; " +
+            "*) ip_v6_tables=\"\$ip_v6_tables\$ip_table\$newline\";; esac;; esac; " +
+            "ip_batch=\"\${ip_batch}rule del pref $priority \${line#*:}\$newline\";; "
+    } else {
+        ""
+    }
+    val ipv6OwnedRoutes = if (ipCommand == "ip -6") {
+        val seed = table?.let { "ip_v6_tables=\"$it\$newline\"; " } ?: "ip_v6_tables=; "
+        val collectThrows = "; for ip_t in \$ip_v6_tables; do " +
+            "IFS=\$ip_ifs; ip_routes=\$(ip -6 route show table \$ip_t 2>/dev/null); IFS=\$newline; " +
+            "ip_batch=\"\${ip_batch}route del unreachable default table \$ip_t\$newline\"; " +
+            "for rline in \$ip_routes; do case \"\$rline\" in " +
+            "'throw '*) rdest=\${rline#throw }; rdest=\${rdest%% *}; " +
+            "ip_batch=\"\${ip_batch}route del throw \$rdest table \$ip_t\$newline\";; esac; done; done"
+        seed to collectThrows
+    } else {
+        "" to ""
+    }
+    val plan = "${ipv6OwnedRoutes.first}ip_rules=\$($ipCommand rule show 2>/dev/null); ip_batch=; set -f; ip_ifs=\$IFS; IFS=\$newline; " +
         "for line in \$ip_rules; do case \"\$line\" in " +
         "\"$priority:\"*\"fwmark $prefix/$mask\"*) ip_table=\${line##*lookup }; ip_table=\${ip_table%% *}; " +
         "case \"\$ip_table\" in ''|*[!0-9]*) ;; " +
         "*) ip_batch=\"\${ip_batch}route del local $anyAddress dev lo table \$ip_table\$newline\";; esac; " +
         "ip_batch=\"\${ip_batch}rule del fwmark $prefix/$mask pref $priority\$newline\";; " +
+        ipv6UnreachableCleanup +
         "\"$mirrorPriority:\"*\"fwmark $mirrorSelector\"*) " +
         "ip_batch=\"\${ip_batch}rule del fwmark $mirrorSelector pref $mirrorPriority\$newline\";; " +
-        "esac; done; IFS=\$ip_ifs; set +f" +
+        "esac; done${ipv6OwnedRoutes.second}; IFS=\$ip_ifs; set +f" +
         knownRoutes.joinToString("") { "; ip_batch=\"\${ip_batch}$it\$newline\"" }
     return "$plan; [ -z \"\$ip_batch\" ] || echo \"\$ip_batch\" | $ipCommand -force -batch - >/dev/null 2>&1; true"
 }
