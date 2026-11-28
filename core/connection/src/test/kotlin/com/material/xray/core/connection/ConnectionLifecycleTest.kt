@@ -25,15 +25,30 @@ class ConnectionLifecycleTest {
         val lifecycle = lifecycle(
             runAttempt = {
                 attempts++
-                false
+                ConnectionAttemptOutcome.Failed
             },
             currentFailure = { failure },
             onExhausted = { exhausted = it },
         )
 
-        assertFalse(lifecycle.connect(ConnectionRequest(server())))
+        assertEquals(ConnectionAttemptOutcome.Failed, lifecycle.connect(ConnectionRequest(server())))
         assertEquals(1, attempts)
         assertEquals(failure, exhausted)
+    }
+
+    @Test
+    fun `waiting for network runs its own callback without exhausting as failure`() = runTest {
+        var waited = 0
+        var exhausted = 0
+        val lifecycle = lifecycle(
+            runAttempt = { ConnectionAttemptOutcome.WaitingForNetwork },
+            onWaitingForNetwork = { waited++ },
+            onExhausted = { exhausted++ },
+        )
+
+        assertEquals(ConnectionAttemptOutcome.WaitingForNetwork, lifecycle.connect(ConnectionRequest(server())))
+        assertEquals(1, waited)
+        assertEquals(0, exhausted)
     }
 
     @Test
@@ -41,7 +56,7 @@ class ConnectionLifecycleTest {
         val firstStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
         val order = mutableListOf<String>()
-        val lifecycle = lifecycle(runAttempt = { true })
+        val lifecycle = lifecycle(runAttempt = { ConnectionAttemptOutcome.Connected })
 
         val first = async {
             lifecycle.serialized {
@@ -69,7 +84,7 @@ class ConnectionLifecycleTest {
         val blockerStarted = CompletableDeferred<Unit>()
         val releaseBlocker = CompletableDeferred<Unit>()
         val handled = mutableListOf<String>()
-        val lifecycle = lifecycle(runAttempt = { true })
+        val lifecycle = lifecycle(runAttempt = { ConnectionAttemptOutcome.Connected })
 
         lifecycle.launch {
             blockerStarted.complete(Unit)
@@ -88,7 +103,7 @@ class ConnectionLifecycleTest {
     @Test
     fun `latest commands settle before running`() = runTest {
         val handled = mutableListOf<String>()
-        val lifecycle = lifecycle(runAttempt = { true })
+        val lifecycle = lifecycle(runAttempt = { ConnectionAttemptOutcome.Connected })
 
         lifecycle.launchLatest(200) { handled += "first" }
         advanceTimeBy(100)
@@ -107,7 +122,7 @@ class ConnectionLifecycleTest {
         val commandOrder = mutableListOf<String>()
         val failures = mutableListOf<Throwable>()
         val lifecycle = lifecycle(
-            runAttempt = { true },
+            runAttempt = { ConnectionAttemptOutcome.Connected },
             onCommandFailure = { error ->
                 commandOrder += "failure"
                 failures += error
@@ -130,7 +145,7 @@ class ConnectionLifecycleTest {
         lateinit var lifecycle: ConnectionLifecycle
         val busyWhenIdle = mutableListOf<Boolean>()
         lifecycle = lifecycle(
-            runAttempt = { true },
+            runAttempt = { ConnectionAttemptOutcome.Connected },
             onIdle = {
                 idleCalls++
                 busyWhenIdle += lifecycle.isBusy
@@ -158,7 +173,7 @@ class ConnectionLifecycleTest {
     @Test
     fun `a failed command still returns the lifecycle to idle`() = runTest {
         var idleCalls = 0
-        val lifecycle = lifecycle(runAttempt = { true }, onIdle = { idleCalls++ })
+        val lifecycle = lifecycle(runAttempt = { ConnectionAttemptOutcome.Connected }, onIdle = { idleCalls++ })
 
         lifecycle.launch { throw IllegalStateException("boom") }
         runCurrent()
@@ -168,8 +183,9 @@ class ConnectionLifecycleTest {
     }
 
     private fun TestScope.lifecycle(
-        runAttempt: suspend (ConnectionRequest) -> Boolean,
+        runAttempt: suspend (ConnectionRequest) -> ConnectionAttemptOutcome,
         currentFailure: () -> ConnectionFailure = { ConnectionFailure("failed", retryable = true) },
+        onWaitingForNetwork: suspend () -> Unit = {},
         onExhausted: (ConnectionFailure) -> Unit = {},
         onCommandFailure: suspend (Throwable) -> Unit = {},
         onIdle: () -> Unit = {},
@@ -180,6 +196,7 @@ class ConnectionLifecycleTest {
         runAttempt = runAttempt,
         currentFailure = currentFailure,
         onConnected = {},
+        onWaitingForNetwork = onWaitingForNetwork,
         onExhausted = onExhausted,
         onCommandFailure = onCommandFailure,
         onIdle = onIdle,

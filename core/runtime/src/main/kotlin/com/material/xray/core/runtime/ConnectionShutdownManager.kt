@@ -79,6 +79,7 @@ internal fun ConnectionState.requiresRuntimeDisconnect(): Boolean = when (this) 
     ConnectionState.ApplyingRoutingChanges,
     ConnectionState.UpdatingRoutingData,
     is ConnectionState.Connected,
+    is ConnectionState.WaitingForNetwork,
     ConnectionState.Disconnecting,
     -> true
 

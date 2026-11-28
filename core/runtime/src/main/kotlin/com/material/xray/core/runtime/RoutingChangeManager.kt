@@ -44,6 +44,7 @@ class RoutingChangeManager(
                 }
             }
             ConnectionState.Disconnected,
+            is ConnectionState.WaitingForNetwork,
             is ConnectionState.RestartRequired,
             is ConnectionState.InterfaceBusy,
             is ConnectionState.Error,

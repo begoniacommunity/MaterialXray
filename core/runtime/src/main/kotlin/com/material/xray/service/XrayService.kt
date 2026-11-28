@@ -32,6 +32,7 @@ import com.material.xray.core.common.connection.ConnectionStateCoordinator
 import com.material.xray.core.common.format.scaleBytes
 import com.material.xray.core.common.log.LogBuffer
 import com.material.xray.core.common.log.LogSource
+import com.material.xray.core.connection.ConnectionAttemptOutcome
 import com.material.xray.core.connection.ConnectionFailure
 import com.material.xray.core.connection.ConnectionLifecycle
 import com.material.xray.core.connection.ConnectionManager
@@ -189,6 +190,7 @@ class XrayService(
         )
     }
     private val stateFile by lazy { appStateFile(this) }
+    private val waitingForNetworkMarker by lazy { filesDir.resolve(WAITING_FOR_NETWORK_MARKER_FILE) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val activeConfig: ServerConfig?
         get() = connectionLifecycle.activeConfig
@@ -204,6 +206,7 @@ class XrayService(
     private var lastRootAccessConfirmedAtMs = 0L
     private var processRecoveryJob: Job? = null
     private var alwaysOnRetryJob: Job? = null
+    private var waitingForNetworkFallbackJob: Job? = null
     private var fullReconfigurationPending = false
 
     /** Whether the running session carries IPv6, which later partial updates must keep. */
@@ -305,7 +308,7 @@ class XrayService(
                     ConnectionStep(
                         label = "Establish Xray connection",
                         progress = ConnectionProgress.PreparingRuntime,
-                        isSuccessful = { it },
+                        isSuccessful = { it != ConnectionAttemptOutcome.Failed },
                         action = {
                             connectOnceWithCurrentSettings(
                                 config = request.config,
@@ -326,8 +329,20 @@ class XrayService(
             onConnected = {
                 alwaysOnRetryJob?.cancel()
                 alwaysOnRetryJob = null
+                setWaitingForNetworkMarker(false)
+            },
+            onWaitingForNetwork = {
+                alwaysOnRetryJob?.cancel()
+                alwaysOnRetryJob = null
+                connectionManager.clearFailedTransitionGuard()
+                closeVpnInterface()
+                setWaitingForNetworkMarker(true)
+                if (currentPhysicalNetworkSnapshot() != null) {
+                    scheduleNetworkRetarget("network appeared while waiting", settle = false)
+                }
             },
             onExhausted = { failure ->
+                setWaitingForNetworkMarker(false)
                 connectionManager.clearFailedTransitionGuard()
                 closeVpnInterface()
                 if (isRunningAlwaysOnVpn() && failure.retryable) {
@@ -583,7 +598,7 @@ class XrayService(
                 if (isRunningAlwaysOnVpn()) {
                     connectAlwaysOnVpn()
                 } else {
-                    restoreRunningConnectionStatus()
+                    restoreRunningConnectionStatus(restoreWaitingSession = true)
                 }
             }
         }
@@ -593,9 +608,11 @@ class XrayService(
     private fun launchDisconnectCommand() {
         alwaysOnRetryJob?.cancel()
         alwaysOnRetryJob = null
+        cancelWaitingForNetworkRetry()
         launchConnectionCommand {
             connectionLifecycle.updateActiveConfig(null)
             activePhysicalNetwork = null
+            setWaitingForNetworkMarker(false)
             stopProcessWatchdog()
             connectionManager.disconnect()
             closeVpnInterface()
@@ -615,6 +632,7 @@ class XrayService(
         releaseNetworkRetargetWakeLock()
         releaseConnectionCommandWakeLock()
         processRecoveryJob?.cancel()
+        waitingForNetworkFallbackJob?.cancel()
         stopBalancerSelectionTracker()
         stopProcessWatchdog()
         if (::xrayLogStreamer.isInitialized) xrayLogStreamer.close()
@@ -656,7 +674,7 @@ class XrayService(
 
     private suspend fun <T> executeStep(step: ConnectionStep<T>): T = stepExecutor.execute(step)
 
-    private suspend fun connectWithCurrentSettings(config: ServerConfig): Boolean = connectWithCurrentSettings(
+    private suspend fun connectWithCurrentSettings(config: ServerConfig): ConnectionAttemptOutcome = connectWithCurrentSettings(
         config,
         ConnectionState.Connecting,
     )
@@ -665,7 +683,7 @@ class XrayService(
         config: ServerConfig,
         transitionState: ConnectionState = ConnectionState.Connecting,
         preparation: ConnectionPreparation = ConnectionPreparation.Full,
-    ): Boolean {
+    ): ConnectionAttemptOutcome {
         startupDiagnosticsLogger.logIfMissing()
         terminalFailureNotificationShown = false
         getSystemService(NotificationManager::class.java).cancel(FAILURE_NOTIFICATION_ID)
@@ -674,7 +692,7 @@ class XrayService(
         val connection = runtimeSettings.telemetryConnectionContext(alwaysOnVpn)
         telemetryReporter.recordConnectionAttempt(connection)
         val startedAt = SystemClock.elapsedRealtime()
-        var succeeded: Boolean? = null
+        var attemptOutcome: ConnectionAttemptOutcome? = null
         try {
             val result = connectionLifecycle.connect(
                 ConnectionRequest(
@@ -683,14 +701,15 @@ class XrayService(
                     preparation = preparation,
                 ),
             )
-            succeeded = result
+            attemptOutcome = result
             return result
         } finally {
-            val result = succeeded
-            val outcome = when (result) {
-                true -> ConnectionOutcome.Success
-                false -> ConnectionOutcome.Failure
-                null -> ConnectionOutcome.Interrupted
+            val outcome = when (attemptOutcome) {
+                ConnectionAttemptOutcome.Connected -> ConnectionOutcome.Success
+                ConnectionAttemptOutcome.Failed -> ConnectionOutcome.Failure
+                ConnectionAttemptOutcome.WaitingForNetwork,
+                null,
+                -> ConnectionOutcome.Interrupted
             }
             telemetryReporter.recordConnectionCompletion(
                 outcome = outcome,
@@ -746,7 +765,7 @@ class XrayService(
         if (settingsRepo.useRootService.first()) runCatching { previousInterface?.close() }
         try {
             if (reconnectDelayMs > 0) delay(reconnectDelayMs)
-            return connectWithCurrentSettings(config, transitionState, preparation)
+            return connectWithCurrentSettings(config, transitionState, preparation) == ConnectionAttemptOutcome.Connected
         } finally {
             runCatching { previousInterface?.close() }
         }
@@ -770,7 +789,7 @@ class XrayService(
         config: ServerConfig,
         transitionState: ConnectionState = ConnectionState.Connecting,
         preparation: ConnectionPreparation = ConnectionPreparation.Full,
-    ): Boolean {
+    ): ConnectionAttemptOutcome {
         closeVpnInterface()
         executeStep(
             ConnectionStep(
@@ -871,12 +890,22 @@ class XrayService(
             transitionState = transitionState,
             preparation = preparation,
         )
-        if (connectionStateCoordinator.state.value is ConnectionState.Connected) {
+        return finishConnectAttempt(effectiveRuntimeSettings.useRootService)
+    }
+
+    private fun finishConnectAttempt(useRootService: Boolean): ConnectionAttemptOutcome = when (connectionStateCoordinator.state.value) {
+        is ConnectionState.Connected -> {
             activePhysicalNetwork = currentPhysicalNetworkSnapshot()
-        } else if (!effectiveRuntimeSettings.useRootService) {
-            activePhysicalNetwork = null
+            ConnectionAttemptOutcome.Connected
         }
-        return connectionStateCoordinator.state.value is ConnectionState.Connected
+        is ConnectionState.WaitingForNetwork -> {
+            activePhysicalNetwork = null
+            ConnectionAttemptOutcome.WaitingForNetwork
+        }
+        else -> {
+            if (!useRootService) activePhysicalNetwork = null
+            ConnectionAttemptOutcome.Failed
+        }
     }
 
     private suspend fun connectAlwaysOnVpn() {
@@ -977,15 +1006,32 @@ class XrayService(
 
     private suspend fun reloadActiveConnection(forceFull: Boolean = true): Boolean {
         val connectionState = connectionStateCoordinator.state.value
-        if (connectionState !is ConnectionState.Connected && connectionState !is ConnectionState.Error) return true
+        if (
+            connectionState !is ConnectionState.Connected &&
+            connectionState !is ConnectionState.WaitingForNetwork &&
+            connectionState !is ConnectionState.Error
+        ) {
+            return true
+        }
 
         val previousConfig = activeConfig
         val config = loadLastServerConfig() ?: previousConfig ?: return true
         val switchingServer = config != previousConfig
         connectionLifecycle.updateActiveConfig(config)
 
+        if (connectionState is ConnectionState.WaitingForNetwork) {
+            val staysInRootTunnel = settingsRepo.useRootService.first() &&
+                settingsRepo.deviceTunnel.first() &&
+                !isRunningAlwaysOnVpn()
+            if (!forceFull && staysInRootTunnel && currentPhysicalNetworkSnapshot() == null) {
+                connectionStateCoordinator.markWaitingForNetwork(config.name)
+                return true
+            }
+            return connectWithCurrentSettings(config) != ConnectionAttemptOutcome.Failed
+        }
+
         if (connectionState is ConnectionState.Error) {
-            return connectWithCurrentSettings(config)
+            return connectWithCurrentSettings(config) != ConnectionAttemptOutcome.Failed
         }
 
         stopProcessWatchdog()
@@ -1074,16 +1120,22 @@ class XrayService(
         return restartRuntime(config, ConnectionState.ApplyingRoutingChanges)
     }
 
-    private suspend fun restoreRunningConnectionStatus(connectIfMissing: Boolean = false): Boolean = executeStep(
+    private suspend fun restoreRunningConnectionStatus(
+        connectIfMissing: Boolean = false,
+        restoreWaitingSession: Boolean = false,
+    ): Boolean = executeStep(
         ConnectionStep(
             label = "Restore running connection status",
             progress = ConnectionProgress.InspectingSavedRuntime,
             isSuccessful = { it },
-            action = { restoreRunningConnectionStatusOnce(connectIfMissing) },
+            action = { restoreRunningConnectionStatusOnce(connectIfMissing, restoreWaitingSession) },
         ),
     )
 
-    private suspend fun restoreRunningConnectionStatusOnce(connectIfMissing: Boolean): Boolean {
+    private suspend fun restoreRunningConnectionStatusOnce(
+        connectIfMissing: Boolean,
+        restoreWaitingSession: Boolean,
+    ): Boolean {
         val alreadyConnected = connectionStateCoordinator.state.value as? ConnectionState.Connected
         if (alreadyConnected != null && activeConfig != null) {
             activePhysicalNetwork = currentPhysicalNetworkSnapshot()
@@ -1092,11 +1144,22 @@ class XrayService(
             scheduleNetworkRetarget("running status restored", settle = false)
             return true
         }
+        val alreadyWaiting = connectionStateCoordinator.state.value as? ConnectionState.WaitingForNetwork
+        if (alreadyWaiting != null && activeConfig != null) {
+            handleStateSideEffects(alreadyWaiting)
+            updateNotification()
+            scheduleNetworkRetarget("waiting status restored", settle = false)
+            return true
+        }
 
         val restoredState = detectRestorableRunningConnection()
         if (restoredState == null) {
             val staleState = withContext(ioDispatcher) { stateFile.read() }
             recoverMissingRuntime(staleState, connectIfMissing)?.let { return it }
+            if (restoreWaitingSession && consumeWaitingForNetworkMarker()) {
+                logBuffer.append(LogSource.APP, "Restoring session that was waiting for network")
+                reconnectMissingRuntime(wasRunning = true)?.let { return it }
+            }
             logBuffer.append(LogSource.APP, "No restorable running Xray state was found")
             connectionStateCoordinator.markDisconnected()
             updateNotification()
@@ -1197,7 +1260,7 @@ class XrayService(
             return null
         }
         connectionLifecycle.updateActiveConfig(config)
-        return connectWithCurrentSettings(config)
+        return connectWithCurrentSettings(config) != ConnectionAttemptOutcome.Failed
     }
 
     private fun failRuntimeRestore(message: String) {
@@ -1278,8 +1341,46 @@ class XrayService(
                 stopMetrics()
             }
         }
+        updateWaitingForNetworkFallback(state is ConnectionState.WaitingForNetwork)
         updatePingTracker()
         updateMetricsJob()
+    }
+
+    private fun updateWaitingForNetworkFallback(waiting: Boolean) {
+        if (!waiting) {
+            cancelWaitingForNetworkRetry()
+            return
+        }
+        if (!networkCallbacksAvailable) scheduleWaitingForNetworkRetry()
+    }
+
+    private fun scheduleWaitingForNetworkRetry() {
+        if (waitingForNetworkFallbackJob?.isActive == true) return
+        waitingForNetworkFallbackJob = scope.launch {
+            while (isActive && connectionStateCoordinator.state.value is ConnectionState.WaitingForNetwork) {
+                delay(WAITING_FOR_NETWORK_FALLBACK_INTERVAL_MS)
+                scheduleNetworkRetarget("waiting for network retry", settle = false)
+            }
+        }
+    }
+
+    private fun cancelWaitingForNetworkRetry() {
+        waitingForNetworkFallbackJob?.cancel()
+        waitingForNetworkFallbackJob = null
+    }
+
+    private suspend fun setWaitingForNetworkMarker(waiting: Boolean) = withContext(ioDispatcher) {
+        if (waiting) {
+            runCatching { waitingForNetworkMarker.writeText(currentAppInstallTime().toString()) }
+        } else {
+            runCatching { waitingForNetworkMarker.delete() }
+        }
+    }
+
+    private suspend fun consumeWaitingForNetworkMarker(): Boolean = withContext(ioDispatcher) {
+        if (!waitingForNetworkMarker.isFile) return@withContext false
+        runCatching { waitingForNetworkMarker.delete() }
+        true
     }
 
     private fun startBalancerSelectionTracker() {
@@ -1939,7 +2040,9 @@ class XrayService(
         // Waits outside the command lock, so a per-network server switch, which restarts the core
         // anyway, goes first and leaves the new network recorded instead of restarting twice.
         // Outside the step too, so its timing reports only the work and not this deliberate wait.
-        if (!connectionManager.isUsingRootRuntime) delay(ROOTLESS_NETWORK_FOLLOW_DELAY_MS)
+        if (!connectionManager.isUsingRootRuntime && connectionStateCoordinator.state.value is ConnectionState.Connected) {
+            delay(ROOTLESS_NETWORK_FOLLOW_DELAY_MS)
+        }
         executeStep(
             ConnectionStep(
                 label = "Stabilize physical network route",
@@ -1961,15 +2064,51 @@ class XrayService(
         ) { attempt ->
             retargetNetwork(reason, attempt)
         }
-        if (
-            outcome == NetworkRetargetRetryOutcome.Exhausted &&
-            connectionManager.isUsingRootRuntime &&
-            activeConfig != null
-        ) {
-            logBuffer.append(LogSource.APP, "Network changed ($reason), but no usable physical route appeared")
-            updateNotification(localizedString(R.string.notification_status_waiting_for_physical_route))
+        if (outcome == NetworkRetargetRetryOutcome.Exhausted) {
+            handleExhaustedNetworkRetarget(reason)
         }
         return outcome
+    }
+
+    private suspend fun handleExhaustedNetworkRetarget(reason: String) = runConnectionCommand {
+        val config = activeConfig ?: return@runConnectionCommand
+        val state = connectionStateCoordinator.state.value
+        if (state is ConnectionState.WaitingForNetwork) {
+            if (currentPhysicalNetworkSnapshot() != null) {
+                logBuffer.append(LogSource.APP, "Network appeared ($reason), still waiting for a usable physical route; retrying")
+                scheduleWaitingForNetworkRetry()
+            }
+            return@runConnectionCommand
+        }
+        if (state !is ConnectionState.Connected || !connectionManager.isUsingRootRuntime) return@runConnectionCommand
+
+        val currentNetwork = currentPhysicalNetworkSnapshot()
+        val currentRoute = withContext(ioDispatcher) {
+            connectionManager.detectPhysicalRoute(state.tunName)
+        }
+        if (shouldPauseForMissingNetwork(currentNetwork != null, currentRoute != null)) {
+            pauseTunnelForNetwork(reason, config)
+            return@runConnectionCommand
+        }
+        logBuffer.append(LogSource.APP, "Network changed ($reason), but no usable physical route appeared")
+        updateNotification(localizedString(R.string.notification_status_waiting_for_physical_route))
+    }
+
+    private suspend fun pauseTunnelForNetwork(reason: String, config: ServerConfig) {
+        logBuffer.append(LogSource.APP, "Network unavailable ($reason); pausing tunnel until network returns")
+        stopProcessWatchdog()
+        val stopped = connectionManager.disconnect(
+            updateState = false,
+            fastCleanup = true,
+            preserveTproxyGuard = false,
+        )
+        if (!stopped) return
+        activePhysicalNetwork = null
+        setWaitingForNetworkMarker(true)
+        connectionStateCoordinator.markWaitingForNetwork(config.name)
+        if (currentPhysicalNetworkSnapshot() != null) {
+            scheduleNetworkRetarget("network appeared while pausing", settle = false)
+        }
     }
 
     private suspend fun retargetNetwork(reason: String, attempt: Int): NetworkRetargetResult = runConnectionCommand {
@@ -1977,22 +2116,14 @@ class XrayService(
             return@runConnectionCommand NetworkRetargetResult.Done
         }
         val latestConfig = activeConfig ?: return@runConnectionCommand NetworkRetargetResult.Done
-        val latestState = connectionStateCoordinator.state.value as? ConnectionState.Connected
+        val state = connectionStateCoordinator.state.value
+        if (state is ConnectionState.WaitingForNetwork) {
+            return@runConnectionCommand resumeFromWaitingForNetwork(reason, attempt, latestConfig)
+        }
+        val latestState = state as? ConnectionState.Connected
             ?: return@runConnectionCommand NetworkRetargetResult.Done
         if (!connectionManager.isUsingRootRuntime) return@runConnectionCommand followRootlessNetwork(reason, latestConfig)
-        val dnsSource = when {
-            connectionManager.otherVpnDnsChanged() -> "the other VPN's DNS"
-            connectionManager.systemDnsChanged() -> "the network's DNS"
-            else -> null
-        }
-        if (dnsSource != null) {
-            logBuffer.append(LogSource.APP, "Network changed ($reason), reconnecting to follow $dnsSource")
-            stopProcessWatchdog()
-            connectionStateCoordinator.startConnection(ConnectionState.Connecting)
-            restartRuntime(latestConfig)
-            return@runConnectionCommand NetworkRetargetResult.Done
-        }
-        connectionManager.followOtherVpnRouting(latestState, sessionRuntimeSettings())
+
         val previousNetwork = activePhysicalNetwork
         val currentNetwork = currentPhysicalNetworkSnapshot()
         val currentRoute = withContext(ioDispatcher) {
@@ -2010,11 +2141,25 @@ class XrayService(
             return@runConnectionCommand NetworkRetargetResult.Retry
         }
 
-        val physicalRouteChanged = !currentRoute.matches(latestState)
         if (shouldWaitForMatchingPhysicalNetwork(reason, attempt, previousNetwork, currentNetwork, currentRoute)) {
             return@runConnectionCommand NetworkRetargetResult.Retry
         }
 
+        val dnsSource = when {
+            connectionManager.otherVpnDnsChanged() -> "the other VPN's DNS"
+            connectionManager.systemDnsChanged() -> "the network's DNS"
+            else -> null
+        }
+        if (dnsSource != null) {
+            logBuffer.append(LogSource.APP, "Network changed ($reason), reconnecting to follow $dnsSource")
+            stopProcessWatchdog()
+            connectionStateCoordinator.startConnection(ConnectionState.Connecting)
+            restartRuntime(latestConfig)
+            return@runConnectionCommand NetworkRetargetResult.Done
+        }
+        connectionManager.followOtherVpnRouting(latestState, sessionRuntimeSettings())
+
+        val physicalRouteChanged = !currentRoute.matches(latestState)
         if (!physicalRouteChanged) {
             activePhysicalNetwork = currentNetwork ?: previousNetwork
             updateNotification()
@@ -2029,6 +2174,43 @@ class XrayService(
             currentNetwork = currentNetwork,
             previousNetwork = previousNetwork,
         )
+    }
+
+    private suspend fun resumeFromWaitingForNetwork(
+        reason: String,
+        attempt: Int,
+        latestConfig: ServerConfig,
+    ): NetworkRetargetResult {
+        val currentNetwork = currentPhysicalNetworkSnapshot()
+        if (currentNetwork == null) {
+            if (networkCallbacksAvailable) cancelWaitingForNetworkRetry()
+            return NetworkRetargetResult.Done
+        }
+        val configuredTunName = settingsRepo.tunName.first().trim()
+        val currentRoute = withContext(ioDispatcher) {
+            connectionManager.detectPhysicalRoute(configuredTunName)
+        }
+        if (currentRoute == null) {
+            if (attempt == 1) {
+                logBuffer.append(LogSource.APP, "Network appeared ($reason), waiting for a usable physical route")
+            }
+            return NetworkRetargetResult.Retry
+        }
+        if (shouldRetryWaitingNetworkMatch(attempt, currentNetwork.interfaceName, currentRoute.dev)) {
+            if (attempt == 1) {
+                logBuffer.append(
+                    LogSource.APP,
+                    "Network appeared ($reason), waiting for root route ${currentRoute.dev} to match " +
+                        "Android interface ${currentNetwork.interfaceName}",
+                )
+            }
+            return NetworkRetargetResult.Retry
+        }
+        val configToConnect = loadLastServerConfig() ?: latestConfig
+        connectionLifecycle.updateActiveConfig(configToConnect)
+        logBuffer.append(LogSource.APP, "Network returned (${currentRoute.describe()}); reconnecting...")
+        connectWithCurrentSettings(configToConnect)
+        return NetworkRetargetResult.Done
     }
 
     /**
@@ -2249,6 +2431,7 @@ class XrayService(
         )
         stopProcessWatchdog()
         withContext(NonCancellable) {
+            setWaitingForNetworkMarker(false)
             runCatching { connectionManager.disconnect(updateState = false, fastCleanup = true) }
         }
         closeVpnInterface()
@@ -2260,9 +2443,11 @@ class XrayService(
         alwaysOnVpnState.update(false)
         alwaysOnRetryJob?.cancel()
         alwaysOnRetryJob = null
+        cancelWaitingForNetworkRetry()
         launchConnectionCommand {
             connectionLifecycle.updateActiveConfig(null)
             activePhysicalNetwork = null
+            setWaitingForNetworkMarker(false)
             stopProcessWatchdog()
             connectionManager.disconnect()
             closeVpnInterface()
@@ -2356,10 +2541,12 @@ class XrayService(
 
         val title = when (state) {
             is ConnectionState.Connected -> state.serverName
+            is ConnectionState.WaitingForNetwork -> state.serverName
             else -> localizedString(R.string.app_name)
         }
         val text = overrideText ?: when (state) {
             is ConnectionState.Connected -> connectedNotificationText(state)
+            is ConnectionState.WaitingForNetwork -> localizedString(R.string.notification_status_waiting_for_network)
             is ConnectionState.Connecting -> localizedString(R.string.notification_status_connecting)
             ConnectionState.ApplyingRoutingChanges ->
                 localizedString(R.string.notification_status_applying_routing_changes)
@@ -2708,7 +2895,9 @@ class XrayService(
         private const val IDLE_HEALTH_INTERVAL_SCALE = 6L
         private const val ROOTLESS_NETWORK_FOLLOW_DELAY_MS = 1_000L
         private const val PERIODIC_ROOT_ROUTE_VERIFICATION_REASON = "periodic root route verification"
-        private val NETWORK_RETARGET_RETRY_DELAYS_MS = listOf(250L, 500L, 1_000L, 2_000L, 4_000L, 8_000L)
+        private val NETWORK_RETARGET_RETRY_DELAYS_MS = listOf(250L, 500L, 1_000L, 2_000L)
+        private const val WAITING_FOR_NETWORK_FALLBACK_INTERVAL_MS = 10_000L
+        private const val WAITING_FOR_NETWORK_MARKER_FILE = "waiting_for_network"
         private const val LOCAL_API_HEALTH_PROBE_INTERVAL_MS = 60_000L
         private const val MEMORY_HEALTH_CHECK_INTERVAL_MS = 10_000L
         private const val LOCAL_HEALTH_SNAPSHOT_INTERVAL_MS = 5 * 60_000L
@@ -2864,6 +3053,21 @@ internal fun selectRestoredPhysicalRoute(
         table = state.physicalTable,
     )
 }
+
+internal fun shouldPauseForMissingNetwork(
+    hasPhysicalNetwork: Boolean,
+    hasPhysicalRoute: Boolean,
+): Boolean = !hasPhysicalNetwork || !hasPhysicalRoute
+
+internal fun shouldRetryWaitingNetworkMatch(
+    attempt: Int,
+    androidInterfaceName: String?,
+    routeDevice: String,
+): Boolean = attempt < NETWORK_RETARGET_MATCH_ATTEMPTS &&
+    androidInterfaceName != null &&
+    routeDevice != androidInterfaceName
+
+private const val NETWORK_RETARGET_MATCH_ATTEMPTS = 3
 
 /**
  * Reports whether this state describes a tunnel owned by a root-managed core, which survives the

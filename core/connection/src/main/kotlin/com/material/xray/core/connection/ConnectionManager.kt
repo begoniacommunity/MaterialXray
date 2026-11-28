@@ -152,7 +152,7 @@ class ConnectionManager(
                 tunName = tunName,
             )
 
-            val physicalRouteResult = detectPhysicalRoute(managesSystemRouting, tunName)
+            val physicalRouteResult = detectPhysicalRoute(managesSystemRouting, tunName, server.name)
             if (!physicalRouteResult.success) return
 
             val xrayServer = resolveServer(server, runtimeSettings.allowIpv6) ?: return
@@ -520,7 +520,11 @@ class ConnectionManager(
         }
     }
 
-    private suspend fun detectPhysicalRoute(managesSystemRouting: Boolean, tunName: String): PhysicalRouteResult {
+    private suspend fun detectPhysicalRoute(
+        managesSystemRouting: Boolean,
+        tunName: String,
+        serverName: String,
+    ): PhysicalRouteResult {
         if (!managesSystemRouting) return PhysicalRouteResult(success = true, route = null)
 
         val route = executeStep(
@@ -537,6 +541,10 @@ class ConnectionManager(
             ),
         )
         if (route == null) {
+            if (!environment.hasPhysicalNetwork()) {
+                waitForNetwork(serverName)
+                return PhysicalRouteResult(success = false, route = null)
+            }
             fail(environment.describe(ConnectionError.PhysicalRouteNotFound))
             return PhysicalRouteResult(success = false, route = null)
         }
@@ -1246,6 +1254,30 @@ class ConnectionManager(
         cleanup.ensureCleanState(preserveTproxyGuard = false)
         transitionGuardInstalled = false
         preserveGuardOnFailure = false
+    }
+
+    private suspend fun waitForNetwork(serverName: String) {
+        log.append(LogSource.APP, "No physical network available; waiting for network to connect to $serverName")
+        val cleaned = if (transitionGuardInstalled) releaseStartedRuntime(preserveTproxyGuard = false) else true
+        val guardRemoved = !transitionGuardInstalled || tproxyGateway.removeGuard()
+        if (guardRemoved) {
+            transitionGuardInstalled = false
+            preserveGuardOnFailure = false
+        }
+        if (!transitionGuardInstalled && rootRoutingKnownCleanForConnect) {
+            rootRuntimeKnownClean = true
+            cleanup.recordKnownCleanState()
+        }
+        runtimeState = XrayRuntimeState.Inactive
+        configWriter.active = null
+        apiClients.close()
+        if (!cleaned || !guardRemoved) {
+            val cleanupError = environment.describe(ConnectionError.CleanupFailed)
+            log.append(LogSource.APP, "ERROR: $cleanupError")
+            stateCoordinator.markError(cleanupError)
+            return
+        }
+        stateCoordinator.markWaitingForNetwork(serverName)
     }
 
     private suspend fun fail(

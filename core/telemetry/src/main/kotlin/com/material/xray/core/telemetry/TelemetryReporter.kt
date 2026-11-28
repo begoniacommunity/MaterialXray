@@ -404,6 +404,7 @@ class TelemetryReporter(
         is ConnectionState.RestartRequired -> "restart_required"
         is ConnectionState.InterfaceBusy -> "interface_busy"
         is ConnectionState.Connected -> "connected"
+        is ConnectionState.WaitingForNetwork -> "waiting_for_network"
         ConnectionState.Disconnecting -> "disconnecting"
         is ConnectionState.Error -> "error"
     }

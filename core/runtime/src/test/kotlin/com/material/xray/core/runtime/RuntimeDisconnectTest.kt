@@ -18,6 +18,7 @@ class RuntimeDisconnectTest {
                 physicalInterface = "wlan0",
             ).requiresRuntimeDisconnect(),
         )
+        assertTrue(ConnectionState.WaitingForNetwork("Server").requiresRuntimeDisconnect())
         assertTrue(ConnectionState.Disconnecting.requiresRuntimeDisconnect())
     }
 

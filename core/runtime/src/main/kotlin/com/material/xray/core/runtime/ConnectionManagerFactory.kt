@@ -129,6 +129,17 @@ internal class AndroidConnectionEnvironment(
             .mapNotNull { it.hostAddress }
     }
 
+    @Suppress("DEPRECATION") // allNetworks is the only listing of every network, VPNs included.
+    override fun hasPhysicalNetwork(): Boolean {
+        val connectivityManager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        fun Network.isPhysical() = connectivityManager.getNetworkCapabilities(this)?.let {
+            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        } == true
+        return connectivityManager.activeNetwork?.isPhysical() == true ||
+            connectivityManager.allNetworks.any { it.isPhysical() }
+    }
+
     // Android runs one VPN per user. While it is being re-established the old network can linger
     // briefly, so the newest netId wins.
     @Suppress("DEPRECATION") // allNetworks is the only listing of every network, VPNs included.

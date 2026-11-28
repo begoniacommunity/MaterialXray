@@ -1286,6 +1286,51 @@ class ConnectionManagerTest {
         )
     }
 
+    @Test
+    fun `root connect waits for network instead of erroring when offline with no physical route`() = runTest {
+        val harness = Harness()
+        harness.environment.physicalNetworkAvailable = false
+        repeat(3) { harness.tunGateway.physicalRoutes += null }
+
+        harness.manager.connect(server(), runtimeSettings().copy(rootConnectionBackend = RootConnectionBackend.Tproxy))
+
+        assertEquals(ConnectionState.WaitingForNetwork(server().name), harness.stateCoordinator.state.value)
+        assertFalse(harness.manager.hasTransitionGuard)
+    }
+
+    @Test
+    fun `root reconnect removes transition guard when network disappears before connect`() = runTest {
+        val harness = Harness()
+        val settings = runtimeSettings().copy(rootConnectionBackend = RootConnectionBackend.Tproxy)
+        harness.manager.connect(server(), settings)
+        assertTrue(harness.manager.prepareSeamlessReconnect())
+        assertTrue(harness.manager.hasTransitionGuard)
+        assertTrue(harness.manager.disconnect(updateState = false, fastCleanup = true, preserveTproxyGuard = true))
+
+        harness.environment.physicalNetworkAvailable = false
+        repeat(3) { harness.tunGateway.physicalRoutes += null }
+
+        harness.manager.connect(server(), settings, preparation = ConnectionPreparation.ReusePreparedRuntime)
+
+        assertEquals(ConnectionState.WaitingForNetwork(server().name), harness.stateCoordinator.state.value)
+        assertFalse(harness.manager.hasTransitionGuard)
+        assertTrue(harness.tproxyGateway.removeGuardCalls > 0)
+    }
+
+    @Test
+    fun `root connect still errors when a physical network exists but no physical route is found`() = runTest {
+        val harness = Harness()
+        harness.environment.physicalNetworkAvailable = true
+        repeat(3) { harness.tunGateway.physicalRoutes += null }
+
+        harness.manager.connect(server(), runtimeSettings())
+
+        assertEquals(
+            ConnectionState.Error(harness.environment.message(ConnectionError.PhysicalRouteNotFound::class)),
+            harness.stateCoordinator.state.value,
+        )
+    }
+
     private class Harness(
         routingPlanBuilder: RoutingPlanBuilder = EmptyRoutingPlanBuilder(),
     ) {
@@ -1375,6 +1420,9 @@ class ConnectionManagerTest {
 
         var networkDns: List<String> = listOf("192.168.1.1")
         override fun networkDnsServers(): List<String> = networkDns
+
+        var physicalNetworkAvailable = true
+        override fun hasPhysicalNetwork(): Boolean = physicalNetworkAvailable
     }
 
     private class FakeRootRuntime : ConnectionRootRuntime {

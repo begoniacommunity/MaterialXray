@@ -79,7 +79,7 @@ class SettingsRuntimeManager(
     suspend fun setUseRootService(enabled: Boolean): Boolean = rootAccessMutex.withLock {
         if (!enabled) {
             settingsRepository.setUseRootService(false)
-            reloadActiveConnectionIfConnected()
+            reloadActiveConnectionIfConnected(includeWaitingForNetwork = true)
             return@withLock true
         }
         if (!checkRootAvailabilityLocked(reloadConnection = true)) return@withLock false
@@ -176,7 +176,7 @@ class SettingsRuntimeManager(
         _rootAvailable.value = available
         if (!available && settingsRepository.useRootService.first()) {
             settingsRepository.setUseRootService(false)
-            if (reloadConnection) reloadActiveConnectionIfConnected()
+            if (reloadConnection) reloadActiveConnectionIfConnected(includeWaitingForNetwork = true)
         }
         return available
     }
@@ -186,9 +186,12 @@ class SettingsRuntimeManager(
         _xrayCoreVersion.value = XrayCoreVersion(loaded = true, version = withContext(ioDispatcher) { appXrayBinary(context).readVersion() })
     }
 
-    private fun reloadActiveConnectionIfConnected() {
+    private fun reloadActiveConnectionIfConnected(includeWaitingForNetwork: Boolean = false) {
         val state = stateCoordinator.state.value
-        if (state is ConnectionState.Connected || state is ConnectionState.ApplyingRoutingChanges) {
+        val shouldReload = state is ConnectionState.Connected ||
+            state is ConnectionState.ApplyingRoutingChanges ||
+            (includeWaitingForNetwork && state is ConnectionState.WaitingForNetwork)
+        if (shouldReload) {
             XrayService.reload(context)
         }
     }

@@ -49,5 +49,6 @@ class NetworkServerSelectionTrackerTest {
         assertFalse(ConnectionState.Disconnected.isNetworkSwitchBusy())
         assertFalse(ConnectionState.Error("failed").isNetworkSwitchBusy())
         assertFalse(ConnectionState.Connected("Server", 1, "tun0", "wlan0").isNetworkSwitchBusy())
+        assertFalse(ConnectionState.WaitingForNetwork("Server").isNetworkSwitchBusy())
     }
 }

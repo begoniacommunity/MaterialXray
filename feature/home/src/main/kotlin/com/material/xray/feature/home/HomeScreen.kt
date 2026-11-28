@@ -1205,14 +1205,16 @@ private fun buildConnectionUiState(
     alwaysOnVpn: Boolean,
 ): ConnectionUiState {
     val isConnected = connectionState is ConnectionState.Connected
+    val isWaitingForNetwork = connectionState is ConnectionState.WaitingForNetwork
     val isRestartRequired = connectionState is ConnectionState.RestartRequired
     val isInterfaceBusy = connectionState is ConnectionState.InterfaceBusy
     val isTransitioning = connectionState.isTransitioning()
     val selectedServerName = selectedServer?.name ?: stringResource(R.string.home_no_server_selected)
-    val stopLike = isConnected && !alwaysOnVpn || isRestartRequired || isInterfaceBusy
+    val stopLike = (isConnected || isWaitingForNetwork) && !alwaysOnVpn || isRestartRequired || isInterfaceBusy
 
     return ConnectionUiState(
         isConnected = isConnected,
+        isWaitingForNetwork = isWaitingForNetwork,
         isRestartRequired = isRestartRequired,
         isInterfaceBusy = isInterfaceBusy,
         isTransitioning = isTransitioning,
@@ -1229,7 +1231,11 @@ private fun buildConnectionUiState(
             isTransitioning -> MaterialTheme.colorScheme.onTertiary
             else -> MaterialTheme.colorScheme.onPrimary
         },
-        displayServerName = (connectionState as? ConnectionState.Connected)?.serverName ?: selectedServerName,
+        displayServerName = when (connectionState) {
+            is ConnectionState.Connected -> connectionState.serverName
+            is ConnectionState.WaitingForNetwork -> connectionState.serverName
+            else -> selectedServerName
+        },
     )
 }
 
@@ -1267,6 +1273,7 @@ private data class HomeUiState(
 
 private data class ConnectionUiState(
     val isConnected: Boolean,
+    val isWaitingForNetwork: Boolean,
     val isRestartRequired: Boolean,
     val isInterfaceBusy: Boolean,
     val isTransitioning: Boolean,
@@ -1470,7 +1477,13 @@ private fun ConnectionButton(
     onViewConfig: () -> Unit,
 ) {
     val buttonColor = state.buttonColor
-    val buttonEnabled = (canStart || state.isConnected || state.isRestartRequired || state.isInterfaceBusy) &&
+    val buttonEnabled = (
+        canStart ||
+            state.isConnected ||
+            state.isWaitingForNetwork ||
+            state.isRestartRequired ||
+            state.isInterfaceBusy
+        ) &&
         !state.isTransitioning
     val containerColor = if (buttonEnabled) {
         buttonColor.copy(alpha = 0.15f)
@@ -1515,8 +1528,8 @@ private fun ConnectionButton(
                 Text(
                     text = stringResource(
                         connectionActionLabel(
-                            isConnected = state.isConnected,
-                            isAlwaysOnVpn = state.isAlwaysOnVpn,
+                            isStoppable = state.isConnected || state.isWaitingForNetwork,
+                            isAlwaysOnVpn = state.isConnected && state.isAlwaysOnVpn,
                             isRestartRequired = state.isRestartRequired,
                             isInterfaceBusy = state.isInterfaceBusy,
                         ),
@@ -1543,6 +1556,7 @@ private fun ConnectionButton(
 @Composable
 private fun connectionHeading(connectionState: ConnectionState, geoDataDownloadFraction: Float?): String = when (connectionState) {
     is ConnectionState.Connected -> stringResource(R.string.home_connection_connected)
+    is ConnectionState.WaitingForNetwork -> stringResource(R.string.home_connection_waiting_for_network)
     is ConnectionState.Connecting -> stringResource(R.string.home_connection_connecting)
     ConnectionState.ApplyingRoutingChanges -> stringResource(R.string.home_connection_applying_routing)
     ConnectionState.UpdatingRoutingData -> geoDataDownloadFraction?.let { fraction ->
@@ -1577,13 +1591,12 @@ private fun rememberConnectionChangeHaptic(connectionState: ConnectionState): ()
             !arm.pending -> Unit
             connectionState.isTransitioning() -> arm.transitioned = true
             arm.transitioned -> {
-                haptics.performHapticFeedback(
-                    when (connectionState) {
-                        is ConnectionState.Connected -> HapticFeedbackType.ToggleOn
-                        ConnectionState.Disconnected -> HapticFeedbackType.ToggleOff
-                        else -> HapticFeedbackType.Reject
-                    },
-                )
+                when (connectionState) {
+                    is ConnectionState.Connected -> HapticFeedbackType.ToggleOn
+                    ConnectionState.Disconnected -> HapticFeedbackType.ToggleOff
+                    is ConnectionState.WaitingForNetwork -> null
+                    else -> HapticFeedbackType.Reject
+                }?.let(haptics::performHapticFeedback)
                 arm.pending = false
             }
         }
@@ -1616,12 +1629,18 @@ private fun ConnectionFab(
     onViewConfig: () -> Unit,
 ) {
     if (!visible) return
-    val enabled = (canStart || state.isConnected || state.isRestartRequired || state.isInterfaceBusy) &&
+    val enabled = (
+        canStart ||
+            state.isConnected ||
+            state.isWaitingForNetwork ||
+            state.isRestartRequired ||
+            state.isInterfaceBusy
+        ) &&
         !state.isTransitioning
     val actionLabel = stringResource(
         connectionActionLabel(
-            isConnected = state.isConnected,
-            isAlwaysOnVpn = state.isAlwaysOnVpn,
+            isStoppable = state.isConnected || state.isWaitingForNetwork,
+            isAlwaysOnVpn = state.isConnected && state.isAlwaysOnVpn,
             isRestartRequired = state.isRestartRequired,
             isInterfaceBusy = state.isInterfaceBusy,
         ),
@@ -1662,8 +1681,8 @@ private fun ConnectionFab(
             } else {
                 Icon(
                     imageVector = connectionActionIcon(
-                        isConnected = state.isConnected,
-                        isAlwaysOnVpn = state.isAlwaysOnVpn,
+                        isStoppable = state.isConnected || state.isWaitingForNetwork,
+                        isAlwaysOnVpn = state.isConnected && state.isAlwaysOnVpn,
                         isRestartRequired = state.isRestartRequired,
                         isInterfaceBusy = state.isInterfaceBusy,
                     ),
@@ -1744,7 +1763,7 @@ private fun ConnectionUiState.handleClick(
         } catch (_: ActivityNotFoundException) {
             disconnect()
         }
-        isConnected -> disconnect()
+        isConnected || isWaitingForNetwork -> disconnect()
         !isTransitioning && needsVpnConsent -> connectVpn()
         !isTransitioning -> connectRoot()
     }
@@ -1752,13 +1771,13 @@ private fun ConnectionUiState.handleClick(
 
 @StringRes
 private fun connectionActionLabel(
-    isConnected: Boolean,
+    isStoppable: Boolean,
     isAlwaysOnVpn: Boolean,
     isRestartRequired: Boolean,
     isInterfaceBusy: Boolean,
 ): Int = when {
-    isConnected && isAlwaysOnVpn -> R.string.home_action_always_on
-    isConnected -> R.string.home_action_stop
+    isStoppable && isAlwaysOnVpn -> R.string.home_action_always_on
+    isStoppable -> R.string.home_action_stop
     isRestartRequired || isInterfaceBusy -> R.string.home_action_restart
     else -> R.string.home_action_start
 }
@@ -1766,13 +1785,13 @@ private fun connectionActionLabel(
 /** Icon counterpart to [connectionActionLabel], for the compact button that has no room for text. */
 @Composable
 private fun connectionActionIcon(
-    isConnected: Boolean,
+    isStoppable: Boolean,
     isAlwaysOnVpn: Boolean,
     isRestartRequired: Boolean,
     isInterfaceBusy: Boolean,
 ): ImageVector = when {
-    isConnected && isAlwaysOnVpn -> ImageVector.vectorResource(R.drawable.check_24px)
-    isConnected -> Icons.Default.Stop
+    isStoppable && isAlwaysOnVpn -> ImageVector.vectorResource(R.drawable.check_24px)
+    isStoppable -> Icons.Default.Stop
     isRestartRequired || isInterfaceBusy -> Icons.Default.RestartAlt
     else -> Icons.Default.PlayArrow
 }

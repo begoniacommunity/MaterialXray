@@ -78,6 +78,7 @@
     </plurals>
     <string name="home_no_active_xray_config">No active Xray config file was found.</string>
     <string name="home_connection_connected">Connected</string>
+    <string name="home_connection_waiting_for_network">Waiting for network</string>
     <string name="home_connection_connecting">Connecting&#8230;</string>
     <string name="home_connection_applying_routing">Applying routing changes&#8230;</string>
     <string name="home_connection_updating_routing">Updating routing data&#8230;</string>

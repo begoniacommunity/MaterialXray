@@ -85,5 +85,6 @@ class HomeServerController(
 
 /** Whether a server change restarts the connection on the new server. */
 private fun ConnectionState.isRunning(): Boolean = this is ConnectionState.Connected ||
+    this is ConnectionState.WaitingForNetwork ||
     this is ConnectionState.ApplyingRoutingChanges ||
     this is ConnectionState.Error

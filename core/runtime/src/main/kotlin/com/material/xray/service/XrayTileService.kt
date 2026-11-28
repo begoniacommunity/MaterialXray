@@ -80,7 +80,9 @@ class XrayTileService(
         super.onClick()
         when (connectionStateCoordinator.state.value) {
             is ConnectionState.Connected if alwaysOnVpnState.active.value -> Unit
-            is ConnectionState.Connected -> {
+            is ConnectionState.Connected,
+            is ConnectionState.WaitingForNetwork,
+            -> {
                 XrayService.disconnect(this)
                 updateTile(
                     TileSnapshot(
@@ -187,16 +189,19 @@ class XrayTileService(
     }
 
     private fun TileSnapshot.label(): String {
-        val connectedState = state as? ConnectionState.Connected
-        return connectedState
-            ?.serverName
+        val serverName = when (state) {
+            is ConnectionState.Connected -> state.serverName
+            is ConnectionState.WaitingForNetwork -> state.serverName
+            else -> null
+        }
+        return serverName
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: localizedString(R.string.app_name)
     }
 
     private fun TileSnapshot.tileState(): Int = when {
-        state is ConnectionState.Connected -> Tile.STATE_ACTIVE
+        state is ConnectionState.Connected || state is ConnectionState.WaitingForNetwork -> Tile.STATE_ACTIVE
         !hasSelectedServer -> Tile.STATE_UNAVAILABLE
         state.isTransitioning() -> Tile.STATE_UNAVAILABLE
         else -> Tile.STATE_INACTIVE
@@ -205,6 +210,7 @@ class XrayTileService(
     private fun TileSnapshot.stateDescription(): String = when {
         state is ConnectionState.Connected && alwaysOnVpn -> localizedString(R.string.tile_state_connected_always_on)
         state is ConnectionState.Connected -> localizedString(R.string.tile_state_connected)
+        state is ConnectionState.WaitingForNetwork -> localizedString(R.string.tile_state_waiting_for_network)
         !hasSelectedServer -> localizedString(R.string.tile_state_no_server_selected)
         state is ConnectionState.Connecting -> localizedString(R.string.tile_state_connecting)
         state is ConnectionState.ApplyingRoutingChanges -> localizedString(R.string.tile_state_applying_routing_changes)

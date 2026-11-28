@@ -47,6 +47,9 @@ interface ConnectionEnvironment {
 
     /** The resolvers the current physical network hands out, as plain addresses. */
     fun networkDnsServers(): List<String> = emptyList()
+
+    /** Whether Android currently reports any non-VPN physical network with internet capability. */
+    fun hasPhysicalNetwork(): Boolean = true
 }
 
 interface ConnectionRootRuntime {

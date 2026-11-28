@@ -35,13 +35,20 @@ data class ConnectionFailure(
     val retryable: Boolean,
 )
 
+enum class ConnectionAttemptOutcome {
+    Connected,
+    WaitingForNetwork,
+    Failed,
+}
+
 class ConnectionLifecycle(
     private val scope: CoroutineScope,
     private val beforeCommand: () -> Unit,
     private val afterCommand: () -> Unit,
-    private val runAttempt: suspend (ConnectionRequest) -> Boolean,
+    private val runAttempt: suspend (ConnectionRequest) -> ConnectionAttemptOutcome,
     private val currentFailure: () -> ConnectionFailure,
-    private val onConnected: () -> Unit,
+    private val onConnected: suspend () -> Unit,
+    private val onWaitingForNetwork: suspend () -> Unit = {},
     private val onExhausted: suspend (ConnectionFailure) -> Unit,
     private val onCommandFailure: suspend (Throwable) -> Unit,
     private val onIdle: () -> Unit,
@@ -134,13 +141,18 @@ class ConnectionLifecycle(
         }
     }
 
-    suspend fun connect(request: ConnectionRequest): Boolean {
-        if (runAttempt(request)) {
+    suspend fun connect(request: ConnectionRequest): ConnectionAttemptOutcome = when (runAttempt(request)) {
+        ConnectionAttemptOutcome.Connected -> {
             onConnected()
-            return true
+            ConnectionAttemptOutcome.Connected
         }
-
-        onExhausted(currentFailure())
-        return false
+        ConnectionAttemptOutcome.WaitingForNetwork -> {
+            onWaitingForNetwork()
+            ConnectionAttemptOutcome.WaitingForNetwork
+        }
+        ConnectionAttemptOutcome.Failed -> {
+            onExhausted(currentFailure())
+            ConnectionAttemptOutcome.Failed
+        }
     }
 }

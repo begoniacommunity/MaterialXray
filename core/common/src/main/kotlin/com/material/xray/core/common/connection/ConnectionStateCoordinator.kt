@@ -64,6 +64,8 @@ class ConnectionStateCoordinator {
 
     fun markConnected(state: ConnectionState.Connected) = commit(state)
 
+    fun markWaitingForNetwork(serverName: String) = commit(ConnectionState.WaitingForNetwork(serverName))
+
     fun markDisconnecting() = commit(ConnectionState.Disconnecting)
 
     fun markDisconnected() = commit(ConnectionState.Disconnected)
@@ -178,6 +180,7 @@ private fun ConnectionState.assertsLiveRuntime(): Boolean = when (this) {
     ConnectionState.UpdatingRoutingData,
     ConnectionState.Disconnecting,
     is ConnectionState.Connected,
+    is ConnectionState.WaitingForNetwork,
     -> true
 
     ConnectionState.Disconnected,
@@ -198,6 +201,7 @@ private fun ConnectionState.canClearDetectedState(): Boolean = when (this) {
     ConnectionState.ApplyingRoutingChanges,
     ConnectionState.UpdatingRoutingData,
     ConnectionState.Disconnecting,
+    is ConnectionState.WaitingForNetwork,
     is ConnectionState.Error,
     -> false
 }

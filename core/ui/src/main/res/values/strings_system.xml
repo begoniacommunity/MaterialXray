@@ -42,6 +42,7 @@
     <string name="notification_status_recovering_core">Recovering native core&#8230;</string>
     <string name="notification_status_waiting_for_physical_route">Waiting for physical route</string>
     <string name="notification_status_waiting_for_physical_network">Waiting for physical network</string>
+    <string name="notification_status_waiting_for_network">Waiting for network</string>
     <string name="notification_status_refreshing_physical_route">Refreshing physical route</string>
     <string name="notification_status_pinning_interface">Pinning %1$s to %2$s</string>
     <string name="notification_status_connecting">Connecting&#8230;</string>
@@ -102,6 +103,7 @@
     <!-- Quick Settings tile state descriptions -->
     <string name="tile_state_connected">Connected</string>
     <string name="tile_state_connected_always_on">Connected, always-on VPN</string>
+    <string name="tile_state_waiting_for_network">Waiting for network</string>
     <string name="tile_state_no_server_selected">No server selected</string>
     <string name="tile_state_connecting">Connecting</string>
     <string name="tile_state_applying_routing_changes">Applying routing changes</string>

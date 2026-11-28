@@ -40,6 +40,7 @@
     <string name="notification_status_recovering_core">Восстановление нативного ядра&#8230;</string>
     <string name="notification_status_waiting_for_physical_route">Ожидание маршрута физической сети</string>
     <string name="notification_status_waiting_for_physical_network">Ожидание физической сети</string>
+    <string name="notification_status_waiting_for_network">Ожидание сети</string>
     <string name="notification_status_refreshing_physical_route">Обновление маршрута физической сети</string>
     <string name="notification_status_pinning_interface">Привязка %1$s к %2$s</string>
     <string name="notification_status_connecting">Подключение&#8230;</string>
@@ -87,6 +88,7 @@
     <!-- Описания состояний плитки быстрых настроек -->
     <string name="tile_state_connected">Подключено</string>
     <string name="tile_state_connected_always_on">Подключено, постоянная VPN</string>
+    <string name="tile_state_waiting_for_network">Ожидание сети</string>
     <string name="tile_state_no_server_selected">Сервер не выбран</string>
     <string name="tile_state_connecting">Подключение</string>
     <string name="tile_state_applying_routing_changes">Применение изменений маршрутизации</string>

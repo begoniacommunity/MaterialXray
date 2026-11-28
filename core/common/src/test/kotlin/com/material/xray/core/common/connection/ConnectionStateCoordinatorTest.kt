@@ -52,6 +52,7 @@ class ConnectionStateCoordinatorTest {
     fun `a recorded runtime never disturbs a state this process already owns`() {
         val live = listOf(
             connectedState(corePid = 42),
+            ConnectionState.WaitingForNetwork("Server"),
             ConnectionState.Connecting,
             ConnectionState.Disconnecting,
             ConnectionState.Error("boom"),
@@ -61,6 +62,7 @@ class ConnectionStateCoordinatorTest {
             val coordinator = ConnectionStateCoordinator()
             when (state) {
                 is ConnectionState.Connected -> coordinator.restoreConnected(state)
+                is ConnectionState.WaitingForNetwork -> coordinator.markWaitingForNetwork(state.serverName)
                 ConnectionState.Connecting -> coordinator.startConnection(ConnectionState.Connecting)
                 ConnectionState.Disconnecting -> coordinator.markDisconnecting()
                 is ConnectionState.Error -> coordinator.markError(state.message)
@@ -105,6 +107,26 @@ class ConnectionStateCoordinatorTest {
         coordinator.markRuntimeStopped()
 
         assertEquals(ConnectionState.Disconnected, coordinator.state.value)
+    }
+
+    @Test
+    fun `a stopped runtime clears a waiting for network state`() {
+        val coordinator = ConnectionStateCoordinator()
+        coordinator.markWaitingForNetwork("Server")
+
+        coordinator.markRuntimeStopped()
+
+        assertEquals(ConnectionState.Disconnected, coordinator.state.value)
+    }
+
+    @Test
+    fun `tunnel reconciliation does not overwrite waiting for network`() {
+        val coordinator = ConnectionStateCoordinator()
+        coordinator.markWaitingForNetwork("Server")
+
+        assertNull(coordinator.reconcileDetectedState(null))
+        assertNull(coordinator.reconcileDetectedState(ConnectionState.InterfaceBusy("xray0")))
+        assertEquals(ConnectionState.WaitingForNetwork("Server"), coordinator.state.value)
     }
 
     @Test

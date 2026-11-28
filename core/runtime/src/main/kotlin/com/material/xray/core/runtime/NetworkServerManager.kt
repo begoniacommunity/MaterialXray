@@ -139,7 +139,8 @@ class NetworkServerManager(
         settings.setLastServerId(target)
         providerRouting.refreshSelectedServer(ProviderRoutingActiveUpdate.DEFER)
         mutableStatus.value = NetworkServerStatus.Applied
-        if (reconfigure && connection.state.value is ConnectionState.Connected) {
+        val state = connection.state.value
+        if (reconfigure && (state is ConnectionState.Connected || state is ConnectionState.WaitingForNetwork)) {
             routingChanges.clearPendingChanges()
             XrayService.switchServer(context)
         }

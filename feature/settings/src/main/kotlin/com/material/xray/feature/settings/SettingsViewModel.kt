@@ -255,7 +255,7 @@ class SettingsViewModel(
     fun setDeviceTunnel(enabled: Boolean) = viewModelScope.launch {
         if (enabled == currentSettings().deviceTunnel) return@launch
         settingsRepo.setDeviceTunnel(enabled)
-        reloadActiveConnectionIfConnected()
+        reloadActiveConnectionIfConnected(includeWaitingForNetwork = !enabled)
     }
     fun setLocalProxyEnabled(enabled: Boolean) = viewModelScope.launch {
         if (enabled == currentSettings().localProxyEnabled) return@launch
@@ -676,8 +676,9 @@ class SettingsViewModel(
         }
     }
 
-    private fun reloadActiveConnectionIfConnected() {
-        if (connectionStateCoordinator.state.value is ConnectionState.Connected) {
+    private fun reloadActiveConnectionIfConnected(includeWaitingForNetwork: Boolean = false) {
+        val state = connectionStateCoordinator.state.value
+        if (state is ConnectionState.Connected || (includeWaitingForNetwork && state is ConnectionState.WaitingForNetwork)) {
             XrayService.reload(context)
         }
     }

@@ -149,4 +149,21 @@ class XrayServiceModeTest {
         )
         assertFalse(mayHaveRootRuntime(false, XrayStateReadResult.Absent, noRootCheck))
     }
+
+    @Test
+    fun `exhausted root retarget pauses whenever either physical network or route is missing`() {
+        assertTrue(shouldPauseForMissingNetwork(hasPhysicalNetwork = false, hasPhysicalRoute = false))
+        assertTrue(shouldPauseForMissingNetwork(hasPhysicalNetwork = false, hasPhysicalRoute = true))
+        assertTrue(shouldPauseForMissingNetwork(hasPhysicalNetwork = true, hasPhysicalRoute = false))
+        assertFalse(shouldPauseForMissingNetwork(hasPhysicalNetwork = true, hasPhysicalRoute = true))
+    }
+
+    @Test
+    fun `resuming from waiting retries briefly on interface mismatch then proceeds`() {
+        assertTrue(shouldRetryWaitingNetworkMatch(attempt = 1, androidInterfaceName = "wlan0", routeDevice = "rmnet_data0"))
+        assertTrue(shouldRetryWaitingNetworkMatch(attempt = 2, androidInterfaceName = "wlan0", routeDevice = "rmnet_data0"))
+        assertFalse(shouldRetryWaitingNetworkMatch(attempt = 3, androidInterfaceName = "wlan0", routeDevice = "rmnet_data0"))
+        assertFalse(shouldRetryWaitingNetworkMatch(attempt = 1, androidInterfaceName = "wlan0", routeDevice = "wlan0"))
+        assertFalse(shouldRetryWaitingNetworkMatch(attempt = 1, androidInterfaceName = null, routeDevice = "rmnet_data0"))
+    }
 }

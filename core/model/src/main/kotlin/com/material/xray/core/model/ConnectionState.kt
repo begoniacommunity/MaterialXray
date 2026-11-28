@@ -16,6 +16,7 @@ sealed interface ConnectionState {
         val physicalTable: String? = null,
         val startTime: Long = System.currentTimeMillis(),
     ) : ConnectionState
+    data class WaitingForNetwork(val serverName: String) : ConnectionState
     data object Disconnecting : ConnectionState
     data class Error(
         val message: String,
