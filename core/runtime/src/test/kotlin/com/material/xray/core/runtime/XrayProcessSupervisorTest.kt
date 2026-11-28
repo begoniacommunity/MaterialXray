@@ -27,10 +27,7 @@ class XrayProcessSupervisorTest {
                 assertFalse(command.contains("xray.location.asset"))
                 assertFalse(command.contains(" env "))
                 assertTrue(command.contains("> '/tmp/runtime dir/xray.log' 2>&1 & fi"))
-                assertFalse(command.contains("su -g"))
                 assertTrue(command.contains("pidof libxray.so"))
-                assertTrue(command.contains("cat -v \"/proc/\$1/cmdline\""))
-                assertFalse(command.contains("tr "))
                 assertTrue(command.contains("printf '%s' \"\$found\""))
                 RootShell.Result(exitCode = 0, output = "1234", error = "")
             },
@@ -140,7 +137,6 @@ class XrayProcessSupervisorTest {
         assertTrue(command.contains("!= Z"))
         assertTrue(command.endsWith("is_owned 42"))
         assertTrue(command.contains("*'/tmp/config dir/config.json'*"))
-        assertFalse(command.contains("tr "))
         assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
     }
 

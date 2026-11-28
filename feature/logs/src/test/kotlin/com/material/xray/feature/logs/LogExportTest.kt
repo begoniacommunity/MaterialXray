@@ -13,12 +13,6 @@ class LogExportTest {
     )
 
     @Test
-    fun `selected export includes only requested existing lines in their original order`() {
-        assertEquals(listOf(entries[0], entries[2]), logExportSnapshot(entries, setOf(50L, 10L, 90L)))
-        assertEquals(emptyList<LogEntry>(), logExportSnapshot(entries, setOf(90L)))
-    }
-
-    @Test
     fun `export snapshot survives clearing or changing the live list`() {
         val live = entries.toMutableList()
         val snapshot = logExportSnapshot(live, emptySet())

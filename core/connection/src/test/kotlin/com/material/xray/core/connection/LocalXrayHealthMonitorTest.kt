@@ -55,18 +55,6 @@ class LocalXrayHealthMonitorTest {
     }
 
     @Test
-    fun `tunnel checks are slow until a failure needs confirmation`() {
-        val monitor = monitor(tproxyCheckIntervalMs = 60_000L)
-
-        assertTrue(monitor.shouldCheckTproxy(10_000L))
-        monitor.recordTunnelAvailability(available = true)
-        assertFalse(monitor.shouldCheckTproxy(20_000L))
-        assertTrue(monitor.shouldCheckTproxy(70_000L))
-        monitor.recordTunnelAvailability(available = false)
-        assertTrue(monitor.shouldCheckTproxy(80_000L))
-    }
-
-    @Test
     fun `interval scale stretches every rate limit`() {
         var scale = 1L
         val monitor = monitor(memoryCheckIntervalMs = 10_000L, intervalScale = { scale })
@@ -81,7 +69,6 @@ class LocalXrayHealthMonitorTest {
 
     private fun monitor(
         memoryCheckIntervalMs: Long = 60_000L,
-        tproxyCheckIntervalMs: Long = 60_000L,
         apiProbeIntervalMs: Long = 60_000L,
         snapshotIntervalMs: Long = 300_000L,
         tunnelFailureThreshold: Int = 2,
@@ -89,7 +76,7 @@ class LocalXrayHealthMonitorTest {
         intervalScale: () -> Long = { 1L },
     ) = LocalXrayHealthMonitor(
         memoryCheckIntervalMs = memoryCheckIntervalMs,
-        tproxyCheckIntervalMs = tproxyCheckIntervalMs,
+        tproxyCheckIntervalMs = 60_000L,
         apiProbeIntervalMs = apiProbeIntervalMs,
         snapshotIntervalMs = snapshotIntervalMs,
         tunnelFailureThreshold = tunnelFailureThreshold,

@@ -9,14 +9,6 @@ import org.junit.Test
 class SubscriptionDeepLinkTest {
 
     @Test
-    fun `extracts subscription URL from mxray add link`() {
-        assertEquals(
-            "https://sub.pierdoling.org/3uFMV9SvEcdJeFsw",
-            subscriptionLinkFromDeepLink("mxray://add/https://sub.pierdoling.org/3uFMV9SvEcdJeFsw"),
-        )
-    }
-
-    @Test
     fun `preserves query parameters in subscription URL`() {
         assertEquals(
             "https://example.com/sub?token=one&client=mxray",

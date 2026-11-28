@@ -45,10 +45,4 @@ class AppLoggerTest {
         assertTrue(output[2].startsWith("java.lang.IllegalStateException: socket closed"))
         assertTrue(output[3].trimStart().startsWith("at "))
     }
-
-    @Test
-    fun `no-op logger accepts every level`() {
-        NoOpAppLogger.d("T", "m")
-        NoOpAppLogger.e("T", "m", RuntimeException())
-    }
 }

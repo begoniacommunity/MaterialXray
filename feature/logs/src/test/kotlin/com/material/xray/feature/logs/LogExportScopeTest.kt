@@ -30,7 +30,7 @@ class LogExportScopeTest {
 
     @Test
     fun `captured selection takes precedence over a changed tab and stale ids never export all`() {
-        assertEquals(listOf(entries[0], entries[2]), logExportSnapshot(entries, setOf(50L, 10L), LogSource.XRAY))
+        assertEquals(listOf(entries[0], entries[2]), logExportSnapshot(entries, setOf(50L, 10L, 90L), LogSource.XRAY))
         assertEquals(emptyList<LogEntry>(), logExportSnapshot(entries, setOf(90L), LogSource.APP))
     }
 }

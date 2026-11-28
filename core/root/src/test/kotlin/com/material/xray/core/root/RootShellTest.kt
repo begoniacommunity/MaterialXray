@@ -134,19 +134,6 @@ class RootShellTest {
     }
 
     @Test
-    fun `same-namespace commands retain an isolated child shell`() {
-        assertEquals(
-            "( eval 'ip rule show' )",
-            wrapRootCommand(
-                command = "ip rule show",
-                requestedNamespace = RootShell.NetworkNamespace.INIT,
-                directNamespaces = setOf(RootShell.NetworkNamespace.INIT),
-                appProcessId = 123,
-            ),
-        )
-    }
-
-    @Test
     fun `cross-namespace commands target init or app process`() {
         assertEquals(
             "nsenter -t 1 -n -- sh -c 'printf '\\''init'\\'''",

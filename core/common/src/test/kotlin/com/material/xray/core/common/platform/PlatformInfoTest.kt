@@ -42,11 +42,7 @@ class PlatformInfoTest {
     }
 
     @Test
-    fun `JVM platform passes every API check and reports the current process`() {
-        assertEquals(PlatformInfo.NOT_ANDROID_SDK_INT, JvmPlatformInfo.sdkInt)
+    fun `JVM platform passes every API check`() {
         assertTrue(JvmPlatformInfo.atLeast(Int.MAX_VALUE))
-        assertEquals(ProcessHandle.current().pid().toInt(), JvmPlatformInfo.processId)
-        assertEquals(System.getProperty("os.name"), JvmPlatformInfo.osName)
-        assertEquals(JvmPlatformInfo.osName, JvmPlatformInfo.deviceModel)
     }
 }

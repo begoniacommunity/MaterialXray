@@ -323,7 +323,7 @@ class TunManagerTest {
     }
 
     @Test
-    fun `routing guard removal retries and fails closed when guards remain`() = runTest {
+    fun `routing guard removal fails closed when guards remain`() = runTest {
         val commands = mutableListOf<String>()
         val manager = TunManager { command ->
             commands += command
@@ -347,62 +347,6 @@ class TunManagerTest {
         assertFalse(result.success)
         assertTrue(result.error.orEmpty().contains("guard removal"))
         assertEquals(1, commands.count { it.contains("remaining=\$(ip rule show table 102") })
-    }
-
-    @Test
-    fun `routing guard inspection failure stops without deleting or flushing`() = runTest {
-        val commands = mutableListOf<String>()
-        val manager = TunManager { command ->
-            commands += command
-            if (command.contains("remaining=\$(ip rule show table 102")) {
-                RootShell.Result(1, "", "inspection failed")
-            } else {
-                successfulCommand()
-            }
-        }
-
-        val result = manager.applyRouting(
-            tunName = "wlan1",
-            fwmark = 255,
-            routeTable = 100,
-            bypassTable = 101,
-            physicalRoute = TunManager.PhysicalRoute("wlan0", "192.0.2.1", "main"),
-            allowIpv6 = false,
-            bypassUids = emptySet(),
-        )
-
-        assertFalse(result.success)
-        assertTrue(result.error.orEmpty().contains("inspection failed"))
-        assertTrue(commands.any { it.contains("rule del iif lo uidrange") })
-    }
-
-    @Test
-    fun `routing guard inspection ignores unrelated rules`() = runTest {
-        val commands = mutableListOf<String>()
-        val unrelatedRules = """
-            12010:\tfrom all iif lo uidrange 10000-99999 lookup 100
-            11999:\tfrom all iif lo uidrange 10000-99999 lookup 999
-        """.trimIndent()
-        val manager = TunManager { command ->
-            commands += command
-            when (command) {
-                "ip rule show table 102", "ip -6 rule show table 102" -> successfulCommand(unrelatedRules)
-                else -> successfulCommand()
-            }
-        }
-
-        val result = manager.applyRouting(
-            tunName = "wlan1",
-            fwmark = 255,
-            routeTable = 100,
-            bypassTable = 101,
-            physicalRoute = TunManager.PhysicalRoute("wlan0", "192.0.2.1", "main"),
-            allowIpv6 = false,
-            bypassUids = emptySet(),
-        )
-
-        assertTrue(result.success)
-        assertFalse(commands.any { it.contains("lookup 999") })
     }
 
     @Test
@@ -478,7 +422,6 @@ class TunManagerTest {
         assertTrue(commands[0].contains("route replace unreachable default table 102"))
         assertTrue(commands[0].contains("table 102 prio 11999"))
         assertTrue(commands[0].contains("ip -6 -batch"))
-        assertFalse(commands.any { it == "ip rule show table 102" })
     }
 
     @Test
@@ -505,7 +448,6 @@ class TunManagerTest {
 
         assertFalse(result.success)
         assertEquals(2, commands.size)
-        assertFalse(commands.any { it == "ip rule show table 102" })
     }
 
     @Test

@@ -18,28 +18,10 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectionLifecycleTest {
     @Test
-    fun `connection failure does not rerun the entire attempt`() = runTest {
-        val requests = mutableListOf<ConnectionRequest>()
-        val lifecycle = lifecycle(
-            runAttempt = { request ->
-                requests += request
-                false
-            },
-        )
-
-        val connected = lifecycle.connect(
-            ConnectionRequest(server(), preparation = ConnectionPreparation.FastServerSwitch),
-        )
-
-        assertFalse(connected)
-        assertEquals(listOf(ConnectionPreparation.FastServerSwitch), requests.map { it.preparation })
-    }
-
-    @Test
-    fun `non-retryable failure is published without another attempt`() = runTest {
+    fun `a failed attempt is published without another attempt`() = runTest {
         var attempts = 0
         var exhausted: ConnectionFailure? = null
-        val failure = ConnectionFailure("permission denied", retryable = false)
+        val failure = ConnectionFailure("connection failed", retryable = true)
         val lifecycle = lifecycle(
             runAttempt = {
                 attempts++

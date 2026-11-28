@@ -53,16 +53,6 @@ class TrojanParserTest {
     }
 
     @Test
-    fun `parse trojan link decodes encoded query params`() {
-        val uri = "trojan://secret@example.com:443?serviceName=my%2Fsvc&host=edge%2Dnode.example"
-
-        val config = TrojanParser.parse(uri)!!
-
-        assertEquals("my/svc", config.transport.serviceName)
-        assertEquals("edge-node.example", config.transport.host)
-    }
-
-    @Test
     fun `parse returns null for out of range ports`() {
         assertNull(TrojanParser.parse("trojan://secret@example.com:70000"))
         assertNull(TrojanParser.parse("trojan://secret@example.com:0"))

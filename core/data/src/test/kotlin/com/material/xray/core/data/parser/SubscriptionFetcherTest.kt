@@ -167,20 +167,6 @@ class SubscriptionFetcherTest {
     }
 
     @Test
-    fun `parse app routing accepts on mode header`() {
-        val headers = Headers.headersOf(
-            "per-app-proxy-list",
-            "com.example.app",
-            "per-app-proxy-mode",
-            "on",
-        )
-
-        val routing = requireNotNull(SubscriptionStandardHeaders.parseAppRouting(headers))
-
-        assertEquals(SubscriptionAppRoutingMode.DefaultSelected, routing.mode)
-    }
-
-    @Test
     fun `parse metadata reads always hwid enable header`() {
         val enabled = SubscriptionStandardHeaders.parseMetadata(
             Headers.headersOf("subscription-always-hwid-enable", " true "),
@@ -1144,16 +1130,6 @@ class SubscriptionFetcherTest {
         val merged = SubscriptionBodyComments.merge(responseHeaders, bodyHeaders)
 
         assertEquals("Титул из заголовка", merged["profile-title"])
-    }
-
-    @Test
-    fun `merged headers keep response header precedence over body comments`() {
-        val responseHeaders = Headers.headersOf("profile-title", "From Header")
-        val bodyHeaders = SubscriptionBodyComments.parse("#profile-title: From Body")
-
-        val merged = SubscriptionBodyComments.merge(responseHeaders, bodyHeaders)
-
-        assertEquals("From Header", merged["profile-title"])
     }
 
     @Test

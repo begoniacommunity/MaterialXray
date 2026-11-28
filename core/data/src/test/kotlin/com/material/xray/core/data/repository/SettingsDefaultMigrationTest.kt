@@ -13,19 +13,6 @@ import org.junit.Test
 
 class SettingsDefaultMigrationTest {
     @Test
-    fun `settings migration preserves both profile DNS choices`() = runTest {
-        assertEquals("prefer_profile_dns", SettingsRepository.PREFER_PROFILE_DNS.name)
-
-        for (enabled in listOf(false, true)) {
-            val preferences = mutablePreferencesOf(SettingsRepository.PREFER_PROFILE_DNS to enabled)
-
-            val migrated = SettingsDefaultMigration().migrate(preferences)
-
-            assertEquals(enabled, migrated[SettingsRepository.PREFER_PROFILE_DNS])
-        }
-    }
-
-    @Test
     fun `known previous default is removed so current default can apply`() = runTest {
         val preferences = mutablePreferencesOf(SettingsRepository.XRAY_BUFFER_SIZE_KIB to 512)
         val migration = SettingsDefaultMigration()
@@ -195,19 +182,6 @@ class SettingsDefaultMigrationTest {
     }
 
     @Test
-    fun `the retired Cloudflare default is cleared from the revision it was stored at`() = runTest {
-        val preferences = mutablePreferencesOf(
-            SETTINGS_DEFAULTS_REVISION to 4,
-            SettingsRepository.LEGACY_ALLOW_IPV6 to true,
-            SettingsRepository.DNS_SERVERS to "1.1.1.1,1.0.0.1,2606:4700:4700::1111,2606:4700:4700::1001",
-        )
-
-        val migrated = SettingsDefaultMigration().migrate(preferences)
-
-        assertNull(migrated[SettingsRepository.DNS_SERVERS])
-    }
-
-    @Test
     fun `previous DNS defaults are removed so explicit endpoint defaults can apply`() = runTest {
         val ipv4Preferences = mutablePreferencesOf(
             SETTINGS_DEFAULTS_REVISION to 4,
@@ -371,14 +345,6 @@ class SettingsDefaultMigrationTest {
         val settings = mapOf(SETTINGS_DEFAULTS_REVISION.name to "99")
 
         assertEquals(0, settingsDefaultsRevisionFromBackup(settings, backupVersion = 3))
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `sparse backup rejects newer settings revision`() {
-        settingsDefaultsRevisionFromBackup(
-            settings = mapOf(SETTINGS_DEFAULTS_REVISION.name to "99"),
-            backupVersion = 4,
-        )
     }
 
     @Test

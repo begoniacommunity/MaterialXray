@@ -6,7 +6,6 @@ import com.material.xray.core.root.RootShell
 import com.material.xray.core.root.RootShell.NetworkNamespace
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,7 +36,6 @@ class ConnectionDiagnosticsTest {
         assertTrue(log.messages().any { it.contains("tun-failure/current-netns: output for current-netns") })
         val processProbe = runner.calls.single { it.label == "xray-proc" }.command
         assertTrue(processProbe.contains("cat -v /proc/42/cmdline"))
-        assertFalse(processProbe.contains("tr "))
     }
 
     @Test

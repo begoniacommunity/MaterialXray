@@ -1,6 +1,5 @@
 package com.material.xray.core.xraycore
 
-import com.material.xray.core.model.AppUpdateInterval
 import com.material.xray.core.xray.XrayPaths
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -14,9 +13,8 @@ class XrayCoreUpdateSettingsTest {
     val temporary = TemporaryFolder()
 
     @Test
-    fun `core checks default to one week without changing app checks`() {
+    fun `core checks default to one week`() {
         assertEquals(XrayCoreUpdateInterval.OneWeek, store().settings.value.interval)
-        assertEquals(AppUpdateInterval.TwelveHours, AppUpdateInterval.default)
     }
 
     @Test

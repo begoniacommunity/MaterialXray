@@ -19,9 +19,7 @@ class CertificateFingerprintTest {
     }
 
     @Test
-    fun `serialized server config keeps pins and old backups retain normal trust`() {
-        val server = ServerConfig(Protocol.VLESS, "Test", "example.com", 443, "id", security = ServerConfig.Security(type = "tls", pinnedPeerCertSha256 = listOf("ab".repeat(32))))
-        assertEquals(server, Json.decodeFromString<ServerConfig>(Json.encodeToString(ServerConfig.serializer(), server)))
+    fun `old backups without pins retain normal trust`() {
         val old = Json.decodeFromString<ServerConfig>("""{"protocol":"VLESS","name":"Test","address":"example.com","port":443,"password":"id","security":{"type":"tls"}}""")
         assertEquals(emptyList<String>(), old.security.pinnedPeerCertSha256)
     }

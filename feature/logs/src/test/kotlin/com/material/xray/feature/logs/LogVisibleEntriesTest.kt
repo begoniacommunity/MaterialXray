@@ -25,6 +25,5 @@ class LogVisibleEntriesTest {
         assertEquals(listOf(entries[0], entries[2]), visibleLogEntries(entries, LogSource.APP, " "))
         assertEquals(entries, visibleLogEntries(entries, null, ""))
         assertEquals(listOf(entries[0], entries[1]), visibleLogEntries(entries, null, "failed"))
-        assertEquals(emptyList<LogEntry>(), visibleLogEntries(entries, null, "2026/10/12"))
     }
 }

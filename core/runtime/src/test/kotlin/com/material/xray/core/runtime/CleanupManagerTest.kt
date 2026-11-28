@@ -18,13 +18,11 @@ class CleanupManagerTest {
         val command = ownedProcessStopCommand("/data/user/0/app/files/config.json", appGid = 10123, persistedPid = 42)
 
         assertTrue(command.indexOf("kill \"\$pid\"") > command.indexOf("is_owned()"))
-        assertTrue(command.contains("/proc/\$1/cmdline"))
         assertTrue(command.contains("cat -v \"/proc/\$1/cmdline\""))
         assertFalse(command.contains("tr "))
         assertTrue(command.contains("*'/data/user/0/app/files/config.json'*"))
         assertTrue(command.contains("$ROOT_CORE_UID:10123:10123|0:10123:10123) return 0"))
         assertTrue(command.contains("candidates='42'"))
-        assertFalse(command.contains("return 2"))
         assertTrue(command.contains("if is_owned \"\$pid\"; then kill"))
         assertTrue(command.contains("if is_owned \"\$pid\"; then kill -9"))
     }

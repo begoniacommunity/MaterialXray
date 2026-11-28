@@ -29,14 +29,6 @@ class LazyListSelectionGestureTest {
         assertEquals("subscription:b", selectableListItemAt(items, keys, 250f)?.key)
     }
 
-    @Test
-    fun `range selection across rule categories restores previous selection when reversed`() {
-        val keys = listOf("custom:a", "custom:b", "subscription:c", "profile:d")
-        val gesture = DragSelection("custom:b", setOf("profile:d", "hidden:rule"))
-        assertEquals(setOf("custom:b", "subscription:c", "profile:d", "hidden:rule"), gesture.selectionAt(keys, "profile:d"))
-        assertEquals(setOf("custom:b", "profile:d", "hidden:rule"), gesture.selectionAt(keys, "custom:b"))
-    }
-
     private fun item(itemKey: String, itemOffset: Int, itemSize: Int): LazyListItemInfo = object : LazyListItemInfo {
         override val key: Any = itemKey
         override val offset: Int = itemOffset

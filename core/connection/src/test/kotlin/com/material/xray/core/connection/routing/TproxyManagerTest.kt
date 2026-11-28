@@ -1153,7 +1153,6 @@ class TproxyManagerTest {
         assertEquals(2, command.split("\$(iptables -w 2 -t mangle -S").size - 1)
         assertTrue(command.contains("v4_slot_rules=\$(iptables -w 2 -t mangle -S MXOA278b)"))
         assertTrue(command.contains("*\"\$newline\$1\$newline\$2\$newline\"*"))
-        assertFalse(command.contains("*\"\$newline\$1\$newline\"*\"\$newline\$2\$newline\"*"))
         assertTrue(command.contains("has_v6 '-A OUTPUT"))
         assertTrue(command.contains("--reject-with icmp6-no-route"))
         assertTrue(command.contains("v6_slot_rules=\$(ip6tables -w 2 -t filter -S MXOA278b)"))

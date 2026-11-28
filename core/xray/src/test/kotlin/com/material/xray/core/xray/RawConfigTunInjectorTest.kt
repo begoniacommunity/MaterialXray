@@ -7,7 +7,6 @@ import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -441,8 +440,8 @@ class RawConfigTunInjectorTest {
         val outbounds = json.parseToJsonElement(result).jsonObject.getValue("outbounds").jsonArray.map { it.jsonObject }
         fun sockopt(tag: String) = outbounds.first { it.getValue("tag").jsonPrimitive.content == tag }
             .getValue("streamSettings").jsonObject.getValue("sockopt").jsonObject
-        assertEquals(buildSockopt(1, null) + ("dialerProxy" to JsonPrimitive("fragment")), sockopt("proxy"))
-        assertEquals(buildSockopt(1, null), sockopt("fragment"))
+        assertEquals(json.parseToJsonElement("""{"mark":1,"domainStrategy":"UseIPv4","dialerProxy":"fragment"}"""), sockopt("proxy"))
+        assertEquals(json.parseToJsonElement("""{"mark":1,"domainStrategy":"UseIPv4"}"""), sockopt("fragment"))
     }
 
     @Test

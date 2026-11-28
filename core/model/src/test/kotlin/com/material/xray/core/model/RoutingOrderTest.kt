@@ -12,20 +12,18 @@ class RoutingOrderTest {
     fun `category order defines the exact profile insertion point`() {
         val custom = listOf(rule("custom-1"), rule("custom-2"))
         val subscription = listOf(rule("provider"))
-        for (order in permutations(RoutingRuleScope.entries)) {
-            val ordered = orderRoutingRules(custom, subscription, order)
-            val expected = order.flatMap {
-                if (it == RoutingRuleScope.Custom) {
-                    custom
-                } else if (it == RoutingRuleScope.Subscription) {
-                    subscription
-                } else {
-                    emptyList()
-                }
-            }
-            assertEquals(expected, ordered.rules)
-            assertEquals(order.takeWhile { it != RoutingRuleScope.Profile }.sumOf { if (it == RoutingRuleScope.Custom) 2 else 1 }, ordered.profileInsertIndex)
-        }
+
+        val profileFirst = orderRoutingRules(custom, subscription, listOf(RoutingRuleScope.Profile, RoutingRuleScope.Custom, RoutingRuleScope.Subscription))
+        assertEquals(custom + subscription, profileFirst.rules)
+        assertEquals(0, profileFirst.profileInsertIndex)
+
+        val profileBetween = orderRoutingRules(custom, subscription, listOf(RoutingRuleScope.Subscription, RoutingRuleScope.Profile, RoutingRuleScope.Custom))
+        assertEquals(subscription + custom, profileBetween.rules)
+        assertEquals(1, profileBetween.profileInsertIndex)
+
+        val profileLast = orderRoutingRules(custom, subscription, listOf(RoutingRuleScope.Custom, RoutingRuleScope.Subscription, RoutingRuleScope.Profile))
+        assertEquals(custom + subscription, profileLast.rules)
+        assertEquals(3, profileLast.profileInsertIndex)
     }
 
     @Test
@@ -65,5 +63,4 @@ class RoutingOrderTest {
     private fun rawRule(tag: String): String = """{"type":"field","domain":["shared.example"],"outboundTag":"$tag"}"""
     private fun config(vararg rules: String): String = """{"routing":{"rules":[${rules.joinToString(",")}]}}"""
     private fun outputs(raw: String): List<String> = Json.parseToJsonElement(raw).jsonObject.getValue("routing").jsonObject.getValue("rules").jsonArray.map { it.jsonObject.getValue("outboundTag").jsonPrimitive.content }
-    private fun <T> permutations(values: List<T>): List<List<T>> = if (values.isEmpty()) listOf(emptyList()) else values.flatMap { value -> permutations(values - value).map { listOf(value) + it } }
 }

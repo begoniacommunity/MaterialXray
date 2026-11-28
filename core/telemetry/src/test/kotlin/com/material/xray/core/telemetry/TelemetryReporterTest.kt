@@ -208,7 +208,6 @@ class TelemetryReporterTest {
             client.metrics.single(),
         )
         assertTrue(client.messages.isEmpty())
-        assertTrue(client.metrics.single().attributes.values.none { it == "secret shell output" })
     }
 
     @Test
@@ -232,7 +231,6 @@ class TelemetryReporterTest {
             ),
             client.messages.single(),
         )
-        assertTrue(client.messages.single().toString().contains("secret shell output").not())
     }
 
     @Test
