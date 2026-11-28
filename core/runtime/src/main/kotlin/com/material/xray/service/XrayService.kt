@@ -2344,6 +2344,10 @@ class XrayService(
         val builder = Builder()
             .setSession(localizedString(R.string.app_name))
             .setMtu(runtimeSettings.tunMtu)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Inherit meteredness from the underlying network instead of defaulting to metered.
+            builder.setMetered(false)
+        }
 
         networkPlan.addresses.forEach { prefix ->
             builder.addAddress(prefix.address, prefix.prefixLength)
