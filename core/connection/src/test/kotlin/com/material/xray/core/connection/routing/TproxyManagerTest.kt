@@ -1255,6 +1255,9 @@ class TproxyManagerTest {
                     "--tproxy-mark 0x10200000/0x1fe00000'",
             ),
         )
+        assertTrue(command.contains("has_v6 '-A MXP278bA -d ::1/128 -j RETURN'"))
+        assertTrue(command.contains("has_v6 '-A MXP278bA -d 2001:db8::1/128 -j RETURN'"))
+        assertFalse(command.contains("0:0:0:0:0:0:0:1/128"))
     }
 
     private fun plan(
@@ -1269,7 +1272,7 @@ class TproxyManagerTest {
             allowIpv6 = allowIpv6,
             tetherUpstreamInterface = tetherUpstreamInterface,
             bypassLan = bypassLan,
-            localAddresses = listOf("127.0.0.1/32", "192.168.43.1/32", "2001:db8:0:0:0:0:0:1/128"),
+            localAddresses = listOf("127.0.0.1/32", "192.168.43.1/32", "2001:db8::1/128"),
         )
         return TproxyTrafficPlan(
             runtimeState = state,

@@ -25,11 +25,32 @@ class LocalAddressesTest {
 
         assertTrue(addresses.contains("192.168.43.1/32"))
         assertTrue(addresses.contains("192.168.44.1/32"))
-        assertTrue(addresses.contains("2001:db8:0:0:0:0:0:1/128"))
+        assertTrue(addresses.contains("2001:db8::1/128"))
         assertFalse(addresses.any { it.endsWith("/24") || it.endsWith("/64") })
         assertTrue(LocalAddresses.forTool(addresses, "iptables").contains("127.0.0.0/8"))
         assertFalse(LocalAddresses.forTool(addresses, "iptables").any { ':' in it })
         assertFalse(LocalAddresses.forTool(addresses, "ip6tables -w").any { '.' in it })
+        assertTrue(LocalAddresses.forTool(addresses, "ip6tables -w").contains("::1/128"))
+        assertFalse(LocalAddresses.forTool(addresses, "ip6tables -w").contains("0:0:0:0:0:0:0:1/128"))
+    }
+
+    @Test
+    fun `IPv6 host CIDRs follow RFC 5952 and deduplicate loopback`() {
+        assertEquals("::/128", LocalAddresses.hostCidr("0:0:0:0:0:0:0:0"))
+        assertEquals("::1/128", LocalAddresses.hostCidr("0:0:0:0:0:0:0:1"))
+        assertEquals("fe80::/128", LocalAddresses.hostCidr("FE80:0000:0000:0000:0000:0000:0000:0000"))
+        assertEquals("2001:db8:0:1:1:1:1:1/128", LocalAddresses.hostCidr("2001:db8:0:1:1:1:1:1"))
+        assertEquals("2001:db8::1:0:0:1/128", LocalAddresses.hostCidr("2001:db8:0:0:1:0:0:1"))
+        assertEquals("2001:0:0:1::1/128", LocalAddresses.hostCidr("2001:0:0:1:0:0:0:1"))
+
+        val withLoopback = LocalAddresses.parse(
+            """
+            1: lo inet 127.0.0.1/8 scope host lo
+            1: lo inet6 ::1/128 scope host
+            2: wlan0 inet6 fe80::1/64 scope link
+            """.trimIndent(),
+        )
+        assertEquals(listOf("::1/128", "fe80::1/128"), LocalAddresses.forTool(withLoopback, "ip6tables -w 2"))
     }
 
     @Test
@@ -54,9 +75,9 @@ class LocalAddressesTest {
             listOf(
                 "127.0.0.1/32",
                 "192.0.2.2/32",
-                "2001:db8:0:0:0:0:0:1/128",
-                "2001:db8:0:0:0:0:0:3/128",
-                "fe80:0:0:0:0:0:0:1/128",
+                "2001:db8::1/128",
+                "2001:db8::3/128",
+                "fe80::1/128",
             ),
             LocalAddresses.parse(output),
         )

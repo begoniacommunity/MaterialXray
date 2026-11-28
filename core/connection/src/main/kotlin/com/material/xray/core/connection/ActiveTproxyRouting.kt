@@ -37,21 +37,28 @@ internal class ActiveTproxyRouting(
     }
 
     /** Runs the full verification, which also counts as the periodic audit when it passes. */
-    suspend fun verify(state: TproxyRuntimeState): Boolean = gateway.verify(state).success.also { healthy ->
-        if (healthy) markAudited()
+    suspend fun verify(state: TproxyRuntimeState): Boolean {
+        val result = gateway.verify(state)
+        if (result.success) {
+            markAudited()
+        } else {
+            log.append(LogSource.APP, "TPROXY verification failed: ${result.error ?: "unknown error"}")
+        }
+        return result.success
     }
 
     /** The quick health check, with a full verification at most every [TPROXY_FULL_AUDIT_INTERVAL_MS]. */
     suspend fun isHealthy(state: TproxyRuntimeState): Boolean {
         val now = environment.elapsedRealtime()
         val auditDue = now - lastAuditAt >= TPROXY_FULL_AUDIT_INTERVAL_MS
-        return if (!auditDue && gateway.checkHealth(state)) {
-            true
+        if (!auditDue && gateway.checkHealth(state)) return true
+        val result = gateway.verify(state)
+        if (result.success) {
+            lastAuditAt = now
         } else {
-            gateway.verify(state).success.also { healthy ->
-                if (healthy) lastAuditAt = now
-            }
+            log.append(LogSource.APP, "TPROXY audit failed: ${result.error ?: "unknown error"}")
         }
+        return result.success
     }
 
     suspend fun refreshTetherAddresses(): Boolean {

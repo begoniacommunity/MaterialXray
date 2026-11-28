@@ -39,7 +39,7 @@ object LocalAddresses {
         if (':' in address) {
             if (!address.matches(Regex("[0-9a-fA-F:.]+"))) return null
             val parsed = runCatching { InetAddress.getByName(address) }.getOrNull() as? Inet6Address ?: return null
-            return "${parsed.hostAddress}/128"
+            return "${formatIpv6(parsed)}/128"
         }
         val parts = address.split('.')
         if (parts.size != 4) return null
@@ -50,10 +50,37 @@ object LocalAddresses {
     fun forTool(addresses: List<String>, tool: String): List<String> {
         require(addresses.all { cidr -> hostCidr(cidr.substringBefore('/')) == cidr })
         return if (tool.startsWith("ip6tables")) {
-            (addresses.filter { ':' in it } + "0:0:0:0:0:0:0:1/128").distinct()
+            (addresses.filter { ':' in it } + "::1/128").distinct()
         } else {
             (listOf("127.0.0.0/8") + addresses.filter { ':' !in it && !it.startsWith("127.") }).distinct()
         }
+    }
+
+    /** Formats [address] in canonical RFC 5952 compressed form to match `ip6tables -S` on both JVM and Android. */
+    private fun formatIpv6(address: Inet6Address): String {
+        val bytes = address.address
+        val groups = IntArray(8) { index ->
+            ((bytes[index * 2].toInt() and 0xFF) shl 8) or (bytes[index * 2 + 1].toInt() and 0xFF)
+        }
+        var bestStart = -1
+        var bestLength = 0
+        var runStart = -1
+        for (index in groups.indices) {
+            if (groups[index] == 0) {
+                if (runStart < 0) runStart = index
+                val runLength = index - runStart + 1
+                if (runLength > bestLength) {
+                    bestStart = runStart
+                    bestLength = runLength
+                }
+            } else {
+                runStart = -1
+            }
+        }
+        if (bestLength < 2) return groups.joinToString(":") { it.toString(16) }
+        val prefix = (0 until bestStart).joinToString(":") { groups[it].toString(16) }
+        val suffix = ((bestStart + bestLength) until groups.size).joinToString(":") { groups[it].toString(16) }
+        return "$prefix::$suffix"
     }
 
     private val UNSTABLE_IPV6_FLAGS = setOf("temporary", "dadfailed")
