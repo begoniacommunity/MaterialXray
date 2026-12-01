@@ -921,7 +921,7 @@ class ConnectionManagerTest {
     }
 
     @Test
-    fun `server addresses are warmed only while a root runtime can carry the lookup`() = runTest {
+    fun `server addresses are warmed only when another VPN covers a root runtime`() = runTest {
         val harness = Harness()
         val nextServer = server().copy(address = "next.example.com")
 
@@ -929,8 +929,14 @@ class ConnectionManagerTest {
         assertTrue(harness.serverResolver.servers.isEmpty())
 
         harness.manager.connect(server(), runtimeSettings(), preparation = ConnectionPreparation.ReusePreparedRuntime)
-        harness.manager.warmServerAddresses(nextServer)
+        val resolveCallsAfterConnect = harness.serverResolver.servers.size
 
+        // Without another app's VPN, the guarded connect resolves directly through the physical network.
+        harness.manager.warmServerAddresses(nextServer)
+        assertEquals(resolveCallsAfterConnect, harness.serverResolver.servers.size)
+
+        harness.environment.vpnRoutes = listOf("0.0.0.0/0")
+        harness.manager.warmServerAddresses(nextServer)
         assertEquals(nextServer, harness.serverResolver.servers.last())
     }
 

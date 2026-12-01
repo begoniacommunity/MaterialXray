@@ -561,12 +561,16 @@ class ConnectionManager(
     }
 
     /**
-     * Looks [server] up while the running core can still carry the lookup. When another app's VPN
-     * covers this app, Android hands the lookup to that VPN's resolver, whose traffic the reconnect
-     * guard drops, so the reconnect relies on the resolver caching this answer.
+     * Looks [server] up while the running core can still carry the lookup. Only needed when
+     * another app's VPN covers this app: Android then hands lookups to that VPN's resolver, whose
+     * traffic the reconnect guard drops, so the reconnect relies on the resolver caching this
+     * answer. Without another VPN, the guarded connect resolves directly through the physical
+     * network, and warming through an old core after a network switch would only stall on dead
+     * sockets.
      */
     suspend fun warmServerAddresses(server: ServerConfig) {
         if (!isUsingRootRuntime) return
+        if (environment.otherVpnDns() == null && environment.otherVpnRoutes().isEmpty()) return
         // Caching happens before the IPv6 filter, so allowing it here warms every address family.
         serverResolver.resolve(server, allowIpv6 = true)
     }
