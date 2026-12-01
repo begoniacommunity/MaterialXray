@@ -765,11 +765,14 @@ class TproxyManagerTest {
         val gidExempt = command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -m owner --gid-owner $APP_UID -j RETURN")
         val loopbackReturn = command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -d ::1/128 -j RETURN")
         val bypassExempt = command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -m owner --uid-owner 10020 -j RETURN")
+        val tcpDnsReject = command.indexOf(
+            "ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 53 -j REJECT --reject-with tcp-reset",
+        )
         val udpDnsReject = command.indexOf(
             "ip6tables -w 2 -t filter -A MXOA278b -p udp --dport 53 -j REJECT --reject-with icmp6-no-route",
         )
         val dotReject = command.indexOf(
-            "ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 853 -j REJECT --reject-with icmp6-no-route",
+            "ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
         )
         val ulaReturn = command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -d fc00::/7 -j RETURN")
         val linkLocalReturn = command.indexOf("ip6tables -w 2 -t filter -A MXOA278b -d fe80::/10 -j RETURN")
@@ -779,15 +782,17 @@ class TproxyManagerTest {
 
         assertTrue(gidExempt in 0..<loopbackReturn)
         assertTrue(loopbackReturn < bypassExempt)
-        assertTrue(bypassExempt < udpDnsReject)
+        assertTrue(bypassExempt < tcpDnsReject)
+        assertTrue(tcpDnsReject < udpDnsReject)
         assertTrue(udpDnsReject < dotReject)
         assertTrue(dotReject < ulaReturn)
         assertTrue(ulaReturn < linkLocalReturn)
         assertTrue(linkLocalReturn < profileReject)
         val noLanBypass = TproxyManager.activationCommand(plan(bypassLan = false), APP_UID)
         assertFalse(noLanBypass.contains("ip6tables -w 2 -t filter -A MXOA278b -d fc00::/7"))
+        assertTrue(noLanBypass.contains("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 53 -j REJECT --reject-with tcp-reset"))
         assertTrue(noLanBypass.contains("ip6tables -w 2 -t filter -A MXOA278b -p udp --dport 53 -j REJECT --reject-with icmp6-no-route"))
-        assertTrue(noLanBypass.contains("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 853 -j REJECT --reject-with icmp6-no-route"))
+        assertTrue(noLanBypass.contains("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 853 -j REJECT --reject-with tcp-reset"))
     }
 
     @Test

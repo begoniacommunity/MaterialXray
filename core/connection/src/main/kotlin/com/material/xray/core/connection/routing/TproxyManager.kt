@@ -364,11 +364,19 @@ class TproxyManager internal constructor(
                 add("printf '%s\\n' \"\$rules6\" | grep -Eq 'fwmark $mark.*lookup ${state.routeTable}([[:space:]]|$)'")
                 add("routes6=\$(ip -6 route show table ${state.routeTable})")
                 add("printf '%s\\n' \"\$routes6\" | grep -Eq '^local default dev lo([[:space:]]|$)'")
-            } else if (state.hasActiveIpv6UnreachableRouting) {
-                add("rules6=\$(ip -6 rule show pref ${state.rulePriority})")
-                add("printf '%s\\n' \"\$rules6\" | grep -Eq 'iif lo uidrange .*lookup ${state.routeTable}([[:space:]]|$)'")
-                add("routes6=\$(ip -6 route show table ${state.routeTable})")
-                add("printf '%s\\n' \"\$routes6\" | grep -Eq '^unreachable default([[:space:]]|$)'")
+            } else {
+                if (state.hasActiveIpv6UnreachableRouting) {
+                    add("rules6=\$(ip -6 rule show pref ${state.rulePriority})")
+                    add("printf '%s\\n' \"\$rules6\" | grep -Eq 'iif lo uidrange .*lookup ${state.routeTable}([[:space:]]|$)'")
+                    add("routes6=\$(ip -6 route show table ${state.routeTable})")
+                    add("printf '%s\\n' \"\$routes6\" | grep -Eq '^unreachable default([[:space:]]|$)'")
+                }
+                if (state.usesIpv6DnsUnreachableRouting) {
+                    add("v6m=\$($IPV6 -t mangle -S)")
+                    add("has_line \"\$v6m\" '-A OUTPUT -j ${names.output}'")
+                    add("rules6_dns=\$(ip -6 rule show pref ${state.rulePriority})")
+                    add("printf '%s\\n' \"\$rules6_dns\" | grep -Eq 'fwmark $mark.*unreachable([[:space:]]|$)'")
+                }
             }
             addAll(listenerChecks(state))
         }.shellAnd()
@@ -608,21 +616,36 @@ class TproxyManager internal constructor(
             val names = chainNames(appUid)
             val ipv4 = buildPreroutingCommands(IPV4, names.prerouting, names.tetherSlot(state.tetherChainSlot), plan) +
                 buildOutputActivationCommands(IPV4, names, plan, appUid, SLOT_A)
-            val ipv6 = if (state.ipv6Enabled) {
-                FirewallRestoreBatch(
-                    tool = IPV6,
-                    table = "mangle",
-                    commands = buildPreroutingCommands(IPV6, names.prerouting, names.tetherSlot(state.tetherChainSlot), plan) +
-                        buildOutputActivationCommands(IPV6, names, plan, appUid, SLOT_A),
-                )
-            } else {
-                FirewallRestoreBatch(
-                    tool = IPV6,
-                    table = "filter",
-                    commands = buildIpv6RejectActivationCommands(names, plan, appUid, SLOT_A),
-                )
+            return buildList {
+                add(FirewallRestoreBatch(IPV4, "mangle", ipv4))
+                if (state.ipv6Enabled) {
+                    add(
+                        FirewallRestoreBatch(
+                            tool = IPV6,
+                            table = "mangle",
+                            commands = buildPreroutingCommands(IPV6, names.prerouting, names.tetherSlot(state.tetherChainSlot), plan) +
+                                buildOutputActivationCommands(IPV6, names, plan, appUid, SLOT_A),
+                        ),
+                    )
+                } else {
+                    if (state.ipv6UnreachableRouting) {
+                        add(
+                            FirewallRestoreBatch(
+                                tool = IPV6,
+                                table = "mangle",
+                                commands = buildIpv6DnsMangleActivationCommands(names, plan, appUid, SLOT_A),
+                            ),
+                        )
+                    }
+                    add(
+                        FirewallRestoreBatch(
+                            tool = IPV6,
+                            table = "filter",
+                            commands = buildIpv6RejectActivationCommands(names, plan, appUid, SLOT_A),
+                        ),
+                    )
+                }
             }
-            return listOf(FirewallRestoreBatch(IPV4, "mangle", ipv4), ipv6)
         }
 
         fun updateCommand(
@@ -638,6 +661,9 @@ class TproxyManager internal constructor(
             if (plan.runtimeState.ipv6Enabled) {
                 commands += buildOutputUpdateCommands(IPV6, names, plan, appUid, currentSlot, nextSlot)
             } else {
+                if (plan.runtimeState.ipv6UnreachableRouting) {
+                    commands += buildIpv6DnsMangleUpdateCommands(names, plan, appUid, currentSlot, nextSlot)
+                }
                 commands += buildIpv6RejectUpdateCommands(names, plan, appUid, currentSlot, nextSlot)
                 if (plan.runtimeState.ipv6UnreachableRouting) {
                     commands += ipv6UnreachableUpdate(plan, appUid)
@@ -757,15 +783,36 @@ class TproxyManager internal constructor(
                 commands += hasV6("${names.output} -j ${names.slot(state.outputChainSlot)}")
                 commands += hasV6("${names.slot(state.outputChainSlot)} -m owner --gid-owner $appUid -j RETURN")
                 if (state.rejectSystemIpv6Dns) {
-                    for (protocol in listOf("tcp", "udp")) {
+                    commands += hasV6(
+                        "${names.slot(state.outputChainSlot)} -p tcp -m tcp --dport 53 " +
+                            "-j REJECT --reject-with tcp-reset",
+                    )
+                    if (state.usesIpv6DnsUnreachableRouting) {
+                        commands += "v6_mangle_rules=\$($IPV6 -t mangle -S)"
+                        commands += "v6_mangle_slot_rules=\$($IPV6 -t mangle -S ${names.slot(state.outputChainSlot)})"
+                        commands += ruleCheckFunction("v6_mangle", "$IPV6 -t mangle -S")
+                        commands += "has_v6_mangle ${shellQuote("-A OUTPUT -j ${names.output}")}"
+                        commands += "has_v6_mangle ${shellQuote("-A ${names.output} -j ${names.slot(state.outputChainSlot)}")}"
+                        commands += "has_v6_mangle ${shellQuote("-A $clearXrayMarkRule")}"
+                        commands += "has_v6_mangle ${shellQuote("-A $returnXrayRule")}"
+                        commands += "has_v6_mangle_order() { case \"\$newline\$v6_mangle_slot_rules\$newline\" in " +
+                            "*\"\$newline\$1\$newline\$2\$newline\"*) true;; *) return 1;; esac; }"
+                        commands += "has_v6_mangle_order ${shellQuote("-A $clearXrayMarkRule")} ${shellQuote("-A $returnXrayRule")}"
+                        commands += "has_v6_mangle " + shellQuote(
+                            "-A ${names.slot(state.outputChainSlot)} -p udp -m udp --dport 53 " +
+                                "-j MARK --set-xmark $baseMark/$groupMask",
+                        )
+                        commands += "ip -6 rule show pref ${state.rulePriority} | " +
+                            "grep -Eq 'fwmark $prefix/$mask.*unreachable([[:space:]]|$)'"
+                    } else {
                         commands += hasV6(
-                            "${names.slot(state.outputChainSlot)} -p $protocol -m $protocol --dport 53 " +
+                            "${names.slot(state.outputChainSlot)} -p udp -m udp --dport 53 " +
                                 "-j REJECT --reject-with icmp6-no-route",
                         )
                     }
                     commands += hasV6(
                         "${names.slot(state.outputChainSlot)} -p tcp -m tcp --dport 853 " +
-                            "-j REJECT --reject-with icmp6-no-route",
+                            "-j REJECT --reject-with tcp-reset",
                     )
                 }
                 commands += "case \"\$v6_slot_rules\" in *'--reject-with icmp6-no-route'*) true;; *) false;; esac"
@@ -1256,6 +1303,78 @@ class TproxyManager internal constructor(
             }
         }
 
+        private fun buildIpv6DnsMangleActivationCommands(
+            names: ChainNames,
+            plan: TproxyTrafficPlan,
+            appUid: Int,
+            slot: String,
+        ): List<String> {
+            val slotChain = names.slot(slot)
+            return buildList {
+                add("$IPV6 -t mangle -N $slotChain")
+                addAll(ipv6DnsMangleRules(slotChain, plan, appUid))
+                add("$IPV6 -t mangle -N ${names.output}")
+                add("$IPV6 -t mangle -A ${names.output} -j $slotChain")
+                // The startup guard owns position 1 until listeners and routing verify successfully.
+                add("$IPV6 -t mangle -I OUTPUT 2 -j ${names.output}")
+            }
+        }
+
+        private fun buildIpv6DnsMangleUpdateCommands(
+            names: ChainNames,
+            plan: TproxyTrafficPlan,
+            appUid: Int,
+            currentSlot: String,
+            nextSlot: String,
+        ): List<String> {
+            val currentChain = names.slot(currentSlot)
+            val nextChain = names.slot(nextSlot)
+            return buildList {
+                add("$IPV6 -t mangle -F $nextChain 2>/dev/null || true")
+                add("$IPV6 -t mangle -X $nextChain 2>/dev/null || true")
+                add("$IPV6 -t mangle -N $nextChain")
+                addAll(ipv6DnsMangleRules(nextChain, plan, appUid))
+                add("$IPV6 -t mangle -R ${names.output} 1 -j $nextChain")
+                add("$IPV6 -t mangle -F $currentChain")
+                add("$IPV6 -t mangle -X $currentChain")
+            }
+        }
+
+        /**
+         * Marks IPv6 UDP/53 packets for the `ip -6 rule fwmark ... unreachable` rule so Android's
+         * `netd` gets `ENETUNREACH` instead of `EPERM` from `ip6tables -t filter REJECT`. `netd`
+         * treats `EPERM` as a network-restricted drop and refuses to record failure stats for that
+         * server, which can deadlock DNS when the IPv4 server briefly trips `BROKEN`.
+         */
+        private fun ipv6DnsMangleRules(
+            chain: String,
+            plan: TproxyTrafficPlan,
+            appUid: Int,
+        ): List<String> = buildList {
+            val state = plan.runtimeState
+            val prefix = hex(state.markPrefix)
+            val mask = hex(state.markMask)
+            val baseMark = hex(plan.groups.single { it.isBase }.state.mark)
+            val groupMask = hex(TproxyCompatibilityDetector.GROUP_MARK_MASK)
+            add(
+                "$IPV6 -t mangle -A $chain -m owner --gid-owner $appUid " +
+                    "-m mark --mark $prefix/$mask -j MARK --set-xmark 0x0/$groupMask",
+            )
+            add("$IPV6 -t mangle -A $chain -m owner --gid-owner $appUid -j RETURN")
+            if (!state.rejectSystemIpv6Dns) return@buildList
+            add("$IPV6 -t mangle -A $chain -m owner --uid-owner $appUid -j RETURN")
+            outputReturnedCidrs(IPV6).forEach { cidr ->
+                add("$IPV6 -t mangle -A $chain -d $cidr -j RETURN")
+            }
+            state.standDownRoutes.filter { ':' in it }.forEach { cidr ->
+                add("$IPV6 -t mangle -A $chain -d $cidr -j RETURN")
+            }
+            uidRanges(plan.bypassUids - appUid).forEach { range ->
+                add("$IPV6 -t mangle -A $chain -m owner --uid-owner ${range.asArgument()} -j RETURN")
+            }
+            add("$IPV6 -t mangle -A $chain -p udp --dport 53 -j MARK --set-xmark $baseMark/$groupMask")
+        }
+
         private fun buildIpv6RejectActivationCommands(
             names: ChainNames,
             plan: TproxyTrafficPlan,
@@ -1324,14 +1443,18 @@ class TproxyManager internal constructor(
             uidRanges(plan.bypassUids - appUid).forEach { range ->
                 add("$IPV6 -t filter -A $chain -m owner --uid-owner ${range.asArgument()} -j RETURN")
             }
-            // Android's system resolver (netd) runs outside managed app UIDs. Rejecting its IPv6
+            // Android's system resolver (netd) runs outside managed app UIDs. Blocking its IPv6
             // DNS/DoT forces fallback to IPv4 (which TPROXY captures), except on IPv6-only-DNS
             // networks (e.g. 464XLAT) where no IPv4 resolver exists.
+            // TCP uses tcp-reset so connect() gets immediate ECONNREFUSED instead of SYN-timeout
+            // hangs or EPERM; UDP/53 uses fwmark policy routing (ENETUNREACH) when available so
+            // netd records failures instead of treating EPERM as network-restricted.
             if (plan.runtimeState.rejectSystemIpv6Dns) {
-                for (protocol in listOf("tcp", "udp")) {
-                    add("$IPV6 -t filter -A $chain -p $protocol --dport 53 -j $reject")
+                add("$IPV6 -t filter -A $chain -p tcp --dport 53 -j REJECT --reject-with tcp-reset")
+                if (!plan.runtimeState.usesIpv6DnsUnreachableRouting) {
+                    add("$IPV6 -t filter -A $chain -p udp --dport 53 -j $reject")
                 }
-                add("$IPV6 -t filter -A $chain -p tcp --dport 853 -j $reject")
+                add("$IPV6 -t filter -A $chain -p tcp --dport 853 -j REJECT --reject-with tcp-reset")
             }
             if (plan.runtimeState.bypassLan) {
                 if (!plan.runtimeState.rejectSystemIpv6Dns) {
@@ -1670,6 +1793,7 @@ fun shouldRejectSystemIpv6Dns(networkDnsServers: List<String>): Boolean = networ
 private const val IPV6_UNREACHABLE_PROBE_TABLE = 19_600
 private const val IPV6_UNREACHABLE_PROBE_PRIORITY = 9_989
 private const val IPV6_UNREACHABLE_PROBE_UID = 99_998
+private const val IPV6_UNREACHABLE_PROBE_FWMARK = "0x08000000/0x18000000"
 
 internal fun ipv6UnreachableRoutingProbeCommand(): String {
     val table = IPV6_UNREACHABLE_PROBE_TABLE
@@ -1679,8 +1803,10 @@ internal fun ipv6UnreachableRoutingProbeCommand(): String {
         "[ -z \"\$(ip -6 route show table $table 2>/dev/null)\" ] && " +
         "{ ip -6 route replace unreachable default table $table && " +
         "ip -6 route replace throw fc00::/7 table $table && " +
-        "ip -6 rule add iif lo uidrange $uidRange table $table pref $priority; " +
+        "ip -6 rule add iif lo uidrange $uidRange table $table pref $priority && " +
+        "ip -6 rule add fwmark $IPV6_UNREACHABLE_PROBE_FWMARK unreachable pref $priority; " +
         "result=\$?; " +
+        "ip -6 rule del fwmark $IPV6_UNREACHABLE_PROBE_FWMARK pref $priority 2>/dev/null || true; " +
         "ip -6 rule del pref $priority iif lo uidrange $uidRange table $table 2>/dev/null || true; " +
         "ip -6 route del throw fc00::/7 table $table 2>/dev/null || true; " +
         "ip -6 route del unreachable default table $table 2>/dev/null || true; " +
@@ -1689,36 +1815,48 @@ internal fun ipv6UnreachableRoutingProbeCommand(): String {
 
 private fun ipv6UnreachableSetup(plan: TproxyTrafficPlan, appUid: Int): String? {
     val state = plan.runtimeState
-    if (!state.hasActiveIpv6UnreachableRouting) return null
-    val ranges = routedUidRanges(plan.bypassUids + appUid, plan.routeProfileIds)
-    if (ranges.isEmpty()) return null
     val table = state.routeTable
     val priority = state.rulePriority
-    val throwCidrs = buildList {
-        add("ff00::/8")
-        if (state.bypassLan) addAll(listOf("fc00::/7", "fe80::/10"))
-        addAll(state.standDownRoutes.filter { ':' in it })
-    }.distinct()
+    val markPrefix = "0x${state.markPrefix.toUInt().toString(16)}"
+    val markMask = "0x${state.markMask.toUInt().toString(16)}"
     val batch = buildList {
-        add("route replace unreachable default table $table")
-        throwCidrs.forEach { cidr -> add("route replace throw $cidr table $table") }
-        ranges.forEach { range ->
-            add("rule add iif lo uidrange ${range.first}-${range.last} table $table pref $priority")
+        if (state.hasActiveIpv6UnreachableRouting) {
+            val ranges = routedUidRanges(plan.bypassUids + appUid, plan.routeProfileIds)
+            if (ranges.isNotEmpty()) {
+                val throwCidrs = buildList {
+                    add("ff00::/8")
+                    if (state.bypassLan) addAll(listOf("fc00::/7", "fe80::/10"))
+                    addAll(state.standDownRoutes.filter { ':' in it })
+                }.distinct()
+                add("route replace unreachable default table $table")
+                throwCidrs.forEach { cidr -> add("route replace throw $cidr table $table") }
+                ranges.forEach { range ->
+                    add("rule add iif lo uidrange ${range.first}-${range.last} table $table pref $priority")
+                }
+            }
         }
-    }.joinToString("\n")
-    return "printf '%s\\n' ${shellQuote(batch)} | ip -6 -batch -"
+        if (state.usesIpv6DnsUnreachableRouting) {
+            add("rule add fwmark $markPrefix/$markMask unreachable pref $priority")
+        }
+    }
+    if (batch.isEmpty()) return null
+    return "printf '%s\\n' ${shellQuote(batch.joinToString("\n"))} | ip -6 -batch -"
 }
 
 private fun ipv6UnreachableUpdate(plan: TproxyTrafficPlan, appUid: Int): String {
     val state = plan.runtimeState
     val priority = state.rulePriority
     val table = state.routeTable
+    val markPrefix = "0x${state.markPrefix.toUInt().toString(16)}"
+    val markMask = "0x${state.markMask.toUInt().toString(16)}"
     val removeOld = "newline='\n'; ip_rules=\$(ip -6 rule show 2>/dev/null) || exit 1; " +
         "ip_routes=\$(ip -6 route show table $table 2>/dev/null) || exit 1; " +
         "ip_batch=; set -f; ip_ifs=\$IFS; IFS=\$newline; " +
         "for line in \$ip_rules; do case \" \$line \" in " +
         "\" $priority:\"*\"iif lo uidrange \"*\" lookup $table \"*) " +
-        "ip_batch=\"\${ip_batch}rule del pref $priority \${line#*:}\$newline\";; esac; done; " +
+        "ip_batch=\"\${ip_batch}rule del pref $priority \${line#*:}\$newline\";; " +
+        "\" $priority:\"*\"fwmark $markPrefix/$markMask\"*) " +
+        "ip_batch=\"\${ip_batch}rule del fwmark $markPrefix/$markMask pref $priority\$newline\";; esac; done; " +
         "for rline in \$ip_routes; do case \"\$rline\" in " +
         "'unreachable default'*) ip_batch=\"\${ip_batch}route del unreachable default table $table\$newline\";; " +
         "'throw '*) rdest=\${rline#throw }; rdest=\${rdest%% *}; " +

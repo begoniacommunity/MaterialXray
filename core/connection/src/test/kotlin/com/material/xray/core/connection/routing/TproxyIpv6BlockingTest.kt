@@ -28,7 +28,7 @@ class TproxyIpv6BlockingTest {
     }
 
     @Test
-    fun `IPv6 unreachable routing adds uidrange rules and LAN throws on activation`() {
+    fun `IPv6 unreachable routing adds uidrange rules, fwmark DNS unreachable rule and mangle mark`() {
         val command = TproxyManager.activationCommand(plan(ipv6UnreachableRouting = true), APP_UID)
 
         assertTrue(command.contains("route replace unreachable default table 300"))
@@ -38,7 +38,17 @@ class TproxyIpv6BlockingTest {
         assertTrue(command.contains("rule add iif lo uidrange 10000-10019 table 300 pref 9990"))
         assertTrue(command.contains("rule add iif lo uidrange 10021-10122 table 300 pref 9990"))
         assertTrue(command.contains("rule add iif lo uidrange 10124-99999 table 300 pref 9990"))
+        assertTrue(command.contains("rule add fwmark 0x10000000/0x10000000 unreachable pref 9990"))
         assertTrue(command.contains("| ip -6 -batch -"))
+        assertTrue(command.contains("ip6tables -w 2 -t mangle -I OUTPUT 2 -j MXO278b"))
+        assertTrue(
+            command.contains(
+                "ip6tables -w 2 -t mangle -A MXOA278b -p udp --dport 53 -j MARK --set-xmark 0x10200000/0x1fe00000",
+            ),
+        )
+        assertFalse(command.contains("ip6tables -w 2 -t filter -A MXOA278b -p udp --dport 53 -j REJECT"))
+        assertTrue(command.contains("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 53 -j REJECT --reject-with tcp-reset"))
+        assertTrue(command.contains("ip6tables -w 2 -t filter -A MXOA278b -p tcp --dport 853 -j REJECT --reject-with tcp-reset"))
 
         val noLanBypass = TproxyManager.activationCommand(
             plan(bypassLan = false, ipv6UnreachableRouting = true),
@@ -47,6 +57,14 @@ class TproxyIpv6BlockingTest {
         assertTrue(noLanBypass.contains("route replace throw ff00::/8 table 300"))
         assertFalse(noLanBypass.contains("route replace throw fc00::/7 table 300"))
         assertFalse(noLanBypass.contains("route replace throw fe80::/10 table 300"))
+
+        val ipv6OnlyDns = TproxyManager.activationCommand(
+            plan(rejectSystemIpv6Dns = false, ipv6UnreachableRouting = true),
+            APP_UID,
+        )
+        assertFalse(ipv6OnlyDns.contains("rule add fwmark 0x10000000/0x10000000 unreachable"))
+        assertFalse(ipv6OnlyDns.contains("ip6tables -w 2 -t mangle -A MXOA278b -p udp --dport 53 -j MARK"))
+        assertTrue(ipv6OnlyDns.contains("ip6tables -w 2 -t mangle -I OUTPUT 2 -j MXO278b"))
     }
 
     @Test
@@ -62,6 +80,7 @@ class TproxyIpv6BlockingTest {
                     '-6 rule show')
                         printf '9990:\tfrom all iif lo uidrange 10000-99999 lookup 300 \n'
                         printf '9990:\tfrom all iif lo uidrange 10000-99999 lookup 3000 \n'
+                        printf '9990:\tfrom all fwmark 0x10000000/0x10000000 unreachable \n'
                         ;;
                     '-6 route show table 300')
                         printf 'unreachable default dev lo metric 1024 pref medium\n'
@@ -83,12 +102,14 @@ class TproxyIpv6BlockingTest {
             recorded,
             recorded.contains(
                 "del: rule del pref 9990 \tfrom all iif lo uidrange 10000-99999 lookup 300 |" +
+                    "rule del fwmark 0x10000000/0x10000000 pref 9990|" +
                     "route del unreachable default table 300|route del throw fc00::/7 table 300|",
             ),
         )
         assertFalse(recorded, recorded.contains("lookup 3000"))
         assertTrue(recorded, recorded.contains("add: route replace unreachable default table 300|"))
         assertTrue(recorded, recorded.contains("rule add iif lo uidrange 10000-10019 table 300 pref 9990"))
+        assertTrue(recorded, recorded.contains("rule add fwmark 0x10000000/0x10000000 unreachable pref 9990"))
 
         val healthCommand = TproxyManager(APP_UID) { RootShell.Result(0, "", "") }
             .healthCheckCommand(updatedPlan.runtimeState)
@@ -99,7 +120,7 @@ class TproxyIpv6BlockingTest {
                 case "${'$'}*" in
                     'rule show') echo '9990: from all fwmark 0x10000000/0x10000000 lookup 300';;
                     'route show table 300') echo 'local default dev lo table 300';;
-                    '-6 rule show pref 9990') echo '9990: from all iif lo uidrange 10000-10019 lookup 300';;
+                    '-6 rule show pref 9990') printf '%s\n' '9990: from all iif lo uidrange 10000-10019 lookup 300' '9990: from all fwmark 0x10000000/0x10000000 unreachable';;
                     '-6 route show table 300') printf 'unreachable default table 300\nthrow fc00::/7 table 300\n';;
                 esac
             }
@@ -111,8 +132,10 @@ class TproxyIpv6BlockingTest {
             }
         """.trimIndent()
         assertEquals(0, ProcessBuilder("sh", "-c", "$healthStubs\n$healthCommand").start().waitFor())
-        val missingV6Rule = healthStubs.replace("echo '9990: from all iif lo uidrange 10000-10019 lookup 300'", ":")
+        val missingV6Rule = healthStubs.replace("'9990: from all iif lo uidrange 10000-10019 lookup 300'", "''")
         assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6Rule\n$healthCommand").start().waitFor())
+        val missingV6DnsRule = healthStubs.replace("'9990: from all fwmark 0x10000000/0x10000000 unreachable'", "''")
+        assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6DnsRule\n$healthCommand").start().waitFor())
         val missingV6Route = healthStubs.replace("unreachable default table 300", "throw fc00::/7 table 300")
         assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6Route\n$healthCommand").start().waitFor())
     }
@@ -170,6 +193,22 @@ class TproxyIpv6BlockingTest {
         assertTrue(commands.single().contains("ip -6 route replace unreachable default"))
         assertTrue(commands.single().contains("ip -6 route replace throw fc00::/7"))
         assertTrue(commands.single().contains("ip -6 rule add iif lo uidrange"))
+        assertTrue(commands.single().contains("ip -6 rule add fwmark 0x08000000/0x18000000 unreachable"))
+    }
+
+    @Test
+    fun `verify checks IPv6 mangle DNS mark and fwmark unreachable rule when active`() {
+        val state = plan(ipv6UnreachableRouting = true).runtimeState
+        val command = TproxyManager.verifyCommand(state, APP_UID)
+
+        assertTrue(command.contains("v6_mangle_rules=\$(ip6tables -w 2 -t mangle -S)"))
+        assertTrue(command.contains("has_v6_mangle '-A OUTPUT -j MXO278b'"))
+        assertTrue(command.contains("has_v6_mangle '-A MXOA278b -p udp -m udp --dport 53 -j MARK --set-xmark 0x10200000/0x1fe00000'"))
+        assertTrue(command.contains("fwmark 0x10000000/0x10000000.*unreachable([[:space:]]|$)"))
+        assertTrue(command.contains("has_v6 '-A MXOA278b -p tcp -m tcp --dport 53 -j REJECT --reject-with tcp-reset'"))
+        assertTrue(command.contains("has_v6 '-A MXOA278b -p tcp -m tcp --dport 853 -j REJECT --reject-with tcp-reset'"))
+        assertFalse(command.contains("-p udp -m udp --dport 53 -j REJECT"))
+        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
     }
 
     private fun plan(

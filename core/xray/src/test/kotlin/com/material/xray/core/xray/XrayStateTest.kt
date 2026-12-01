@@ -44,6 +44,7 @@ class XrayStateTest {
         assertTrue(state.tproxy?.rejectSystemIpv6Dns == true)
         assertFalse(state.tproxy?.ipv6UnreachableRouting == true)
         assertFalse(state.tproxy?.hasActiveIpv6UnreachableRouting == true)
+        assertFalse(state.tproxy?.usesIpv6DnsUnreachableRouting == true)
     }
 
     @Test

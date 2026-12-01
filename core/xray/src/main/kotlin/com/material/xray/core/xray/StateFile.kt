@@ -49,6 +49,15 @@ data class TproxyRuntimeState(
     val usesIpv6Routing: Boolean
         get() = ipv6Enabled || ipv6UnreachableRouting
 
+    /**
+     * Whether IPv6-disabled TPROXY blocks IPv6 UDP/53 through an `ip -6 rule fwmark ... unreachable`
+     * policy rule (marked in `ip6tables -t mangle OUTPUT`) instead of `ip6tables -t filter REJECT`.
+     * Policy routing returns `ENETUNREACH` instead of `EPERM`, so Android's `DnsResolver` records
+     * the failure and falls back instead of treating the resolver as network-restricted (`<no data>`).
+     */
+    val usesIpv6DnsUnreachableRouting: Boolean
+        get() = !ipv6Enabled && ipv6UnreachableRouting && rejectSystemIpv6Dns
+
     fun nextTetherChainSlot(): String = if (tetherChainSlot == "a") "b" else "a"
 }
 
