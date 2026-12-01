@@ -183,6 +183,31 @@ class ServerAddressResolverTest {
     }
 
     @Test
+    fun `empty platform DNS result does not retry via blocking system lookup`() = runTest {
+        var fallbackCalls = 0
+        val result = dnsLookupWithFallback(
+            primaryLookup = { emptyList() },
+            fallbackLookup = {
+                fallbackCalls++
+                listOf("192.0.2.1")
+            },
+        )
+
+        assertTrue(result.isEmpty())
+        assertEquals(0, fallbackCalls)
+    }
+
+    @Test
+    fun `absent platform DNS falls back to the system lookup`() = runTest {
+        val result = dnsLookupWithFallback(
+            primaryLookup = { null },
+            fallbackLookup = { listOf("192.0.2.1") },
+        )
+
+        assertEquals(listOf("192.0.2.1"), result)
+    }
+
+    @Test
     fun `successful host lookups are reused`() = runTest {
         var lookups = 0
         val resolver = ServerAddressResolver(hostLookup = {

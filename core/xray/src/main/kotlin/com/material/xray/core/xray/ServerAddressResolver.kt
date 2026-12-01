@@ -12,11 +12,12 @@ import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -181,12 +182,19 @@ class ServerAddressResolver(
     }
 
     // The platform resolver and Dns.SYSTEM query the same resolver (netd on Android), so a second
-    // concurrent lookup adds no information. The platform one is preferred because it is
-    // asynchronous and cancellable, which lets a stalled query be abandoned after RESOLVE_TIMEOUT_MS;
-    // the blocking Dns.SYSTEM lookup is only a fallback for that failure case and the primary path
-    // where the platform has none (below Android 10, off Android).
+    // lookup adds no information when the platform query already timed out or got a definitive
+    // error. The platform one is preferred because it is asynchronous and cancellable, which lets
+    // a stalled query be abandoned after RESOLVE_TIMEOUT_MS; the blocking Dns.SYSTEM lookup is only
+    // a fallback when the platform has no resolver (below Android 10, off Android) or throws a
+    // framework error.
     private suspend fun systemLookup(host: String): List<String> = dnsLookupWithFallback(
-        primaryLookup = { withTimeoutOrNull(RESOLVE_TIMEOUT_MS) { platformDns.query(host) } },
+        primaryLookup = {
+            try {
+                withTimeout(RESOLVE_TIMEOUT_MS) { platformDns.query(host) }
+            } catch (_: TimeoutCancellationException) {
+                emptyList()
+            }
+        },
         fallbackLookup = { resolveWithOkHttpDns(host) },
     )
 
@@ -244,7 +252,7 @@ internal suspend fun dnsLookupWithFallback(
     } catch (_: Exception) {
         null
     }
-    return addresses?.takeIf(List<String>::isNotEmpty) ?: fallbackLookup()
+    return addresses ?: fallbackLookup()
 }
 
 private data class RawProxyEndpoints(
