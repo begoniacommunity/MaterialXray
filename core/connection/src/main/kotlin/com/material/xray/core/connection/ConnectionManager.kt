@@ -126,7 +126,6 @@ class ConnectionManager(
         rootRoutingKnownCleanForConnect = false
         val connectStartedAt = environment.elapsedRealtime()
         val routeTable = runtimeSettings.routeTable
-        log.clear(LogSource.XRAY)
         log.append(LogSource.APP, "Connecting to ${server.name} (${server.address}:${server.port})")
         if (!runtimeSettings.hasTrafficSource) {
             fail(environment.describe(ConnectionError.NothingToStart), retryable = false)

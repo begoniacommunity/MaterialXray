@@ -22,6 +22,7 @@ import com.material.xray.core.xray.xrayGoMaxProcsEnvironment
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,18 +102,24 @@ internal class XrayProcessSupervisor(
     private val xrayBinary: XrayProcessBinary,
     private val log: LogBuffer,
     private val coreSocketAccess: CoreSocketAccessState = CoreSocketAccessState(),
+    private val withLogDrain: suspend (suspend () -> Unit) -> Unit = { it() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : RootXrayProcessController {
     val logFile: String
         get() = environment.filesDir.resolve(XRAY_LOG_FILE_NAME).absolutePath
 
     override suspend fun prepareLogFile() {
-        val file = environment.filesDir.resolve(XRAY_LOG_FILE_NAME)
-        runCatching {
-            withContext(ioDispatcher) { FileOutputStream(file, false).use { } }
-        }.getOrElse {
-            commandRunner.execute("rm -f $logFile")
-            withContext(ioDispatcher) { FileOutputStream(file, false).use { } }
+        withLogDrain {
+            val file = environment.filesDir.resolve(XRAY_LOG_FILE_NAME)
+            try {
+                withContext(ioDispatcher) { FileOutputStream(file, false).use { } }
+            } catch (_: IOException) {
+                commandRunner.execute("rm -f ${shellQuote(logFile)}")
+                withContext(ioDispatcher) { FileOutputStream(file, false).use { } }
+            } catch (_: SecurityException) {
+                commandRunner.execute("rm -f ${shellQuote(logFile)}")
+                withContext(ioDispatcher) { FileOutputStream(file, false).use { } }
+            }
         }
     }
 
@@ -309,6 +316,7 @@ internal class UserXrayProcessSupervisor(
     private val environment: XrayRuntimeEnvironment,
     private val xrayBinary: XrayProcessBinary,
     private val processLauncher: UserXrayProcessLauncher = AndroidUserXrayProcessLauncher(),
+    private val withLogDrain: suspend (suspend () -> Unit) -> Unit = { it() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : UserXrayProcessController {
     // Probes and lifecycle commands arrive from different dispatchers, so the tracked PID needs
@@ -323,7 +331,9 @@ internal class UserXrayProcessSupervisor(
         get() = environment.filesDir.resolve(XRAY_LOG_FILE_NAME)
 
     override suspend fun prepareLogFile() {
-        withContext(ioDispatcher) { FileOutputStream(logFile, false).use { } }
+        withLogDrain {
+            withContext(ioDispatcher) { FileOutputStream(logFile, false).use { } }
+        }
     }
 
     // Deliberately not dispatched elsewhere. The caller owns the tunnel ParcelFileDescriptor and

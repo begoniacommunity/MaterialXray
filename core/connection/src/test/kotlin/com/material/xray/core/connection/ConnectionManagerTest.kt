@@ -2,6 +2,7 @@ package com.material.xray.core.connection
 
 import com.material.xray.core.common.connection.ConnectionStateCoordinator
 import com.material.xray.core.common.log.LogBuffer
+import com.material.xray.core.common.log.LogSource
 import com.material.xray.core.connection.routing.TproxyManager
 import com.material.xray.core.connection.routing.TproxyTrafficGroup
 import com.material.xray.core.connection.routing.TproxyTrafficPlan
@@ -115,6 +116,20 @@ class ConnectionManagerTest {
         assertTrue(messages.any { it == "Close Xray control API..." })
         assertTrue(messages.any { it.startsWith("Close Xray control API took ") })
         assertNull(harness.stateCoordinator.connectionProgress.value)
+    }
+
+    @Test
+    fun `connect preserves earlier core log entries across restarts`() = runTest {
+        val harness = Harness()
+        harness.log.append(LogSource.XRAY, "[Error] previous core failure")
+
+        harness.manager.connect(server(), runtimeSettings(), preparation = ConnectionPreparation.ReusePreparedRuntime)
+
+        assertTrue(
+            harness.log.entries.value.any {
+                it.source == LogSource.XRAY && it.message == "[Error] previous core failure"
+            },
+        )
     }
 
     @Test

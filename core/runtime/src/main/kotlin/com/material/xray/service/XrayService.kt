@@ -301,7 +301,7 @@ class XrayService(
 
         screenInteractive = getSystemService(PowerManager::class.java).isInteractive
         xrayLogStreamer = XrayLogStreamer(filesDir.resolve(XRAY_LOG_FILE_NAME), logBuffer).also { it.start(scope) }
-        connectionManager = connectionManagerFactory.create()
+        connectionManager = connectionManagerFactory.create(withLogDrain = xrayLogStreamer::drainAndReset)
         connectionLifecycle = ConnectionLifecycle(
             scope = scope,
             beforeCommand = ::acquireConnectionCommandWakeLock,

@@ -55,7 +55,9 @@ class LogBuffer(private val echo: LogEcho) {
         synchronized(this) {
             messages.forEach { message ->
                 if (buffer.size == MAX_SIZE) {
-                    val evictionIndex = if (source == LogSource.XRAY && appEntryCount <= MIN_RETAINED_APP_ENTRIES) {
+                    val protectAppEntries = appEntryCount < MIN_RETAINED_APP_ENTRIES ||
+                        (source == LogSource.XRAY && appEntryCount <= MIN_RETAINED_APP_ENTRIES)
+                    val evictionIndex = if (protectAppEntries) {
                         buffer.indexOfFirst { entry -> entry.source == LogSource.XRAY }.takeIf { it >= 0 } ?: 0
                     } else {
                         0

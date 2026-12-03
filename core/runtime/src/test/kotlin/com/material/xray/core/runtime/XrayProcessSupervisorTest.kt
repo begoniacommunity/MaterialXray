@@ -433,27 +433,64 @@ class XrayProcessSupervisorTest {
         assertEquals(listOf(15, 9), launcher.killedSignals)
     }
 
+    @Test
+    fun `prepareLogFile drains before truncating for both root and user supervisors`() = runTest {
+        val dir = Files.createTempDirectory("xray-log-drain").toFile()
+        try {
+            val logFile = dir.resolve(XRAY_LOG_FILE_NAME)
+            val observedBeforeTruncate = mutableListOf<String>()
+            val rootSupervisor = supervisor(
+                environment = FakeRuntimeEnvironment(filesDir = dir),
+                withLogDrain = { truncate ->
+                    observedBeforeTruncate += logFile.readText()
+                    truncate()
+                },
+            )
+            logFile.writeText("root run output\n")
+            rootSupervisor.prepareLogFile()
+            assertEquals("", logFile.readText())
+
+            val user = userSupervisor(
+                environment = FakeRuntimeEnvironment(filesDir = dir),
+                withLogDrain = { truncate ->
+                    observedBeforeTruncate += logFile.readText()
+                    truncate()
+                },
+            )
+            logFile.writeText("user run output\n")
+            user.prepareLogFile()
+            assertEquals("", logFile.readText())
+            assertEquals(listOf("root run output\n", "user run output\n"), observedBeforeTruncate)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun supervisor(
         environment: XrayRuntimeEnvironment = FakeRuntimeEnvironment(),
         commandRunner: FakeRootCommandRunner = FakeRootCommandRunner(),
         log: LogBuffer = LogBuffer(),
         xrayBinary: XrayProcessBinary = FakeXrayProcessBinary(),
         coreSocketAccess: CoreSocketAccessState = CoreSocketAccessState(),
+        withLogDrain: suspend (suspend () -> Unit) -> Unit = { it() },
     ) = XrayProcessSupervisor(
         environment = environment,
         commandRunner = commandRunner,
         xrayBinary = xrayBinary,
         log = log,
         coreSocketAccess = coreSocketAccess,
+        withLogDrain = withLogDrain,
     )
 
     private fun userSupervisor(
         environment: XrayRuntimeEnvironment = FakeRuntimeEnvironment(),
         processLauncher: UserXrayProcessLauncher = FakeUserXrayProcessLauncher(),
+        withLogDrain: suspend (suspend () -> Unit) -> Unit = { it() },
     ) = UserXrayProcessSupervisor(
         environment = environment,
         xrayBinary = FakeXrayProcessBinary(),
         processLauncher = processLauncher,
+        withLogDrain = withLogDrain,
     )
 
     private class FakeRootCommandRunner(

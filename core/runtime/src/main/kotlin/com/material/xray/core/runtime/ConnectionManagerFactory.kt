@@ -225,7 +225,9 @@ class ConnectionManagerFactory(
         )
     }
 
-    internal fun create(): ConnectionManager {
+    internal fun create(
+        withLogDrain: suspend (suspend () -> Unit) -> Unit = { it() },
+    ): ConnectionManager {
         val environment = AndroidConnectionEnvironment(context)
         val xrayBinary = XrayBinaryConnectionAdapter(appXrayBinary(context))
         val runtimeEnvironment = AndroidXrayRuntimeEnvironment(context)
@@ -242,10 +244,12 @@ class ConnectionManagerFactory(
             xrayBinary = xrayBinary,
             log = log,
             coreSocketAccess = coreSocketAccess,
+            withLogDrain = withLogDrain,
         )
         val userProcess = UserXrayProcessSupervisor(
             environment = runtimeEnvironment,
             xrayBinary = xrayBinary,
+            withLogDrain = withLogDrain,
         )
         val routingPlanBuilder = AppRoutingPlanner(
             appBypassDao = appBypassDao,

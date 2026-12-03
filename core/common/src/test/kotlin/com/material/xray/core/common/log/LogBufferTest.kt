@@ -56,4 +56,37 @@ class LogBufferTest {
         assertEquals("network change detected", entries.first().message)
         assertEquals("debug-2499", entries.last().message)
     }
+
+    @Test
+    fun `app diagnostics appended during an Xray flood evict Xray lines until the app reserve is full`() {
+        val buffer = LogBuffer()
+        buffer.append(LogSource.APP, "boot startup")
+        buffer.appendAll(LogSource.XRAY, (0 until 2_000).map { "error-$it" })
+
+        repeat(40) { index ->
+            buffer.append(LogSource.APP, "reconnect-$index")
+        }
+
+        val entries = buffer.entries.value
+        assertEquals(2_000, entries.size)
+        assertEquals("boot startup", entries.first().message)
+        assertEquals(41, entries.count { it.source == LogSource.APP })
+        assertEquals("reconnect-39", entries.last().message)
+    }
+
+    @Test
+    fun `app diagnostics above the reserve rotate oldest app lines cleanly`() {
+        val buffer = LogBuffer()
+        repeat(256) { index ->
+            buffer.append(LogSource.APP, "app-$index")
+        }
+        buffer.appendAll(LogSource.XRAY, (0 until 2_000).map { "xray-$it" })
+        buffer.append(LogSource.APP, "app-256")
+
+        val entries = buffer.entries.value
+        assertEquals(2_000, entries.size)
+        assertEquals(256, entries.count { it.source == LogSource.APP })
+        assertEquals("app-1", entries.first { it.source == LogSource.APP }.message)
+        assertEquals("app-256", entries.last().message)
+    }
 }
