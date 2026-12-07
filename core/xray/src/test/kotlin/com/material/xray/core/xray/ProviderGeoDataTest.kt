@@ -6,6 +6,10 @@ import com.material.xray.core.model.RoutingRuleOperator
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -141,6 +145,268 @@ class ProviderGeoDataTest {
 
         assertEquals(listOf(custom), resolution.rules)
         assertTrue(resolution.droppedEntries.isEmpty())
+    }
+
+    @Test
+    fun `raw config rewrites domain, domains and ip entries to provider files`() {
+        val raw = """
+            {
+              "routing": {
+                "rules": [
+                  {
+                    "domain": ["keyword:yandex", "geosite:win-update", "geosite:category-ads@ads"],
+                    "outboundTag": "DIRECT"
+                  },
+                  {
+                    "domains": ["geosite:category-ru", "domain:example.com"],
+                    "balancerTag": "BRIDGE"
+                  },
+                  {
+                    "ip": ["!geoip:telegram", "geoip:private", "1.1.1.1/32"],
+                    "outboundTag": "tg-proxy"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val resolution = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = setOf("CATEGORY-RU"),
+            providerCodes = { url ->
+                when (url) {
+                    geoipUrl -> setOf("TELEGRAM")
+                    geositeUrl -> setOf("WIN-UPDATE", "CATEGORY-ADS")
+                    else -> null
+                }
+            },
+        )
+
+        val rules = Json.parseToJsonElement(resolution.rawJson).jsonObject["routing"]!!.jsonObject["rules"]!!.jsonArray
+        assertEquals(3, rules.size)
+        assertEquals(
+            listOf("keyword:yandex", "ext:$geositeFile:win-update", "ext:$geositeFile:category-ads@ads"),
+            rules[0].jsonObject["domain"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("geosite:category-ru", "domain:example.com"),
+            rules[1].jsonObject["domains"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("!ext:$geoipFile:telegram", "geoip:private", "1.1.1.1/32"),
+            rules[2].jsonObject["ip"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(setOf(geoipUrl, geositeUrl), resolution.usedUrls)
+        assertTrue(resolution.unavailableUrls.isEmpty())
+        assertTrue(resolution.droppedEntries.isEmpty())
+    }
+
+    @Test
+    fun `raw config drops unknown entries and emptied rules in compatibility mode`() {
+        val raw = """
+            {
+              "routing": {
+                "rules": [
+                  {
+                    "domain": ["geosite:yandex", "geosite:win-update"],
+                    "outboundTag": "DIRECT"
+                  },
+                  {
+                    "ip": ["geoip:telegram"],
+                    "outboundTag": "tg-proxy"
+                  },
+                  {
+                    "domain": ["geosite:telegram"],
+                    "outboundTag": "tg-proxy"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val resolution = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE", "RU"),
+            defaultGeositeCodes = setOf("YANDEX", "TELEGRAM"),
+            providerCodes = { null },
+        )
+
+        val rules = Json.parseToJsonElement(resolution.rawJson).jsonObject["routing"]!!.jsonObject["rules"]!!.jsonArray
+        assertEquals(2, rules.size)
+        assertEquals(
+            listOf("geosite:yandex"),
+            rules[0].jsonObject["domain"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("geosite:telegram"),
+            rules[1].jsonObject["domain"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(setOf(geoipUrl, geositeUrl), resolution.unavailableUrls)
+        assertEquals(listOf("geosite:win-update", "geoip:telegram"), resolution.droppedEntries)
+    }
+
+    @Test
+    fun `raw config without provider geodata still drops unknown codes against default data`() {
+        val raw = """
+            {
+              "routing": {
+                "rules": [
+                  {"domain": ["geosite:win-update", "geosite:yandex"], "outboundTag": "DIRECT"},
+                  {"ip": ["geoip:telegram"], "outboundTag": "tg-proxy"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val resolution = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = null,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = setOf("YANDEX"),
+            providerCodes = { null },
+        )
+
+        val rules = Json.parseToJsonElement(resolution.rawJson).jsonObject["routing"]!!.jsonObject["rules"]!!.jsonArray
+        assertEquals(1, rules.size)
+        assertEquals(listOf("geosite:yandex"), rules[0].jsonObject["domain"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertTrue(resolution.unavailableUrls.isEmpty())
+        assertEquals(listOf("geosite:win-update", "geoip:telegram"), resolution.droppedEntries)
+    }
+
+    @Test
+    fun `raw config leaves entries untouched when default geodata codes are unavailable`() {
+        val raw = """{"routing":{"rules":[{"domain":["geosite:win-update"],"ip":["geoip:telegram"],"outboundTag":"DIRECT"}]}}"""
+
+        val resolution = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = null,
+            defaultGeoipCodes = null,
+            defaultGeositeCodes = null,
+            providerCodes = { null },
+        )
+
+        assertEquals(raw, resolution.rawJson)
+        assertTrue(resolution.droppedEntries.isEmpty())
+    }
+
+    @Test
+    fun `raw config resolves string-form and source ip conditions`() {
+        val raw = """
+            {
+              "routing": {
+                "rules": [
+                  {"domain": "geosite:win-update", "source": "geoip:telegram", "outboundTag": "DIRECT"},
+                  {"ip": "geoip:telegram", "sourceIP": ["geoip:private", "geoip:missing"], "outboundTag": "proxy"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val resolved = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = emptySet(),
+            providerCodes = { url ->
+                when (url) {
+                    geoipUrl -> setOf("TELEGRAM")
+                    geositeUrl -> setOf("WIN-UPDATE")
+                    else -> null
+                }
+            },
+        )
+        val rules = Json.parseToJsonElement(resolved.rawJson).jsonObject["routing"]!!.jsonObject["rules"]!!.jsonArray
+        assertEquals(2, rules.size)
+        assertEquals("ext:$geositeFile:win-update", rules[0].jsonObject["domain"]!!.jsonPrimitive.content)
+        assertEquals("ext:$geoipFile:telegram", rules[0].jsonObject["source"]!!.jsonPrimitive.content)
+        assertEquals("ext:$geoipFile:telegram", rules[1].jsonObject["ip"]!!.jsonPrimitive.content)
+        assertEquals(listOf("geoip:private"), rules[1].jsonObject["sourceIP"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("geoip:missing"), resolved.droppedEntries)
+
+        val compat = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = emptySet(),
+            providerCodes = { null },
+        )
+        val compatRules = Json.parseToJsonElement(compat.rawJson).jsonObject["routing"]!!.jsonObject["rules"]!!.jsonArray
+        assertTrue(compatRules.isEmpty())
+        assertEquals(setOf(geoipUrl, geositeUrl), compat.unavailableUrls)
+    }
+
+    @Test
+    fun `raw config resolves profile dns filters only when enabled and fails closed when unavailable`() {
+        val raw = """
+            {
+              "dns": {
+                "servers": [
+                  "localhost",
+                  {"address": "1.1.1.1", "domains": ["geosite:win-update"]},
+                  {"address": "2.2.2.2", "domains": ["geosite:private"], "expectIPs": ["geoip:telegram"]},
+                  {"address": "3.3.3.3", "domains": ["geosite:private"], "expectedIPs": ["geoip:telegram"], "expectIPs": ["geoip:missing"], "unexpectedIPs": "geoip:bad"},
+                  {"address": "8.8.8.8", "domains": ["geosite:private", "geosite:win-update"], "expectIPs": ["geoip:private", "geoip:telegram"]}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val ignoredDns = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = setOf("PRIVATE"),
+            providerCodes = { null },
+            includeDns = false,
+        )
+        assertEquals(raw, ignoredDns.rawJson)
+        assertTrue(ignoredDns.unavailableUrls.isEmpty())
+
+        val compatDns = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = setOf("PRIVATE"),
+            providerCodes = { null },
+            includeDns = true,
+        )
+        val compatServers = Json.parseToJsonElement(compatDns.rawJson).jsonObject["dns"]!!.jsonObject["servers"]!!.jsonArray
+        assertEquals(2, compatServers.size)
+        assertEquals("localhost", compatServers[0].jsonPrimitive.content)
+        assertEquals("8.8.8.8", compatServers[1].jsonObject["address"]!!.jsonPrimitive.content)
+        assertEquals(
+            listOf("geosite:private"),
+            compatServers[1].jsonObject["domains"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("geoip:private"),
+            compatServers[1].jsonObject["expectIPs"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(setOf(geoipUrl, geositeUrl), compatDns.unavailableUrls)
+
+        val resolvedDns = resolveRawConfigGeoData(
+            rawJson = raw,
+            geoData = geoData,
+            defaultGeoipCodes = setOf("PRIVATE"),
+            defaultGeositeCodes = setOf("PRIVATE"),
+            providerCodes = { url ->
+                when (url) {
+                    geoipUrl -> setOf("TELEGRAM", "BAD")
+                    geositeUrl -> setOf("WIN-UPDATE")
+                    else -> null
+                }
+            },
+            includeDns = true,
+        )
+        val resolvedServers = Json.parseToJsonElement(resolvedDns.rawJson).jsonObject["dns"]!!.jsonObject["servers"]!!.jsonArray
+        assertEquals(5, resolvedServers.size)
+        val server3 = resolvedServers[3].jsonObject
+        assertEquals(listOf("ext:$geoipFile:telegram"), server3["expectedIPs"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertNull(server3["expectIPs"])
+        assertEquals("ext:$geoipFile:bad", server3["unexpectedIPs"]!!.jsonPrimitive.content)
     }
 
     @Test

@@ -58,6 +58,19 @@ object SubscriptionRoutingHeaderParser {
         return parseXrayRouting(root)
     }
 
+    /**
+     * Reads custom geodata URLs from a Happ `routing` header even when `routing-enable: 0` or the
+     * Happ rule buckets are empty: providers that put their rules inside JSON profiles still use
+     * `Geoipurl` / `Geositeurl` to declare which geodata files those JSON rules expect.
+     */
+    fun parseGeoData(headers: Headers): RoutingGeoData? {
+        val header = SubscriptionStandardHeaders.normalizeNullableHeader(
+            headers[SubscriptionStandardHeaders.ROUTING],
+        ) ?: return null
+        if (!header.startsWith(HAPP_ROUTING_PREFIX, ignoreCase = true)) return null
+        return parseHappRoot(header)?.let(::extractHappGeoData)
+    }
+
     // Happ's `routing-enable: 0` tells the client the provider does not want the routing header
     // imported on this subscription. Happ's own docs say "any other non-empty value disables", but
     // unknown truthy spellings are far more likely to be data-entry noise than a real opt-out, so
@@ -68,15 +81,21 @@ object SubscriptionRoutingHeaderParser {
         return normalized.lowercase() !in routingDisabledValues
     }
 
-    private fun parseHappHeader(header: String): SubscriptionRouting? {
+    private fun parseHappRoot(header: String): JsonObject? {
         val prefix = happPayloadPrefixes.firstOrNull { header.startsWith(it, ignoreCase = true) } ?: return null
         val payload = SubscriptionStandardHeaders.decodeBase64ToUtf8(header.substring(prefix.length)) ?: return null
-        val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+        return runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull()
+    }
+
+    private fun extractHappGeoData(root: JsonObject): RoutingGeoData? = RoutingGeoData(
+        geoipUrl = root.httpUrl("Geoipurl"),
+        geositeUrl = root.httpUrl("Geositeurl"),
+    ).takeIf { it.geoipUrl != null || it.geositeUrl != null }
+
+    private fun parseHappHeader(header: String): SubscriptionRouting? {
+        val root = parseHappRoot(header) ?: return null
         val profileName = root.string("Name")
-        val geoData = RoutingGeoData(
-            geoipUrl = root.httpUrl("Geoipurl"),
-            geositeUrl = root.httpUrl("Geositeurl"),
-        ).takeIf { it.geoipUrl != null || it.geositeUrl != null }
+        val geoData = extractHappGeoData(root)
         val rules = root.happRouteOrder().mapNotNull { group ->
             val domains = root.stringList(group.domainKey)
             val ips = root.stringList(group.ipKey)

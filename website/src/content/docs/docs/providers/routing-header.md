@@ -94,14 +94,14 @@ Rules that use `inboundTag`, `balancerTag`, `network`, `source`, `sourcePort`, `
 | `RouteOrder` | Order of the three rules, for example `direct-proxy-block`. Defaults to `block-proxy-direct`. |
 | `GlobalProxy` | `false` sends unmatched traffic `direct`. Anything else sends it through the `proxy`. |
 | `DomainStrategy` | Defaults to `IPIfNonMatch`. |
-| `Geoipurl` / `Geositeurl` | Custom geodata for these rules. The client downloads it and offers to apply it. Until then, rules that need it run in compatibility mode. |
+| `Geoipurl` / `Geositeurl` | Custom geodata for these rules and for JSON profiles in the same subscription. The client downloads it and offers to apply it. Until then, rules that need it run in compatibility mode. |
 | `Name` | Prefix for the rule names, as in "My Provider: Block". |
 
 Other Happ keys, such as DNS settings, are ignored.
 
 ## routing-enable
 
-Send `routing-enable: 0` (or `false`, `off`, `no`) to stop the client from importing the `routing` header for this subscription. Any other value, or no header at all, leaves import enabled.
+Send `routing-enable: 0` (or `false`, `off`, `no`) to stop the client from importing the `routing` header's rules for this subscription. Any other value, or no header at all, leaves import enabled. Happ's `Geoipurl` and `Geositeurl` are still read for JSON profiles in the subscription.
 
 ## Routing inside JSON profiles
 

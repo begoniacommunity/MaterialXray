@@ -5,8 +5,8 @@ import com.material.xray.core.common.log.LogSource
 import com.material.xray.core.connection.routing.TproxyTrafficPlan
 import com.material.xray.core.connection.routing.TunManager
 import com.material.xray.core.model.ConnectionProgress
+import com.material.xray.core.model.ProfileRoutingOverrideEngine
 import com.material.xray.core.model.RootConnectionBackend
-import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
@@ -15,7 +15,6 @@ import com.material.xray.core.telemetry.ConnectionTelemetryStep
 import com.material.xray.core.xray.ConfigGenerator
 import com.material.xray.core.xray.OtherVpnDns
 import com.material.xray.core.xray.PROTECTED_FROM_VPN_MARK
-import com.material.xray.core.xray.ProviderGeoDataResolution
 import com.material.xray.core.xray.TUN_INBOUND_TAG
 import com.material.xray.core.xray.XRAY_LATENCY_PROBE_INBOUND_TAG
 import com.material.xray.core.xray.XrayApiEndpoint
@@ -44,9 +43,23 @@ internal class XrayConfigWriter(
     /** Inputs of the config the running core was started with; null with no core or a hand-edited config. */
     var active: GeneratedXrayConfig? = null
 
-    /** Points provider rules at the provider's geodata, leaving out what no available file defines. */
-    private suspend fun resolveProviderRoutingRules(rules: List<RoutingRule>): ProviderGeoDataResolution {
-        val resolution = routingData.resolveProviderRules(rules)
+    /** Points provider rules and raw JSON profiles at provider geodata, leaving out missing entries. */
+    private suspend fun resolveConfigGeoData(
+        server: ServerConfig,
+        settings: XrayRuntimeSettings,
+        preferProfileDns: Boolean = settings.preferProfileDns,
+    ): ResolvedConfigInputs {
+        val overriddenRawJson = server.rawConfigJson.takeIf { it.isNotBlank() }?.let { rawJson ->
+            withContext(defaultDispatcher) {
+                ProfileRoutingOverrideEngine.apply(rawJson, server.profileRoutingOverrides)
+            }
+        }
+        val resolution = routingData.resolveGeoData(
+            rules = settings.routingRules,
+            rawConfigJson = overriddenRawJson,
+            rawConfigGeoData = server.subscriptionGeoData,
+            includeRawDns = configGenerator.usesProfileDns(server, preferProfileDns),
+        )
         if (resolution.usedUrls.isNotEmpty()) {
             log.append(LogSource.APP, "Using provider routing data: ${resolution.usedUrls.joinToString()}")
         }
@@ -60,17 +73,20 @@ internal class XrayConfigWriter(
         if (resolution.droppedEntries.isNotEmpty()) {
             log.append(
                 LogSource.APP,
-                "Left out provider routing entries missing from routing data: " +
+                "Left out routing entries missing from routing data: " +
                     resolution.droppedEntries.joinToString(),
             )
         }
-        return resolution
-    }
-
-    suspend fun resolveRoutingSettings(settings: XrayRuntimeSettings): XrayRuntimeSettings {
-        val resolved = resolveProviderRoutingRules(settings.routingRules)
-        val index = settings.profileRoutingInsertIndex?.let { resolved.profileInsertIndex(settings.routingRules, it) }
-        return settings.copy(routingRules = resolved.rules, profileRoutingInsertIndex = index)
+        val index = settings.profileRoutingInsertIndex?.let {
+            resolution.rules.profileInsertIndex(settings.routingRules, it)
+        }
+        val resolvedServer = resolution.rawConfig?.let {
+            server.copy(rawConfigJson = it.rawJson, profileRoutingOverrides = emptyList())
+        } ?: server
+        return ResolvedConfigInputs(
+            server = resolvedServer,
+            settings = settings.copy(routingRules = resolution.rules.rules, profileRoutingInsertIndex = index),
+        )
     }
 
     /** Writes the config for a connect. Returns null when the hand-edited config was written instead. */
@@ -135,17 +151,18 @@ internal class XrayConfigWriter(
             return null
         }
 
+        val resolvedInputs = resolveConfigGeoData(xrayServer, runtimeSettings)
         val followsOtherVpnDns = tproxyPlan != null &&
-            !configGenerator.usesProfileDns(xrayServer, runtimeSettings.preferProfileDns)
+            !configGenerator.usesProfileDns(xrayServer, resolvedInputs.settings.preferProfileDns)
         val generatedConfig = GeneratedXrayConfig(
             server = xrayServer,
-            runtimeSettings = runtimeSettings,
+            runtimeSettings = resolvedInputs.settings,
             managesSystemRouting = managesSystemRouting,
             rootBackend = rootBackend,
             fwmark = outboundMark,
             followsOtherVpnDns = followsOtherVpnDns,
-            otherVpnDns = if (followsOtherVpnDns) environment.otherVpnDns()?.forIpv6(runtimeSettings.allowIpv6) else null,
-            systemDnsServers = if (usesNetworkDns(managesSystemRouting, xrayServer, runtimeSettings)) environment.networkDnsServers() else null,
+            otherVpnDns = if (followsOtherVpnDns) environment.otherVpnDns()?.forIpv6(resolvedInputs.settings.allowIpv6) else null,
+            systemDnsServers = if (usesNetworkDns(managesSystemRouting, xrayServer, resolvedInputs.settings)) environment.networkDnsServers() else null,
             appRoutingPlan = appRoutingPlan,
             physicalRoute = physicalRoute.takeUnless { unboundTproxy },
             xrayApiEndpoint = xrayApiEndpoint,
@@ -158,7 +175,7 @@ internal class XrayConfigWriter(
                 "Config generation",
                 ConnectionProgress.GeneratingConfiguration,
                 telemetryStep = ConnectionTelemetryStep.GenerateConfig,
-                action = { generate(generatedConfig) },
+                action = { generate(generatedConfig, resolvedInputs.server) },
             ),
         )
         stepExecutor.execute(
@@ -223,10 +240,14 @@ internal class XrayConfigWriter(
             log.append(LogSource.APP, "Live routing update requires a restart to change domain strategy")
             return false
         }
-        val resolved = resolveRoutingSettings(runtimeSettings)
+        val resolved = resolveConfigGeoData(
+            server = currentInputs.server,
+            settings = runtimeSettings,
+            preferProfileDns = currentInputs.runtimeSettings.preferProfileDns,
+        )
         val nextRuntimeSettings = currentInputs.runtimeSettings.copy(
-            routingRules = resolved.routingRules,
-            profileRoutingInsertIndex = resolved.profileRoutingInsertIndex,
+            routingRules = resolved.settings.routingRules,
+            profileRoutingInsertIndex = resolved.settings.profileRoutingInsertIndex,
             routingDomainMatcher = runtimeSettings.routingDomainMatcher,
             routingFallbackOutbound = runtimeSettings.routingFallbackOutbound,
         )
@@ -239,7 +260,7 @@ internal class XrayConfigWriter(
         }
         val nextInputs = currentInputs.copy(runtimeSettings = nextRuntimeSettings)
         val nextConfigJson = try {
-            generate(nextInputs)
+            generate(nextInputs, resolved.server)
         } catch (error: IllegalArgumentException) {
             log.append(LogSource.APP, "Live routing update skipped: ${error.message}")
             return false
@@ -276,10 +297,10 @@ internal class XrayConfigWriter(
         }
     }
 
-    private suspend fun generate(config: GeneratedXrayConfig): String = withContext(defaultDispatcher) {
+    private suspend fun generate(config: GeneratedXrayConfig, server: ServerConfig): String = withContext(defaultDispatcher) {
         val settings = config.runtimeSettings
         configGenerator.generate(
-            server = config.server,
+            server = server,
             tunName = settings.tunName,
             fwmark = config.fwmark,
             dnsServers = settings.dnsServers,
@@ -346,6 +367,10 @@ internal class XrayConfigWriter(
         log.append(LogSource.APP, "Using edited active config (${patched.length} chars)")
         return true
     }
+    private data class ResolvedConfigInputs(
+        val server: ServerConfig,
+        val settings: XrayRuntimeSettings,
+    )
 }
 
 internal data class GeneratedXrayConfig(

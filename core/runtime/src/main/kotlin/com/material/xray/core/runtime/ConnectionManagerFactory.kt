@@ -42,15 +42,16 @@ import com.material.xray.core.data.repository.ProviderGeoDataManager
 import com.material.xray.core.data.repository.ServerRepository
 import com.material.xray.core.data.repository.SettingsRepository
 import com.material.xray.core.database.dao.AppBypassDao
+import com.material.xray.core.model.RoutingGeoData
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.network.loadX509Certificates
 import com.material.xray.core.root.RootShell
 import com.material.xray.core.telemetry.TelemetryReporter
 import com.material.xray.core.ui.R
+import com.material.xray.core.xray.CombinedGeoDataResolution
 import com.material.xray.core.xray.ConfigGenerator
 import com.material.xray.core.xray.GeoDataStatus
 import com.material.xray.core.xray.OtherVpnDns
-import com.material.xray.core.xray.ProviderGeoDataResolution
 import com.material.xray.core.xray.ServerAddressResolver
 import com.material.xray.core.xray.TproxyPortAllocator
 import java.io.File
@@ -186,7 +187,17 @@ internal class GeoDataConnectionRoutingData(
 ) : ConnectionRoutingData {
     override suspend fun needsRefresh(): Boolean = geoDataManager.needsRefresh()
     override suspend fun ensureReady(): GeoDataStatus = geoDataManager.ensureReady()
-    override suspend fun resolveProviderRules(rules: List<RoutingRule>): ProviderGeoDataResolution = providerGeoDataManager.resolve(rules)
+    override suspend fun resolveGeoData(
+        rules: List<RoutingRule>,
+        rawConfigJson: String?,
+        rawConfigGeoData: RoutingGeoData?,
+        includeRawDns: Boolean,
+    ): CombinedGeoDataResolution = providerGeoDataManager.resolve(
+        rules = rules,
+        rawConfigJson = rawConfigJson,
+        rawConfigGeoData = rawConfigGeoData,
+        includeRawDns = includeRawDns,
+    )
 }
 
 @Factory

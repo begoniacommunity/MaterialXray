@@ -237,10 +237,17 @@ class SubscriptionFetcher(
             identity.checkHardwareIdConsent(metadata.requiresHardwareId, requireHardwareIdConsent)
             val useProfileDns = parseUseProfileDnsHeader(headers)
             val coreRequirement = parseCoreRequirementHeaders(headers)
+            val providerGeoData = SubscriptionRoutingHeaderParser.parseGeoData(headers)
             val configs = parseSubscriptionBody(
                 body = bodyText,
                 contentType = metadata.contentType,
-            ).map { it.copy(subscriptionUseProfileDns = useProfileDns, subscriptionCoreRequirement = coreRequirement) }
+            ).map { config ->
+                config.copy(
+                    subscriptionUseProfileDns = useProfileDns,
+                    subscriptionCoreRequirement = coreRequirement,
+                    subscriptionGeoData = providerGeoData?.takeIf { config.rawConfigJson.isNotBlank() },
+                )
+            }
 
             if (configs.isEmpty()) {
                 throw SubscriptionFetchException(

@@ -65,14 +65,20 @@ class RoutingViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val scopeOrder = settingsRepository.routingScopeOrder
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RoutingRuleScope.entries)
-    internal val profileRouting: StateFlow<ProfileRouting?> = combine(
+    private val selectedServerConfig = combine(
         settingsRepository.lastServerId,
         serverRepository.observeAll(),
     ) { selectedServerId, servers ->
         val entity = servers.firstOrNull { it.id == selectedServerId } ?: return@combine null
         val config = runCatching { serverRepository.parseConfig(entity) }.getOrNull() ?: return@combine null
-        ProfileRoutingInspector.inspect(config)?.copy(serverId = entity.id)
+        entity.id to config
     }.flowOn(defaultDispatcher)
+    internal val profileRouting: StateFlow<ProfileRouting?> = selectedServerConfig
+        .map { selected ->
+            val (serverId, config) = selected ?: return@map null
+            ProfileRoutingInspector.inspect(config)?.copy(serverId = serverId)
+        }
+        .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val selectedProviderRouting: StateFlow<ProviderRoutingAvailability?> = combine(
         settingsRepository.lastServerId,
@@ -108,11 +114,13 @@ class RoutingViewModel(
     }.flowOn(defaultDispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val providerGeoDataNotice: StateFlow<ProviderGeoDataNotice?> = combine(
         subscriptionRules,
+        selectedServerConfig,
         providerGeoDataManager.state,
         connectionStateCoordinator.state,
-    ) { rules, geoDataState, connectionState ->
+    ) { rules, selectedServer, geoDataState, connectionState ->
+        val urls = rules.providerGeoDataUrls() + selectedServer?.second?.subscriptionGeoData?.urls().orEmpty()
         providerGeoDataNotice(
-            urls = rules.providerGeoDataUrls(),
+            urls = urls,
             state = geoDataState,
             connected = connectionState is ConnectionState.Connected,
         )

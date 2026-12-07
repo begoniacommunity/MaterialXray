@@ -181,5 +181,48 @@ class SubscriptionRoutingHeaderParserTest {
         }
     }
 
+    @Test
+    fun `parseGeoData extracts happ geodata urls even when routing-enable is 0 and rule buckets are empty`() {
+        val payload = """
+            {
+              "Geoipurl": "https://cdn.example/geoip.dat",
+              "Geositeurl": "https://cdn.example/geosite.dat",
+              "DirectSites": [],
+              "DirectIp": [],
+              "ProxySites": [],
+              "ProxyIp": [],
+              "BlockSites": [],
+              "BlockIp": []
+            }
+        """.trimIndent()
+        val headers = Headers.headersOf(
+            "routing",
+            happRoutingLink(payload),
+            "routing-enable",
+            "0",
+        )
+
+        assertNull(SubscriptionRoutingHeaderParser.parse(headers))
+        assertEquals(
+            RoutingGeoData(
+                geoipUrl = "https://cdn.example/geoip.dat",
+                geositeUrl = "https://cdn.example/geosite.dat",
+            ),
+            SubscriptionRoutingHeaderParser.parseGeoData(headers),
+        )
+    }
+
+    @Test
+    fun `parseGeoData returns null for non-happ headers or invalid urls`() {
+        val xrayHeaders = Headers.headersOf("routing", """{"rules":[]}""")
+        val invalidUrlHeaders = Headers.headersOf(
+            "routing",
+            happRoutingLink("""{"Geoipurl":"file:///geoip.dat","Geositeurl":" "}"""),
+        )
+
+        assertNull(SubscriptionRoutingHeaderParser.parseGeoData(xrayHeaders))
+        assertNull(SubscriptionRoutingHeaderParser.parseGeoData(invalidUrlHeaders))
+    }
+
     private fun happRoutingLink(payload: String, action: String = "add"): String = "happ://routing/$action/${Base64.getEncoder().encodeToString(payload.toByteArray())}"
 }

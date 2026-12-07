@@ -3,6 +3,7 @@ package com.material.xray.core.data.parser
 import com.material.xray.core.common.platform.PlatformInfo
 import com.material.xray.core.model.HAPP_USER_AGENT
 import com.material.xray.core.model.Protocol
+import com.material.xray.core.model.RoutingGeoData
 import com.material.xray.core.model.SERVER_EXTRA_HYSTERIA_INSECURE
 import com.material.xray.core.model.SERVER_EXTRA_HYSTERIA_OBFS
 import com.material.xray.core.model.SERVER_EXTRA_HYSTERIA_OBFS_PASSWORD
@@ -267,6 +268,44 @@ class SubscriptionFetcherTest {
         val plain = fetcherReturning("vless://uuid@example.com:443?encryption=none&type=tcp#One", contentType = "text/plain")
             .fetchWithMetadata("https://subscriptions.example/sub").configs
         assertNull(plain.single().subscriptionUseProfileDns)
+    }
+
+    @Test
+    fun `fetch stamps happ geodata urls onto json configs even when routing-enable is 0`() = runTest {
+        val happRouting = "happ://routing/add/" + Base64.getEncoder().encodeToString(
+            """{"Geoipurl":"https://cdn.example/geoip.dat","Geositeurl":"https://cdn.example/geosite.dat","DirectSites":[]}""".toByteArray(),
+        )
+        val jsonBody = """
+            [
+              {
+                "remarks": "Smart",
+                "outbounds": [{"tag": "proxy", "protocol": "vless", "settings": {"vnext": [{"address": "example.com", "port": 443, "users": [{"id": "uuid"}]}]}}],
+                "routing": {"rules": [{"domain": ["geosite:win-update"], "outboundTag": "DIRECT"}]}
+              }
+            ]
+        """.trimIndent()
+
+        val fetchedJson = fetcherReturning(
+            body = jsonBody,
+            contentType = "application/json",
+            headers = mapOf("routing" to happRouting, "routing-enable" to "0"),
+        ).fetchWithMetadata("https://subscriptions.example/sub", preferJson = false)
+
+        assertNull(fetchedJson.routing)
+        assertEquals(
+            RoutingGeoData(
+                geoipUrl = "https://cdn.example/geoip.dat",
+                geositeUrl = "https://cdn.example/geosite.dat",
+            ),
+            fetchedJson.configs.single().subscriptionGeoData,
+        )
+
+        val fetchedPlain = fetcherReturning(
+            body = "vless://uuid@example.com:443?encryption=none&type=tcp#One",
+            contentType = "text/plain",
+            headers = mapOf("routing" to happRouting, "routing-enable" to "0"),
+        ).fetchWithMetadata("https://subscriptions.example/sub", preferJson = false)
+        assertNull(fetchedPlain.configs.single().subscriptionGeoData)
     }
 
     @Test
@@ -790,7 +829,12 @@ class SubscriptionFetcherTest {
         contentType: String,
         statusCode: Int = 200,
         knownLength: Boolean = true,
+        headers: Map<String, String> = emptyMap(),
     ): SubscriptionFetcher {
+        val responseHeaders = Headers.Builder()
+            .add("content-type", contentType)
+            .apply { headers.forEach { (name, value) -> add(name, value) } }
+            .build()
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 Response.Builder()
@@ -798,7 +842,7 @@ class SubscriptionFetcherTest {
                     .protocol(OkHttpProtocol.HTTP_1_1)
                     .code(statusCode)
                     .message(if (statusCode == 200) "OK" else "Error")
-                    .headers(Headers.headersOf("content-type", contentType))
+                    .headers(responseHeaders)
                     .body(
                         if (knownLength) {
                             body.toResponseBody(contentType.toMediaType())

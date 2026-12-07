@@ -147,9 +147,7 @@ class ConnectionManager(
             ) ?: return
             if (prepareXrayBinary(strategy, preparation) == null) return
             prepareRoutingData(preparation, transitionState)
-            val effectiveRuntimeSettings = configWriter.resolveRoutingSettings(runtimeSettings).copy(
-                tunName = tunName,
-            )
+            val effectiveRuntimeSettings = runtimeSettings.copy(tunName = tunName)
 
             val physicalRouteResult = detectPhysicalRoute(managesSystemRouting, tunName, server.name)
             if (!physicalRouteResult.success) return

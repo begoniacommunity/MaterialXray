@@ -14,21 +14,26 @@ import com.material.xray.core.model.LocalProxySettings
 import com.material.xray.core.model.OtherVpnMode
 import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.RootConnectionBackend
+import com.material.xray.core.model.RoutingGeoData
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
+import com.material.xray.core.xray.CombinedGeoDataResolution
 import com.material.xray.core.xray.ConfigGenerator
 import com.material.xray.core.xray.CoreExit
 import com.material.xray.core.xray.GeoDataStatus
 import com.material.xray.core.xray.OtherVpnDns
 import com.material.xray.core.xray.PROTECTED_FROM_VPN_MARK
 import com.material.xray.core.xray.ProviderGeoDataResolution
+import com.material.xray.core.xray.RawConfigGeoDataResolution
 import com.material.xray.core.xray.TproxyRuntimeState
 import com.material.xray.core.xray.XrayApiEndpoint
 import com.material.xray.core.xray.XrayState
 import com.material.xray.core.xray.XraySysStats
+import com.material.xray.core.xray.providerGeoDataFileName
+import com.material.xray.core.xray.resolveRawConfigGeoData
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -364,6 +369,68 @@ class ConnectionManagerTest {
         assertFalse(applied)
         assertEquals(originalConfig, harness.binary.configJson)
         assertTrue(harness.log.entries.value.any { it.message == "Live Xray routing update failed: API unavailable" })
+    }
+
+    @Test
+    fun `raw profile starts in compatibility mode and live updates once provider geodata arrives`() = runTest {
+        val harness = Harness()
+        val geositeUrl = "https://cdn.example/geosite.dat"
+        val geoipUrl = "https://cdn.example/geoip.dat"
+        var providerFilesReady = false
+        harness.routingData.resolver = { rules, rawJson, rawGeoData, includeDns ->
+            val rawResolution = rawJson?.let {
+                resolveRawConfigGeoData(
+                    rawJson = it,
+                    geoData = rawGeoData,
+                    defaultGeoipCodes = setOf("PRIVATE"),
+                    defaultGeositeCodes = setOf("YANDEX"),
+                    providerCodes = { url ->
+                        if (!providerFilesReady) {
+                            null
+                        } else {
+                            when (url) {
+                                geositeUrl -> setOf("WIN-UPDATE")
+                                geoipUrl -> setOf("TELEGRAM")
+                                else -> null
+                            }
+                        }
+                    },
+                    includeDns = includeDns,
+                )
+            }
+            CombinedGeoDataResolution(ProviderGeoDataResolution(rules), rawResolution)
+        }
+        val rawServer = server().copy(
+            rawConfigJson = """
+                {
+                  "outbounds": [{"tag": "proxy", "protocol": "vless", "settings": {}}],
+                  "routing": {
+                    "rules": [
+                      {"domain": ["geosite:yandex", "geosite:win-update"], "outboundTag": "direct"},
+                      {"ip": ["geoip:telegram"], "outboundTag": "proxy"}
+                    ]
+                  }
+                }
+            """.trimIndent(),
+            subscriptionGeoData = RoutingGeoData(geoipUrl = geoipUrl, geositeUrl = geositeUrl),
+        )
+        val settings = runtimeSettings()
+
+        harness.manager.connect(rawServer, settings, preparation = ConnectionPreparation.ReusePreparedRuntime)
+
+        val initialConfig = requireNotNull(harness.binary.configJson)
+        assertFalse(initialConfig.contains("win-update"))
+        assertFalse(initialConfig.contains("geoip:telegram"))
+        assertTrue(initialConfig.contains("geosite:yandex"))
+
+        providerFilesReady = true
+        val connectedState = harness.stateCoordinator.state.value as ConnectionState.Connected
+        val applied = harness.manager.applyXrayRoutingChanges(connectedState, settings)
+
+        assertTrue(applied)
+        val updatedConfig = requireNotNull(harness.binary.configJson)
+        assertTrue(updatedConfig.contains("ext:${providerGeoDataFileName(geositeUrl)}:win-update"))
+        assertTrue(updatedConfig.contains("ext:${providerGeoDataFileName(geoipUrl)}:telegram"))
     }
 
     @Test
@@ -1512,6 +1579,13 @@ class ConnectionManagerTest {
 
     private class FakeRoutingData : ConnectionRoutingData {
         var readyCalls = 0
+        var resolver: (List<RoutingRule>, String?, RoutingGeoData?, Boolean) -> CombinedGeoDataResolution =
+            { rules, rawJson, _, _ ->
+                CombinedGeoDataResolution(
+                    rules = ProviderGeoDataResolution(rules),
+                    rawConfig = rawJson?.let(::RawConfigGeoDataResolution),
+                )
+            }
 
         override suspend fun needsRefresh(): Boolean = false
 
@@ -1524,7 +1598,12 @@ class ConnectionManagerTest {
             )
         }
 
-        override suspend fun resolveProviderRules(rules: List<RoutingRule>) = ProviderGeoDataResolution(rules)
+        override suspend fun resolveGeoData(
+            rules: List<RoutingRule>,
+            rawConfigJson: String?,
+            rawConfigGeoData: RoutingGeoData?,
+            includeRawDns: Boolean,
+        ): CombinedGeoDataResolution = resolver(rules, rawConfigJson, rawConfigGeoData, includeRawDns)
     }
 
     private class FakeServerResolver : ConnectionServerResolver {

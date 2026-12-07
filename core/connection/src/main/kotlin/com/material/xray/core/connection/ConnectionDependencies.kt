@@ -9,15 +9,16 @@ import com.material.xray.core.connection.routing.shouldRejectSystemIpv6Dns
 import com.material.xray.core.model.ActiveBalancerSelection
 import com.material.xray.core.model.ConnectionProgress
 import com.material.xray.core.model.OtherVpnMode
+import com.material.xray.core.model.RoutingGeoData
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.root.RootShell
 import com.material.xray.core.telemetry.ConnectionTelemetryStep
 import com.material.xray.core.telemetry.TelemetrySpan
+import com.material.xray.core.xray.CombinedGeoDataResolution
 import com.material.xray.core.xray.GeoDataStatus
 import com.material.xray.core.xray.LocalSockets
 import com.material.xray.core.xray.OtherVpnDns
-import com.material.xray.core.xray.ProviderGeoDataResolution
 import com.material.xray.core.xray.ServerAddressResolver
 import com.material.xray.core.xray.TproxyPortAllocator
 import com.material.xray.core.xray.TproxyRuntimeState
@@ -181,7 +182,12 @@ class ServerAddressConnectionResolver(
 interface ConnectionRoutingData {
     suspend fun needsRefresh(): Boolean
     suspend fun ensureReady(): GeoDataStatus
-    suspend fun resolveProviderRules(rules: List<RoutingRule>): ProviderGeoDataResolution
+    suspend fun resolveGeoData(
+        rules: List<RoutingRule>,
+        rawConfigJson: String? = null,
+        rawConfigGeoData: RoutingGeoData? = null,
+        includeRawDns: Boolean = false,
+    ): CombinedGeoDataResolution
 }
 
 @Suppress("TooManyFunctions") // A routing surface; each root operation is one method.

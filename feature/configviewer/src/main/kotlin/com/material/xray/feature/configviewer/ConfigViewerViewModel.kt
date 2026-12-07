@@ -303,6 +303,7 @@ class ConfigViewerViewModel(
             parsed?.copy(
                 subscriptionUseProfileDns = serverConfig?.subscriptionUseProfileDns,
                 subscriptionCoreRequirement = serverConfig?.subscriptionCoreRequirement,
+                subscriptionGeoData = serverConfig?.subscriptionGeoData,
             )
         }
         is EditDraft.Params -> {

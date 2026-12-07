@@ -30,6 +30,8 @@ data class ServerConfig(
     val subscriptionUseProfileDns: Boolean? = null,
     /** The core versions the subscription's `mxray-min-core-version` and `mxray-max-core-version` ask for. */
     val subscriptionCoreRequirement: XrayCoreRequirement? = null,
+    /** Custom geodata URLs from the subscription's Happ `routing` header for JSON profiles. */
+    val subscriptionGeoData: RoutingGeoData? = null,
     @Transient val bootstrapDnsHosts: Map<String, List<String>> = emptyMap(),
 ) {
     @Serializable
