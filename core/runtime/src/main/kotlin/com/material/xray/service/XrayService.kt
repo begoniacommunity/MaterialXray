@@ -11,6 +11,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.ConnectivityManager
+import android.net.InetAddresses
+import android.net.IpPrefix
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -881,7 +883,11 @@ class XrayService(
         val rootlessNetworkPlan = if (effectiveRuntimeSettings.useRootService || !effectiveRuntimeSettings.deviceTunnel) {
             null
         } else {
-            planRootlessVpnNetwork(effectiveRuntimeSettings.allowIpv6)
+            planRootlessVpnNetwork(
+                allowIpv6 = effectiveRuntimeSettings.allowIpv6,
+                bypassLan = effectiveRuntimeSettings.bypassLan,
+                supportsExcludeRoutes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            )
         }
         connectionManager.connect(
             server = config,
@@ -2357,6 +2363,11 @@ class XrayService(
         }
         networkPlan.routes.forEach { prefix ->
             builder.addRoute(prefix.address, prefix.prefixLength)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            networkPlan.excludedRoutes.forEach { prefix ->
+                builder.excludeRoute(IpPrefix(InetAddresses.parseNumericAddress(prefix.address), prefix.prefixLength))
+            }
         }
         networkPlan.dnsServers.forEach(builder::addDnsServer)
 
