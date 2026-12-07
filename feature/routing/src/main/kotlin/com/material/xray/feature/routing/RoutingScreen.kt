@@ -145,6 +145,7 @@ fun RoutingScreen(
     val automaticRoutingProviderName by viewModel.automaticRoutingProviderName.collectAsStateWithLifecycle()
     val profileRouting by viewModel.profileRouting.collectAsStateWithLifecycle()
     val providerGeoDataNotice by viewModel.providerGeoDataNotice.collectAsStateWithLifecycle()
+    val missingProfileGeoDataNotice by viewModel.missingProfileGeoDataNotice.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { RoutingTab.entries.size })
     val rulesSearchQuery = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val appsViewModel = koinViewModel<AppsViewModel>()
@@ -258,6 +259,7 @@ fun RoutingScreen(
             providerManaged = routingPolicyControl == RoutingPolicyControl.SubscriptionProvider,
             providerName = automaticRoutingProviderName,
             providerGeoDataNotice = providerGeoDataNotice,
+            missingProfileGeoDataNotice = missingProfileGeoDataNotice,
             selectionMode = selectionMode,
             selectedRuleIds = selectedRuleIds,
             actions = RoutingRuleActions(

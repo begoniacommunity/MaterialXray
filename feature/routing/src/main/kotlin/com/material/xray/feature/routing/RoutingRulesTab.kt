@@ -96,6 +96,7 @@ internal fun RoutingRulesTab(
     providerManaged: Boolean,
     providerName: String?,
     providerGeoDataNotice: ProviderGeoDataNotice?,
+    missingProfileGeoDataNotice: MissingProfileGeoDataNotice?,
     selectionMode: Boolean,
     selectedRuleIds: Set<String>,
     actions: RoutingRuleActions,
@@ -178,7 +179,11 @@ internal fun RoutingRulesTab(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (providerManaged) item(key = "providerRoutingBanner") { ProviderManagedBanner(customRules.isNotEmpty(), providerName) }
-                if (providerGeoDataNotice != null) item(key = "providerGeoDataBanner") { ProviderGeoDataBanner(providerGeoDataNotice, actions.onProviderGeoDataNoticeClick) }
+                if (providerGeoDataNotice != null) {
+                    item(key = "providerGeoDataBanner") { ProviderGeoDataBanner(providerGeoDataNotice, actions.onProviderGeoDataNoticeClick) }
+                } else if (missingProfileGeoDataNotice != null) {
+                    item(key = "missingProfileGeoDataBanner") { MissingProfileGeoDataBanner(missingProfileGeoDataNotice) }
+                }
                 visibleScopes.forEach { scope ->
                     val headerKey = scope.headerKey()
                     item(key = headerKey, contentType = "routingScopeHeader") {
@@ -235,6 +240,46 @@ private fun RoutingScopeResetButton(scope: RoutingRuleScope, serverId: Long?, su
     ) {
         Icon(painterResource(R.drawable.settings_backup_restore_24px), contentDescription = null, modifier = Modifier.size(18.dp))
         Text(stringResource(R.string.routing_reset_rules_confirm), modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+private fun MissingProfileGeoDataBanner(notice: MissingProfileGeoDataNotice) {
+    val entriesText = formatMissingGeoDataEntries(notice.missingEntries)
+    val hintRes = if (notice.suggestHappUserAgent) {
+        R.string.routing_profile_geodata_missing_hint_happ
+    } else {
+        R.string.routing_profile_geodata_missing_hint_settings
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.routing_profile_geodata_missing, entriesText),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(hintRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

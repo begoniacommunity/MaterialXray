@@ -45,6 +45,9 @@
     <string name="routing_provider_geodata_retry">Tap to retry</string>
     <string name="routing_provider_geodata_ready">The provider\'s routing data has been downloaded.</string>
     <string name="routing_provider_geodata_apply">Tap to apply. The connection will briefly restart.</string>
+    <string name="routing_profile_geodata_missing">Some server rules are skipped because the current geodata doesn\'t define %1$s.</string>
+    <string name="routing_profile_geodata_missing_hint_happ">Try switching the subscription\'s User-Agent to Happ or setting custom geodata URLs in Settings.</string>
+    <string name="routing_profile_geodata_missing_hint_settings">Set custom geodata URLs in Settings to use them.</string>
     <string name="routing_profile_rule_orphaned">The provider no longer supplies the original rule. This local change is inactive.</string>
     <string name="routing_scope_custom">Custom</string>
     <string name="routing_scope_subscription_wide">Subscription rules</string>

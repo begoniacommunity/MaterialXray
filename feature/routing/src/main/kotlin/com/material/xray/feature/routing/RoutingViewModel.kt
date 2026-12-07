@@ -22,8 +22,11 @@ import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.model.RoutingRuleScope
+import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SubscriptionRouting
+import com.material.xray.core.model.SubscriptionUserAgentMode
 import com.material.xray.core.model.reorderedBy
+import com.material.xray.core.runtime.GeoDataManager
 import com.material.xray.core.runtime.RoutingChangeManager
 import com.material.xray.core.xray.ProviderGeoDataNotice
 import com.material.xray.core.xray.providerGeoDataNotice
@@ -44,6 +47,29 @@ import org.koin.core.annotation.KoinViewModel
 
 internal data class RoutingSubscriptionSource(val id: Long, val name: String)
 
+internal data class MissingProfileGeoDataNotice(
+    val missingEntries: List<String>,
+    val suggestHappUserAgent: Boolean,
+)
+
+private const val MAX_VISIBLE_MISSING_GEODATA_ENTRIES = 3
+
+internal fun formatMissingGeoDataEntries(
+    entries: List<String>,
+    maxVisible: Int = MAX_VISIBLE_MISSING_GEODATA_ENTRIES,
+): String {
+    val distinct = entries.distinct()
+    if (distinct.size <= maxVisible) return distinct.joinToString(", ")
+    val remaining = distinct.size - maxVisible
+    return "${distinct.take(maxVisible).joinToString(", ")} (+$remaining)"
+}
+
+private data class SelectedRoutingServer(
+    val serverId: Long,
+    val subscriptionId: Long?,
+    val config: ServerConfig,
+)
+
 @KoinViewModel
 class RoutingViewModel(
     private val settingsRepository: SettingsRepository,
@@ -52,6 +78,7 @@ class RoutingViewModel(
     subscriptionDao: SubscriptionDao,
     private val subscriptionRoutingRepository: SubscriptionRoutingRepository,
     private val providerGeoDataManager: ProviderGeoDataManager,
+    geoDataManager: GeoDataManager,
     connectionStateCoordinator: ConnectionStateCoordinator,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
@@ -71,12 +98,12 @@ class RoutingViewModel(
     ) { selectedServerId, servers ->
         val entity = servers.firstOrNull { it.id == selectedServerId } ?: return@combine null
         val config = runCatching { serverRepository.parseConfig(entity) }.getOrNull() ?: return@combine null
-        entity.id to config
+        SelectedRoutingServer(entity.id, entity.subscriptionId, config)
     }.flowOn(defaultDispatcher)
     internal val profileRouting: StateFlow<ProfileRouting?> = selectedServerConfig
         .map { selected ->
-            val (serverId, config) = selected ?: return@map null
-            ProfileRoutingInspector.inspect(config)?.copy(serverId = serverId)
+            val current = selected ?: return@map null
+            ProfileRoutingInspector.inspect(current.config)?.copy(serverId = current.serverId)
         }
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -118,13 +145,43 @@ class RoutingViewModel(
         providerGeoDataManager.state,
         connectionStateCoordinator.state,
     ) { rules, selectedServer, geoDataState, connectionState ->
-        val urls = rules.providerGeoDataUrls() + selectedServer?.second?.subscriptionGeoData?.urls().orEmpty()
+        val urls = rules.providerGeoDataUrls() + selectedServer?.config?.subscriptionGeoData?.urls().orEmpty()
         providerGeoDataNotice(
             urls = urls,
             state = geoDataState,
             connected = connectionState is ConnectionState.Connected,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    internal val missingProfileGeoDataNotice: StateFlow<MissingProfileGeoDataNotice?> = combine(
+        selectedServerConfig,
+        subscriptionDao.observeAll(),
+        settingsRepository.preferProfileDns,
+        providerGeoDataManager.state,
+        geoDataManager.lastUpdated,
+    ) { selectedServer, subscriptions, preferProfileDns, _, _ ->
+        val current = selectedServer ?: return@combine null
+        val rawConfigJson = current.config.rawConfigJson
+        if (rawConfigJson.isBlank()) return@combine null
+        val overriddenRawJson = ProfileRoutingOverrideEngine.apply(rawConfigJson, current.config.profileRoutingOverrides)
+        val includeDns = current.config.subscriptionUseProfileDns ?: preferProfileDns
+        val missing = providerGeoDataManager.missingRawConfigGeoDataEntries(
+            rawConfigJson = overriddenRawJson,
+            geoData = current.config.subscriptionGeoData,
+            includeDns = includeDns,
+        )
+        if (missing.isEmpty()) return@combine null
+        val subscription = subscriptions.firstOrNull { it.id == current.subscriptionId }
+        val suggestHappUserAgent = current.config.subscriptionGeoData == null &&
+            subscription != null &&
+            !subscription.isLocal &&
+            SubscriptionUserAgentMode.fromValue(subscription.userAgentMode) != SubscriptionUserAgentMode.HAPP
+        MissingProfileGeoDataNotice(
+            missingEntries = missing,
+            suggestHappUserAgent = suggestHappUserAgent,
+        )
+    }.flowOn(defaultDispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun onProviderGeoDataNoticeClick() {
         when (providerGeoDataNotice.value) {

@@ -49,6 +49,9 @@
     <string name="routing_provider_geodata_retry">Нажмите, чтобы повторить</string>
     <string name="routing_provider_geodata_ready">Данные маршрутизации провайдера загружены.</string>
     <string name="routing_provider_geodata_apply">Нажмите, чтобы применить. Подключение ненадолго перезапустится.</string>
+    <string name="routing_profile_geodata_missing">Часть правил сервера пропущена: в текущих геоданных нет %1$s.</string>
+    <string name="routing_profile_geodata_missing_hint_happ">Попробуйте переключить User-Agent подписки на Happ или указать свои URL геоданных в настройках.</string>
+    <string name="routing_profile_geodata_missing_hint_settings">Укажите свои URL геоданных в настройках, чтобы использовать эти правила.</string>
     <string name="routing_profile_rule_orphaned">Провайдер больше не предоставляет исходное правило. Это локальное изменение неактивно.</string>
     <string name="routing_scope_custom">Пользовательские</string>
     <string name="routing_scope_subscription_wide">Правила подписки</string>

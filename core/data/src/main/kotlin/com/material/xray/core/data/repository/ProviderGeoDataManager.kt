@@ -184,6 +184,25 @@ class ProviderGeoDataManager(
         combined
     }
 
+    suspend fun missingRawConfigGeoDataEntries(
+        rawConfigJson: String,
+        geoData: RoutingGeoData?,
+        includeDns: Boolean = false,
+    ): List<String> = withContext(ioDispatcher) {
+        if (rawConfigJson.isBlank()) return@withContext emptyList()
+        val defaultGeoipCodes = codesOf(File(binaryDir, GEOIP_FILE_NAME))?.takeIf { it.isNotEmpty() }
+        val defaultGeositeCodes = codesOf(File(binaryDir, GEOSITE_FILE_NAME))?.takeIf { it.isNotEmpty() }
+        val providerCodes: (String) -> Set<String>? = { url -> codesOf(File(binaryDir, providerGeoDataFileName(url))) }
+        resolveRawConfigGeoData(
+            rawJson = rawConfigJson,
+            geoData = geoData,
+            defaultGeoipCodes = defaultGeoipCodes,
+            defaultGeositeCodes = defaultGeositeCodes,
+            providerCodes = providerCodes,
+            includeDns = includeDns,
+        ).droppedEntries.distinct()
+    }
+
     private suspend fun referencedUrls(): Set<String> = referencedUrls(
         subscriptionDao.getAll(),
         serverDao.getAll(),
