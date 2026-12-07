@@ -65,14 +65,13 @@ Protocol Buffers Java Lite and generated support code are licensed under the BSD
 
 Animal Sniffer annotations use the MIT License. Copyright (c) 2009 codehaus.org. The complete notice is in `third_party/licenses/MIT.txt`.
 
-## Runtime-Downloaded Routing Data
+## Bundled and Runtime-Downloaded Routing Data
 
-These datasets are not included in the Material Xray source tree or APK. The application downloads them only when requested or required at runtime.
+The APK bundles pinned `geoip.dat` and `geosite.dat` releases recorded in `third_party/geodata/`, and the application can download updates from the configured URLs at runtime.
 
-- `v2fly/geoip`: "GeoIP files for V2Ray", V2Fly Community, licensed under CC-BY-SA-4.0. Source: https://github.com/v2fly/geoip. License: https://creativecommons.org/licenses/by-sa/4.0/
-- `v2fly/domain-list-community`: V2Fly Community, licensed under the MIT License. Source: https://github.com/v2fly/domain-list-community
+- `Loyalsoldier/v2ray-rules-dat`: Enhanced `geoip.dat` and `geosite.dat` rule files for V2Ray/Xray, licensed under the GNU General Public License v3.0. Source: https://github.com/Loyalsoldier/v2ray-rules-dat
 
-Material Xray does not modify these downloaded datasets.
+Material Xray does not modify these datasets.
 
 ## No Endorsement
 

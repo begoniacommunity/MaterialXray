@@ -12,6 +12,7 @@ import com.material.xray.core.model.Ipv6Mode
 import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.model.canonicalDnsServers
+import com.material.xray.core.xray.GeoDataDefaults
 
 internal val SETTINGS_DEFAULTS_REVISION = intPreferencesKey("__settings_defaults_revision")
 
@@ -95,7 +96,7 @@ private fun validateSettingsDefaultsRevision(sourceRevision: Int) {
     }
 }
 
-internal const val CURRENT_SETTINGS_DEFAULTS_REVISION = 12
+internal const val CURRENT_SETTINGS_DEFAULTS_REVISION = 13
 private const val PREVIOUS_XRAY_BUFFER_SIZE_KIB = 512
 private const val PREVIOUS_TUN_NAME = "xray0"
 private const val PREVIOUS_DNS_SERVERS = "1.1.1.1,1.0.0.1"
@@ -149,6 +150,16 @@ private val SETTINGS_DEFAULT_CHANGES = listOf(
         revision = 12,
         key = SettingsRepository.DOMESTIC_DNS_SERVERS,
         previousDefault = DnsPreset.Yandex.servers(encrypted = false),
+    ),
+    settingDefaultChange(
+        revision = 13,
+        key = SettingsRepository.GEOIP_URL,
+        previousDefault = GeoDataDefaults.PREVIOUS_V2FLY_GEOIP_URL,
+    ),
+    settingDefaultChange(
+        revision = 13,
+        key = SettingsRepository.GEOSITE_URL,
+        previousDefault = GeoDataDefaults.PREVIOUS_V2FLY_GEOSITE_URL,
     ),
 )
 

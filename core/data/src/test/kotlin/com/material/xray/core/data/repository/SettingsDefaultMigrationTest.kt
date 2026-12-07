@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.material.xray.core.model.DnsPreset
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.xray.GeoDataDefaults
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -364,5 +365,36 @@ class SettingsDefaultMigrationTest {
     @Test(expected = IllegalArgumentException::class)
     fun `negative settings revision is rejected`() = runTest {
         SettingsDefaultMigration().shouldMigrate(mutablePreferencesOf(SETTINGS_DEFAULTS_REVISION to -1))
+    }
+
+    @Test
+    fun `previous v2fly default geodata urls are cleared for the loyalsoldier default`() = runTest {
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 12,
+            SettingsRepository.GEOIP_URL to GeoDataDefaults.PREVIOUS_V2FLY_GEOIP_URL,
+            SettingsRepository.GEOSITE_URL to GeoDataDefaults.PREVIOUS_V2FLY_GEOSITE_URL,
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+
+        assertNull(migrated[SettingsRepository.GEOIP_URL])
+        assertNull(migrated[SettingsRepository.GEOSITE_URL])
+        assertEquals(CURRENT_SETTINGS_DEFAULTS_REVISION, migrated[SETTINGS_DEFAULTS_REVISION])
+    }
+
+    @Test
+    fun `custom geodata urls survive the default switch migration`() = runTest {
+        val customGeoip = "https://custom.example/geoip.dat"
+        val customGeosite = "https://custom.example/geosite.dat"
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 12,
+            SettingsRepository.GEOIP_URL to customGeoip,
+            SettingsRepository.GEOSITE_URL to customGeosite,
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+
+        assertEquals(customGeoip, migrated[SettingsRepository.GEOIP_URL])
+        assertEquals(customGeosite, migrated[SettingsRepository.GEOSITE_URL])
     }
 }

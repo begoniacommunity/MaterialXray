@@ -42,9 +42,13 @@ internal fun seedBundledGeoData(
     defaultUrl: String,
     targetFile: File,
     sourceFile: File,
+    previousDefaultUrls: Set<String> = emptySet(),
+    updatedAtFile: File? = null,
     openAsset: () -> InputStream,
 ) {
-    if (configuredUrl != defaultUrl || targetFile.exists()) return
+    val existingSource = sourceFile.takeIf(File::exists)?.readText()?.trim()
+    val replacingPreviousDefault = existingSource != null && existingSource in previousDefaultUrls
+    if (configuredUrl != defaultUrl || (targetFile.exists() && !replacingPreviousDefault)) return
 
     val temporary = File(targetFile.parentFile, "${targetFile.name}.bundled")
     try {
@@ -55,6 +59,7 @@ internal fun seedBundledGeoData(
             throw IOException("Unable to install bundled ${targetFile.name}")
         }
         sourceFile.writeText(defaultUrl)
+        updatedAtFile?.delete()
     } finally {
         temporary.delete()
     }
@@ -348,6 +353,8 @@ class GeoDataManager(
                 GeoDataDefaults.GEOIP_URL,
                 geoipFile,
                 geoipSourceFile,
+                previousDefaultUrls = setOf(GeoDataDefaults.PREVIOUS_V2FLY_GEOIP_URL),
+                updatedAtFile = geoipUpdatedAtFile,
             ) { context.assets.open(GEOIP_FILE_NAME) }
         }
         if (seedBundled && GeoDataAsset.GEOSITE in assetsToSeed) {
@@ -356,6 +363,8 @@ class GeoDataManager(
                 GeoDataDefaults.GEOSITE_URL,
                 geositeFile,
                 geositeSourceFile,
+                previousDefaultUrls = setOf(GeoDataDefaults.PREVIOUS_V2FLY_GEOSITE_URL),
+                updatedAtFile = geositeUpdatedAtFile,
             ) { context.assets.open(GEOSITE_FILE_NAME) }
         }
         updateLastUpdated()

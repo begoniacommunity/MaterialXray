@@ -98,8 +98,8 @@ abstract class ValidateReleaseTelemetry : DefaultTask() {
 }
 
 /**
- * Downloads the v2fly geodata releases recorded in `third_party/geodata`. Each file must match
- * `CHECKSUMS.sha256`, so a build can only bundle the geodata `update-geodata.sh` verified.
+ * Downloads the Loyalsoldier geodata releases recorded in `third_party/geodata`. Each file must
+ * match `CHECKSUMS.sha256`, so a build can only bundle the geodata `update-geodata.sh` verified.
  */
 @CacheableTask
 abstract class DownloadGeoData : DefaultTask() {
@@ -130,8 +130,8 @@ abstract class DownloadGeoData : DefaultTask() {
             deleteRecursively()
             mkdirs()
         }
-        fetch("v2fly/geoip", geoipVersion.get(), "geoip.dat", File(output, "geoip.dat"), expected("geoip.dat"))
-        fetch("v2fly/domain-list-community", geositeVersion.get(), "dlc.dat", File(output, "geosite.dat"), expected("geosite.dat"))
+        fetch("Loyalsoldier/v2ray-rules-dat", geoipVersion.get(), "geoip.dat", File(output, "geoip.dat"), expected("geoip.dat"))
+        fetch("Loyalsoldier/v2ray-rules-dat", geositeVersion.get(), "geosite.dat", File(output, "geosite.dat"), expected("geosite.dat"))
     }
 
     private fun fetch(repository: String, tag: String, asset: String, target: File, expectedSha256: String) {

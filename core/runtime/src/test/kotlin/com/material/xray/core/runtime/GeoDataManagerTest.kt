@@ -94,4 +94,34 @@ class GeoDataManagerTest {
             directory.deleteRecursively()
         }
     }
+
+    @Test
+    fun bundledDataReplacesFileSeededFromPreviousDefault() {
+        val directory = Files.createTempDirectory("geodata").toFile()
+        try {
+            val target = directory.resolve(GEOIP_FILE_NAME)
+            val source = directory.resolve("geoip-source")
+            val updatedAt = directory.resolve("geoip-updated-at")
+            target.writeText("old-v2fly")
+            source.writeText("previous-default")
+            updatedAt.writeText("123456789")
+
+            seedBundledGeoData(
+                configuredUrl = "new-default",
+                defaultUrl = "new-default",
+                targetFile = target,
+                sourceFile = source,
+                previousDefaultUrls = setOf("previous-default"),
+                updatedAtFile = updatedAt,
+            ) {
+                ByteArrayInputStream("new-loyalsoldier".toByteArray())
+            }
+
+            assertEquals("new-loyalsoldier", target.readText())
+            assertEquals("new-default", source.readText())
+            assertFalse(updatedAt.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }

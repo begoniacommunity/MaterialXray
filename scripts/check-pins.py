@@ -289,9 +289,9 @@ def core_pins():
     return [
         Pin("xray", xray, lambda: latest_github_release("XTLS/Xray-core"), lambda v: run("./scripts/change-xray-ver.sh", v)),
         # The script pins both geodata files at once, so each bump keeps the other one's current tag.
-        Pin("geoip", geoip, lambda: latest_github_release("v2fly/geoip"),
+        Pin("geoip", geoip, lambda: latest_github_release("Loyalsoldier/v2ray-rules-dat"),
             lambda v: run("./scripts/update-geodata.sh", v, pinned("GEOSITE_VERSION"))),
-        Pin("geosite", geosite, lambda: latest_github_release("v2fly/domain-list-community"),
+        Pin("geosite", geosite, lambda: latest_github_release("Loyalsoldier/v2ray-rules-dat"),
             lambda v: run("./scripts/update-geodata.sh", pinned("GEOIP_VERSION"), v)),
         Pin("ca-bundle", ca_bundle, latest_ca_bundle, lambda v: run("./scripts/update-ca-bundle.sh", v)),
     ]

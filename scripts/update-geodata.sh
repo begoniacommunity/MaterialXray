@@ -1,15 +1,15 @@
 #!/bin/bash
-# Pins the geodata the APK bundles: the v2fly release tags of geoip.dat and geosite.dat (dlc.dat)
-# and the SHA-256 of each file, which the downloadGeoData task checks. Without arguments it pins
-# the latest releases.
+# Pins the geodata the APK bundles: the Loyalsoldier/v2ray-rules-dat release tags of geoip.dat and
+# geosite.dat and the SHA-256 of each file, which the downloadGeoData task checks. Without arguments
+# it pins the latest release.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
 GEODATA_DIR="third_party/geodata"
-GEOIP_REPO="v2fly/geoip"
-GEOSITE_REPO="v2fly/domain-list-community"
+GEOIP_REPO="Loyalsoldier/v2ray-rules-dat"
+GEOSITE_REPO="Loyalsoldier/v2ray-rules-dat"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -50,9 +50,9 @@ verify() {
 }
 
 GEOIP_TAG="${1:-$(latest_tag "${GEOIP_REPO}")}"
-GEOSITE_TAG="${2:-$(latest_tag "${GEOSITE_REPO}")}"
+GEOSITE_TAG="${2:-${GEOIP_TAG}}"
 geoip_sha256="$(verify "${GEOIP_REPO}" "${GEOIP_TAG}" geoip.dat)"
-geosite_sha256="$(verify "${GEOSITE_REPO}" "${GEOSITE_TAG}" dlc.dat)"
+geosite_sha256="$(verify "${GEOSITE_REPO}" "${GEOSITE_TAG}" geosite.dat)"
 
 mkdir -p "${GEODATA_DIR}"
 printf '%s\n' "${GEOIP_TAG}" > "${GEODATA_DIR}/GEOIP_VERSION"
