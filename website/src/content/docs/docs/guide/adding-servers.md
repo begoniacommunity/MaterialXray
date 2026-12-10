@@ -16,7 +16,7 @@ Material Xray also opens [`mxray://add/` deeplinks](/docs/providers/deeplinks/),
 | Input | Result |
 | --- | --- |
 | An `https://` subscription URL | A subscription that refreshes on a schedule. |
-| One or more `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `wireguard://` or `socks://` links | Servers added to **Manual servers**. |
+| One or more `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `wireguard://`, `socks://` or `http(s)://` proxy links | Servers added to **Manual servers**. |
 
 ## Manual servers
 
@@ -24,7 +24,7 @@ Share links you add directly go into one **Manual servers** group. Nothing updat
 
 Share links added in older versions, each shown as its own subscription, are moved into this group automatically, including when you restore an older backup.
 
-Subscriptions can carry more: HTTP proxy lines and raw Xray JSON configurations. See [subscription format](/docs/providers/subscription-format/) and [share links](/docs/reference/share-links/).
+Subscriptions can also carry raw Xray JSON configurations. See [subscription format](/docs/providers/subscription-format/) and [share links](/docs/reference/share-links/).
 
 ## Subscription options
 

@@ -37,6 +37,8 @@ class ShareLinkParserTest {
             "trojan://secret@example.com:443" to Protocol.TROJAN,
             "ss://$methodPassword@1.2.3.4:8388" to Protocol.SHADOWSOCKS,
             "hysteria2://secret@example.com:443" to Protocol.HYSTERIA2,
+            "http://user:pass@example.com:8080#HTTP" to Protocol.HTTP,
+            "https://user:pass@example.com:8443#HTTPS" to Protocol.HTTP,
             "socks5://example.com:1080#Name" to Protocol.SOCKS,
             "wg://key@example.com:51820?publickey=pub&address=10.0.0.2%2F32" to Protocol.WIREGUARD,
         ).forEach { (uri, protocol) ->
@@ -118,8 +120,50 @@ class ShareLinkParserTest {
     }
 
     @Test
+    fun `parse direct HTTP and HTTPS proxy links`() {
+        val http = requireNotNull(parser.parse("http://user:http%3Apass@1.2.3.4:8080#UK Proxy"))
+        assertEquals(Protocol.HTTP, http.protocol)
+        assertEquals("1.2.3.4", http.address)
+        assertEquals(8080, http.port)
+        assertEquals("user", http.extra[SERVER_EXTRA_USERNAME])
+        assertEquals("http:pass", http.password)
+        assertEquals("none", http.security.type)
+        assertEquals("UK Proxy", http.name)
+
+        val https = requireNotNull(parser.parse("https://[2001:db8::1]:8443#TLS%20IPv6"))
+        assertEquals(Protocol.HTTP, https.protocol)
+        assertEquals("2001:db8::1", https.address)
+        assertEquals(8443, https.port)
+        assertTrue(https.extra.isEmpty())
+        assertEquals("", https.password)
+        assertEquals("tls", https.security.type)
+        assertEquals("TLS IPv6", https.name)
+
+        val tokenOnly = requireNotNull(parser.parse("http://apikey@proxy.example.com:3128"))
+        assertEquals("apikey", tokenOnly.extra[SERVER_EXTRA_USERNAME])
+        assertEquals("", tokenOnly.password)
+    }
+
+    @Test
+    fun `direct HTTP parse rejects subscription URLs and invalid ports`() {
+        listOf(
+            "https://panel.example.com/sub/token",
+            "https://panel.example.com:2096/sub/token",
+            "https://panel.example.com:8443/",
+            "https://panel.example.com:8443?token=abc",
+            "https://panel.example.com",
+            "http://proxy.example.com#HTTP",
+            "http://example.com:0",
+            "http://example.com:65536",
+        ).forEach { url ->
+            assertNull(url, parser.parse(url))
+        }
+        assertTrue(parser.parseMultiple("http://example.com:0\nhttps://example.com:65536").isEmpty())
+    }
+
+    @Test
     fun `parse unknown scheme returns null`() {
-        assertNull(parser.parse("http://user:pass@example.com:8080"))
+        assertNull(parser.parse("ftp://user:pass@example.com:21"))
     }
 
     @Test

@@ -139,6 +139,39 @@ class LocalServerGroupTest {
     }
 
     @Test
+    fun `direct HTTP and HTTPS proxy links are added locally while subscription URLs are fetched`() = runBlocking {
+        withRepository { repository, database ->
+            val localId = requireNotNull(
+                repository.addLink(
+                    "http://alice:secret@1.2.3.4:8080#UK\n" +
+                        "https://bob:pw@proxy.example:8443#DE",
+                ),
+            )
+
+            val local = repository.getAllSubscriptions().single()
+            assertTrue(local.isLocal)
+            val servers = database.serverDao().getBySubscription(localId)
+            assertEquals(listOf("UK", "DE"), servers.map { it.name })
+            assertEquals(listOf("HTTP", "HTTP"), servers.map { it.protocol })
+            assertEquals(listOf("1.2.3.4:8080", "proxy.example:8443"), servers.map { "${it.address}:${it.port}" })
+
+            listOf(
+                "https://panel.example:2096/sub/token",
+                "https://panel.example:8443?token=abc",
+                "https://panel.example/sub/token",
+                "http://1.2.3.4:8080#UK\nnot a link",
+            ).forEach { subscriptionUrl ->
+                try {
+                    repository.addLink(subscriptionUrl)
+                    org.junit.Assert.fail("Expected $subscriptionUrl to be fetched as a subscription URL")
+                } catch (_: IOException) {
+                    assertEquals(2, database.serverDao().getBySubscription(localId).size)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `deleting the last local server removes the group`() = runBlocking {
         withRepository { repository, database ->
             val id = requireNotNull(repository.addLink("vless://id@one.example:443#One\nvless://id@two.example:443#Two"))

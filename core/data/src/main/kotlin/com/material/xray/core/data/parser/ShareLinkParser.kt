@@ -25,6 +25,8 @@ class ShareLinkParser {
             "ss://" to ShadowsocksParser::parse,
             "hysteria2://" to Hysteria2Parser::parse,
             "hy2://" to Hysteria2Parser::parse,
+            "http://" to HttpProxyParser::parseDirect,
+            "https://" to HttpProxyParser::parseDirect,
             "socks://" to SocksParser::parse,
             "socks5://" to SocksParser::parse,
             "socks5h://" to SocksParser::parse,
@@ -32,7 +34,7 @@ class ShareLinkParser {
             "wg://" to WireGuardParser::parse,
         )
 
-        /** A pasted `http(s)://` link is a subscription URL, so HTTP proxies only come from a provider's list. */
+        /** Inside a subscription body an `http(s)://` line is always a proxy, even without an explicit port. */
         private val subscriptionParsers: Map<String, (String) -> ServerConfig?> = directParsers + mapOf(
             "http://" to HttpProxyParser::parse,
             "https://" to HttpProxyParser::parse,

@@ -14,7 +14,7 @@ Material Xray reads the share-link formats that most Xray clients use. The text 
 | `hysteria2://`, `hy2://` | ✅ | ✅ |
 | `wireguard://`, `wg://` | ✅ | ✅ |
 | `socks://`, `socks5://`, `socks5h://` | ✅ | ✅ |
-| `http://`, `https://` proxies | | ✅ |
+| `http://`, `https://` proxies | ✅ | ✅ |
 | Xray JSON | | ✅ |
 
 ## VLESS
@@ -74,3 +74,19 @@ wireguard://<private key>@<host>:<port>?publickey=…&address=…&mtu=…&reserv
 ```
 
 Also reads `presharedkey` (or `psk`), `keepalive` (or `persistentkeepalive`), `allowedips`, and the `peerPublicKey` / `public_key` spellings of the public key.
+
+## SOCKS
+
+```text
+socks5://<user>:<password>@<host>:<port>#<name>
+```
+
+Accepts `socks://`, `socks5://` and `socks5h://`, with plain or base64-encoded credentials.
+
+## HTTP
+
+```text
+http://<user>:<password>@<host>:<port>#<name>
+```
+
+`https://` wraps the connection to the proxy itself in TLS. When added directly, the link must carry an explicit `:<port>` and no path or query string so subscription URLs stay subscription URLs.
