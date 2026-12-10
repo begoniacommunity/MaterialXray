@@ -10,8 +10,8 @@ The notices below identify separately licensed material distributed with, compil
 
 The preferred source form for each Material Xray release is available from:
 
-- https://github.com/reddxae/MaterialXray
-- https://github.com/reddxae/MaterialXray/releases
+- https://github.com/begoniacommunity/MaterialXray
+- https://github.com/begoniacommunity/MaterialXray/releases
 
 The release workflow publishes Material Xray's source archive and an `Xray-core-<version>-source.tar.gz` archive containing the corresponding Xray-core source and vendored Go modules used by the distributed executables.
 
