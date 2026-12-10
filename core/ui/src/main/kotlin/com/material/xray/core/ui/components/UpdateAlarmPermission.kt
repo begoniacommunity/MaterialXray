@@ -20,7 +20,10 @@ fun rememberUpdateAlarmPermissionRequest(): () -> Unit {
     return {
         requestUpdateAlarmPermission(
             sdkInt = Build.VERSION.SDK_INT,
-            canScheduleExactAlarms = { context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms() },
+            canScheduleExactAlarms = {
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+            },
             launch = {
                 val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
                 // Package visibility can hide a handler from resolveActivity without blocking launch.
