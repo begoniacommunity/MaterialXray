@@ -1,5 +1,6 @@
 package com.material.xray.core.xraycore
 
+import com.material.xray.core.common.io.replaceAtomically
 import com.material.xray.core.model.UpdateInterval
 import com.material.xray.core.xray.XrayPaths
 import java.io.File
@@ -65,10 +66,12 @@ class XrayCoreUpdateSettingsStore(paths: XrayPaths) {
     fun update(transform: (XrayCoreUpdateSettings) -> XrayCoreUpdateSettings): XrayCoreUpdateSettings {
         val updated = _settings.updateAndGet(transform)
         val temporary = File(file.parentFile, "$FILE_NAME.tmp")
-        temporary.writeText(json.encodeToString(XrayCoreUpdateSettings.serializer(), updated))
-        if (!temporary.renameTo(file)) {
+        try {
+            temporary.writeText(json.encodeToString(XrayCoreUpdateSettings.serializer(), updated))
+            replaceAtomically(temporary, file)
+        } catch (error: IOException) {
             temporary.delete()
-            throw IOException("Could not save the Xray core update settings")
+            throw IOException("Could not save the Xray core update settings", error)
         }
         return updated
     }

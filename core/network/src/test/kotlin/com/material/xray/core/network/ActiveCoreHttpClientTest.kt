@@ -13,9 +13,14 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ActiveCoreHttpClientTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
     @Test
     fun `proxy cleanup runs off the caller thread after cancellation`() = runBlocking {
         val callerThread = Thread.currentThread()
@@ -33,19 +38,19 @@ class ActiveCoreHttpClientTest {
 
     @Test
     fun `accepts only the configured socket inside the private directory`() {
-        val privateDir = File("/data/user/0/com.material.xray/files/bin")
+        val privateDir = File(temporary.root, "bin")
         val path = File(privateDir, "mxray-http.sock").path
         val config = config(path)
 
         assertEquals(path, privateHttpSocketPath(config, privateDir))
-        assertNull(privateHttpSocketPath(config("/tmp/mxray-http.sock"), privateDir))
+        assertNull(privateHttpSocketPath(config(File(temporary.root, "mxray-http.sock").path), privateDir))
         assertNull(privateHttpSocketPath(config(path, tag = "other-inbound"), privateDir))
         assertEquals(path, privateHttpSocketPath(config(path, tag = "other-inbound"), privateDir, inboundTag = "other-inbound"))
     }
 
     @Test
     fun `maps the core's working directory name for its socket back to the private directory`() {
-        val privateDir = File("/data/user/0/com.material.xray/files/bin")
+        val privateDir = File(temporary.root, "bin")
         val config = config("/proc/self/cwd/sockets/mxray-http.sock", mode = "0660")
 
         assertEquals(File(privateDir, "sockets/mxray-http.sock").path, privateHttpSocketPath(config, privateDir))

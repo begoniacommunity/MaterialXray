@@ -37,7 +37,7 @@ class XrayProcessSupervisorTest {
         val pid = supervisor.start("/tmp/xray bin")
 
         assertEquals(1234, pid)
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", commands.commands.single()).start().waitFor())
+        assertEquals(0, shProcess(commands.commands.single(), syntaxOnly = true).start().waitFor())
     }
 
     @Test
@@ -137,7 +137,7 @@ class XrayProcessSupervisorTest {
         assertTrue(command.contains("!= Z"))
         assertTrue(command.endsWith("is_owned 42"))
         assertTrue(command.contains("*'/tmp/config dir/config.json'*"))
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
     }
 
     @Test
@@ -230,7 +230,7 @@ class XrayProcessSupervisorTest {
     fun `core socket access command is valid shell and adds only the app to core rule`() {
         val command = coreSocketAccessCommand("u:r:untrusted_app:s0:c20,c257,c512,c768")
 
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
         assertTrue(command.startsWith("app='u:r:untrusted_app:s0:c20,c257,c512,c768'; "))
         assertTrue(command.contains("rule=\"allow untrusted_app \${type%%:*} unix_stream_socket connectto\""))
         assertTrue(command.contains("ksud|apd) \"\$tool\" sepolicy patch \"\$rule\""))
@@ -240,7 +240,7 @@ class XrayProcessSupervisorTest {
     @Test
     fun `core socket access answers unknown without selinuxfs`() {
         val command = coreSocketAccessCommand("u:r:untrusted_app:s0:c20,c257,c512,c768")
-        val process = ProcessBuilder("sh", "-c", command).start()
+        val process = shProcess(command).start()
 
         assertEquals(0, process.waitFor())
         // Build machines have no Android selinuxfs class layout.
@@ -554,6 +554,13 @@ class XrayProcessSupervisorTest {
         override fun kill(pid: Int, signal: Int): Boolean {
             killedSignals += signal
             return true
+        }
+    }
+
+    private fun shProcess(command: String, syntaxOnly: Boolean = false): ProcessBuilder {
+        val flag = if (syntaxOnly) "-n -c" else "-c"
+        return ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh $flag \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = command
         }
     }
 }

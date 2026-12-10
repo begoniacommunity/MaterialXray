@@ -39,7 +39,7 @@ class TproxyManagerTest {
                 )
                 commands.forEach { command ->
                     assertFalse(command.contains("addrtype"))
-                    assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+                    assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
                 }
             }
         }
@@ -378,8 +378,9 @@ class TproxyManagerTest {
     fun `cleanup deletes through one restore per table and falls back to single commands`() {
         fun run(restoreWorks: Boolean, filterOrphan: Boolean = false): Pair<Int, String> {
             val log = File.createTempFile("cleanup", ".log").apply { deleteOnExit() }
+            val logPath = log.invariantSeparatorsPath
             val stubs = """
-                log() { echo "${'$'}*" >> ${log.absolutePath}; }
+                log() { echo "${'$'}*" >> '$logPath'; }
                 iptables-restore() { log "restore ${'$'}(cat | tr '\n' ' ')"; return ${if (restoreWorks) 0 else 1}; }
                 ip6tables-restore() { iptables-restore "${'$'}@"; }
                 iptables() {
@@ -393,13 +394,13 @@ class TproxyManagerTest {
                 ip6tables() { case "${'$'}*" in *' -S') ;; *) log "single ${'$'}*";; esac; }
                 ip() {
                     case "${'$'}*" in
-                        'rule show') [ -e ${log.absolutePath}.ip ] || printf '9990:\tfrom all fwmark 0x10000000/0x10000000 lookup 300 \n';;
-                        *'-batch -') log "ip ${'$'}1 batch ${'$'}(cat | tr '\n' ' ')"; : > ${log.absolutePath}.ip;;
+                        'rule show') [ -e '$logPath.ip' ] || printf '9990:\tfrom all fwmark 0x10000000/0x10000000 lookup 300 \n';;
+                        *'-batch -') log "ip ${'$'}1 batch ${'$'}(cat | tr '\n' ' ')"; : > '$logPath.ip';;
                         *'rule del'*) return 1;;
                     esac
                 }
             """.trimIndent()
-            val exitCode = ProcessBuilder("bash", "-c", "$stubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
+            val exitCode = bashProcess("$stubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
             File(log.absolutePath + ".ip").delete()
             return exitCode to log.readText()
         }
@@ -432,10 +433,10 @@ class TproxyManagerTest {
         for ((snapshot, expected) in listOf("-N MXG278b" to 1, "-N MXG278b0" to 0, "-N other" to 0)) {
             val stub = "iptables() { case \"\$*\" in *' -S') printf '%s\\n' '$snapshot';; *) return 1;; esac; }; " +
                 "ip6tables() { iptables \"\$@\"; }; "
-            assertEquals(snapshot, expected, ProcessBuilder("sh", "-c", stub + command).start().waitFor())
+            assertEquals(snapshot, expected, shProcess(stub + command).start().waitFor())
         }
         val failedInspection = "iptables() { return 1; }; ip6tables() { return 1; }; "
-        assertEquals(1, ProcessBuilder("sh", "-c", failedInspection + command).start().waitFor())
+        assertEquals(1, shProcess(failedInspection + command).start().waitFor())
     }
 
     @Test
@@ -450,7 +451,7 @@ class TproxyManagerTest {
         """.trimIndent()
         val command = TproxyManager.guardRestoreCommand(plan(), APP_UID)
         // bash permits command-name functions containing hyphens, like the Android tools.
-        assertEquals(1, ProcessBuilder("bash", "-c", "$stubs\n$command").start().waitFor())
+        assertEquals(1, bashProcess("$stubs\n$command").start().waitFor())
     }
 
     @Test
@@ -472,7 +473,7 @@ class TproxyManagerTest {
                 ip6tables() { iptables "${'$'}@"; }
             """.trimIndent()
             val command = TproxyManager.guardRestoreCommand(plan(tetherUpstreamInterface = tether), APP_UID)
-            val process = ProcessBuilder("bash", "-c", "$stubs\n$command").start()
+            val process = bashProcess("$stubs\n$command").start()
             val exitCode = process.waitFor()
             return exitCode to process.errorStream.bufferedReader().readText().contains("verified")
         }
@@ -489,7 +490,7 @@ class TproxyManagerTest {
     fun `non tether cleanup cannot hide a failed standalone guard setup`() {
         val stubs = "iptables() { return 1; }; ip6tables() { return 1; }; "
         val command = TproxyManager.guardInstallCommand(plan(), APP_UID)
-        assertEquals(1, ProcessBuilder("sh", "-c", stubs + command).start().waitFor())
+        assertEquals(1, shProcess(stubs + command).start().waitFor())
     }
 
     @Test
@@ -848,7 +849,7 @@ class TproxyManagerTest {
         assertTrue(commands.last().contains("iptables-restore --noflush -w 2"))
         assertTrue(commands.last().contains("ip6tables-restore --noflush -w 2"))
         assertFalse(commands.last().contains("-t filter -S"))
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", commands.last()).start().waitFor())
+        assertEquals(0, shProcess(commands.last(), syntaxOnly = true).start().waitFor())
     }
 
     @Test
@@ -859,7 +860,7 @@ class TproxyManagerTest {
         assertTrue(command.indexOf("*filter") < command.indexOf("*mangle"))
         assertTrue(command.contains("-D INPUT -j MXG278bI"))
         assertTrue(command.contains("-D FORWARD -j MXG278b"))
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
     }
 
     @Test
@@ -1048,7 +1049,7 @@ class TproxyManagerTest {
             ip6tables() { iptables "${'$'}@"; }
             ip() { case "${'$'}*" in *' del '*) return 1;; *) return 0;; esac; }
         """.trimIndent()
-        val process = ProcessBuilder("sh", "-c", "$stubs\n$command").start()
+        val process = shProcess("$stubs\n$command").start()
 
         assertEquals(0, process.waitFor())
         assertEquals("", process.inputStream.bufferedReader().readText().trim())
@@ -1062,7 +1063,7 @@ class TproxyManagerTest {
             ip6tables() { iptables "${'$'}@"; }
             ip() { case "${'$'}*" in *' del '*) return 1;; *) return 0;; esac; }
         """.trimIndent()
-        val process = ProcessBuilder("sh", "-c", "$stubs\n$command").start()
+        val process = shProcess("$stubs\n$command").start()
 
         assertEquals(1, process.waitFor())
         assertEquals(6, process.inputStream.bufferedReader().readLines().count { it == "mutated" })
@@ -1082,7 +1083,7 @@ class TproxyManagerTest {
             }
         """.trimIndent()
 
-        assertEquals(1, ProcessBuilder("sh", "-c", "$stubs\n$command").start().waitFor())
+        assertEquals(1, shProcess("$stubs\n$command").start().waitFor())
     }
 
     @Test
@@ -1181,7 +1182,7 @@ class TproxyManagerTest {
             iptables() { case "${'$'}*" in *' -S OUTPUT') echo "listed OUTPUT";; esac; }
             ip6tables() { :; }
         """.trimIndent()
-        val process = ProcessBuilder("sh", "-c", "$stubs\n$command").start()
+        val process = shProcess("$stubs\n$command").start()
 
         assertEquals(1, process.waitFor())
         assertEquals(
@@ -1210,25 +1211,25 @@ class TproxyManagerTest {
             }
         """.trimIndent()
 
-        assertEquals(0, ProcessBuilder("sh", "-c", "$stubs\n$command").start().waitFor())
+        assertEquals(0, shProcess("$stubs\n$command").start().waitFor())
         val missingHook = stubs.replace("'-A PREROUTING -j MXP278b'", "'-A OTHER -j MXP278b'")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$missingHook\n$command").start().waitFor())
+        assertEquals(1, shProcess("$missingHook\n$command").start().waitFor())
         val missingListener = stubs.replace("'UNCONN 0 0 127.0.0.1:48322 0.0.0.0:*'", "")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$missingListener\n$command").start().waitFor())
+        assertEquals(1, shProcess("$missingListener\n$command").start().waitFor())
         val splitRule = stubs.replace(
             "echo '9990: from all fwmark 0x10000000/0x10000000 lookup 300'",
             "printf '%s\\n' '9990: from all fwmark 0x10000000/0x10000000 lookup 301' '9991: from all lookup 300'",
         )
-        assertEquals(1, ProcessBuilder("sh", "-c", "$splitRule\n$command").start().waitFor())
+        assertEquals(1, shProcess("$splitRule\n$command").start().waitFor())
         val splitRoute = stubs.replace(
             "echo 'local default dev lo table 300'",
             "printf '%s\\n' 'local default dev eth0 table 300' 'unicast default dev lo table 300'",
         )
-        assertEquals(1, ProcessBuilder("sh", "-c", "$splitRoute\n$command").start().waitFor())
+        assertEquals(1, shProcess("$splitRoute\n$command").start().waitFor())
         val wrongTable = stubs.replace("lookup 300'", "lookup 3000'")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$wrongTable\n$command").start().waitFor())
+        assertEquals(1, shProcess("$wrongTable\n$command").start().waitFor())
         val nonDefaultRoute = stubs.replace("local default dev lo", "local 127.0.0.1 dev lo")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$nonDefaultRoute\n$command").start().waitFor())
+        assertEquals(1, shProcess("$nonDefaultRoute\n$command").start().waitFor())
     }
 
     @Test
@@ -1288,6 +1289,17 @@ class TproxyManagerTest {
             bypassUids = setOf(APP_UID, 10_020),
             routeProfileIds = setOf(0),
         )
+    }
+
+    private fun shProcess(command: String, syntaxOnly: Boolean = false): ProcessBuilder {
+        val flag = if (syntaxOnly) "-n -c" else "-c"
+        return ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh $flag \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = command
+        }
+    }
+
+    private fun bashProcess(command: String): ProcessBuilder = ProcessBuilder("sh", "-c", "set -f; IFS=; exec bash -c \$MXRAY_TEST_CMD").apply {
+        environment()["MXRAY_TEST_CMD"] = command
     }
 
     private companion object {

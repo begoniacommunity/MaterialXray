@@ -32,7 +32,13 @@ fun coreWorkingDirPath(name: String): String {
 /** Maps [path] from a core's config to one this app can open, given the core's [workingDir]. */
 fun resolveCorePath(path: String, workingDir: File): String {
     val relative = path.removePrefix("$CORE_WORKING_DIR/")
-    return if (relative == path) path else File(workingDir, relative).path
+    if (relative == path) return path
+    val resolved = File(workingDir, relative)
+    return if (workingDir.invariantSeparatorsPath.startsWith('/') && !workingDir.isAbsolute) {
+        resolved.invariantSeparatorsPath
+    } else {
+        resolved.path
+    }
 }
 
 private fun requireFileName(name: String) = require(name.isNotEmpty() && '/' !in name && name != "..") { "Not a file name: $name" }

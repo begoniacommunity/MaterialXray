@@ -42,7 +42,7 @@ class XrayApiFirewallTest {
             ),
             run.calls,
         )
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shSyntaxCheck(command).start().waitFor())
     }
 
     @Test
@@ -135,12 +135,17 @@ class XrayApiFirewallTest {
      * listing is printed, [failing] fails, and `iptables-restore` prints its input.
      */
     private fun runWithFakeIptables(command: String, rules: List<String>, failing: String = ""): ShellRun {
-        val process = ProcessBuilder("bash", "-c", "$fakeIptables\n$command").apply {
+        val process = ProcessBuilder("sh", "-c", "set -f; IFS=; exec bash -c \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = "$fakeIptables\n$command"
             environment()["state"] = (listOf("-P OUTPUT ACCEPT") + rules).joinToString("\n")
             environment()["fail"] = failing
         }.start()
         val calls = process.inputStream.bufferedReader().readLines()
         return ShellRun(process.waitFor(), calls)
+    }
+
+    private fun shSyntaxCheck(command: String): ProcessBuilder = ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh -n -c \$MXRAY_TEST_CMD").apply {
+        environment()["MXRAY_TEST_CMD"] = command
     }
 
     private data class ShellRun(val exitCode: Int, val calls: List<String>)

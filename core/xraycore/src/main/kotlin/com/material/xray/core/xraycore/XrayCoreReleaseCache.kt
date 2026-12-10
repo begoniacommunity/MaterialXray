@@ -1,5 +1,6 @@
 package com.material.xray.core.xraycore
 
+import com.material.xray.core.common.io.replaceAtomically
 import com.material.xray.core.xray.XrayPaths
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -21,8 +22,14 @@ internal class XrayCoreReleaseCache(paths: XrayPaths, private val abi: String) {
         runCatching {
             file.parentFile?.mkdirs()
             val temporary = File(file.parentFile, "${file.name}.tmp")
-            temporary.writeText(json.encodeToString(Snapshot.serializer(), Snapshot(abi, cachedPages)))
-            if (!temporary.renameTo(file)) temporary.delete()
+            var saved = false
+            try {
+                temporary.writeText(json.encodeToString(Snapshot.serializer(), Snapshot(abi, cachedPages)))
+                replaceAtomically(temporary, file)
+                saved = true
+            } finally {
+                if (!saved) temporary.delete()
+            }
         }
     }
 

@@ -7,7 +7,7 @@ class NftablesManagerTest {
     @Test
     fun `cleanup tolerates a missing nft binary`() {
         val exitCode = ProcessBuilder(
-            "/bin/sh",
+            "sh",
             "-c",
             "PATH=/nonexistent; ${nftablesRemovalCommand()}",
         ).start().waitFor()

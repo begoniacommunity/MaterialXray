@@ -1,5 +1,6 @@
 package com.material.xray.core.xraycore
 
+import com.material.xray.core.common.io.replaceAtomically
 import com.material.xray.core.model.XrayCoreRequirement
 import com.material.xray.core.xray.XrayPaths
 import java.io.File
@@ -25,8 +26,14 @@ internal class XrayCoreRequirementCache(paths: XrayPaths, private val abi: Strin
         runCatching {
             file.parentFile?.mkdirs()
             val temporary = File(file.parentFile, "${file.name}.tmp")
-            temporary.writeText(json.encodeToString(Snapshot.serializer(), Snapshot(abi, entries)))
-            if (!temporary.renameTo(file)) temporary.delete()
+            var saved = false
+            try {
+                temporary.writeText(json.encodeToString(Snapshot.serializer(), Snapshot(abi, entries)))
+                replaceAtomically(temporary, file)
+                saved = true
+            } finally {
+                if (!saved) temporary.delete()
+            }
         }
     }
 

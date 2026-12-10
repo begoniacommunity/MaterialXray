@@ -72,6 +72,7 @@ class TproxyIpv6BlockingTest {
         val updatedPlan = plan(ipv6UnreachableRouting = true)
         val updateCommand = TproxyManager.updateCommand(updatedPlan, APP_UID, TproxyManager.SLOT_A, TproxyManager.SLOT_B)
         val log = File.createTempFile("v6-update", ".log").apply { deleteOnExit() }
+        val logPath = log.invariantSeparatorsPath
         val stubs = """
             iptables() { :; }
             ip6tables() { :; }
@@ -87,16 +88,16 @@ class TproxyIpv6BlockingTest {
                         printf 'throw fc00::/7 dev lo metric 1024 pref medium\n'
                         ;;
                     '-6 -force -batch -')
-                        echo "del: ${'$'}(cat | tr '\n' '|')" >> ${log.absolutePath}
+                        echo "del: ${'$'}(cat | tr '\n' '|')" >> '$logPath'
                         ;;
                     '-6 -batch -')
-                        echo "add: ${'$'}(cat | tr '\n' '|')" >> ${log.absolutePath}
+                        echo "add: ${'$'}(cat | tr '\n' '|')" >> '$logPath'
                         ;;
                 esac
             }
         """.trimIndent()
 
-        assertEquals(0, ProcessBuilder("sh", "-c", "$stubs\n$updateCommand").start().waitFor())
+        assertEquals(0, shProcess("$stubs\n$updateCommand").start().waitFor())
         val recorded = log.readText()
         assertTrue(
             recorded,
@@ -131,19 +132,21 @@ class TproxyIpv6BlockingTest {
                 esac
             }
         """.trimIndent()
-        assertEquals(0, ProcessBuilder("sh", "-c", "$healthStubs\n$healthCommand").start().waitFor())
+        assertEquals(0, shProcess("$healthStubs\n$healthCommand").start().waitFor())
         val missingV6Rule = healthStubs.replace("'9990: from all iif lo uidrange 10000-10019 lookup 300'", "''")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6Rule\n$healthCommand").start().waitFor())
+        assertEquals(1, shProcess("$missingV6Rule\n$healthCommand").start().waitFor())
         val missingV6DnsRule = healthStubs.replace("'9990: from all fwmark 0x10000000/0x10000000 unreachable'", "''")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6DnsRule\n$healthCommand").start().waitFor())
+        assertEquals(1, shProcess("$missingV6DnsRule\n$healthCommand").start().waitFor())
         val missingV6Route = healthStubs.replace("unreachable default table 300", "throw fc00::/7 table 300")
-        assertEquals(1, ProcessBuilder("sh", "-c", "$missingV6Route\n$healthCommand").start().waitFor())
+        assertEquals(1, shProcess("$missingV6Route\n$healthCommand").start().waitFor())
     }
 
     @Test
     fun `cleanup removes IPv6 unreachable uidrange rules and owned routes`() {
         val log = File.createTempFile("v6-cleanup", ".log").apply { deleteOnExit() }
         val marker = File(log.absolutePath + ".done")
+        val logPath = log.invariantSeparatorsPath
+        val markerPath = marker.invariantSeparatorsPath
         val stubs = """
             iptables() { :; }
             ip6tables() { :; }
@@ -151,22 +154,22 @@ class TproxyIpv6BlockingTest {
                 case "${'$'}*" in
                     '-6 rule show')
                         printf '0:\tfrom all lookup local \n'
-                        [ -e ${marker.absolutePath} ] || printf '9990:\tfrom all iif lo uidrange 10000-10019 lookup 300 \n'
+                        [ -e '$markerPath' ] || printf '9990:\tfrom all iif lo uidrange 10000-10019 lookup 300 \n'
                         printf '9990:\tfrom all lookup 52 \n'
                         printf '15040:\tfrom all fwmark 0x10095/0x1ffff iif lo uidrange 10134-10134 lookup wlan0 \n'
                         ;;
                     '-6 route show table 300')
-                        [ -e ${marker.absolutePath} ] || printf 'unreachable default dev lo metric 1024\nthrow fc00::/7 dev lo metric 1024\n'
+                        [ -e '$markerPath' ] || printf 'unreachable default dev lo metric 1024\nthrow fc00::/7 dev lo metric 1024\n'
                         ;;
                     '-6 -force -batch -')
-                        echo "${'$'}(cat | tr '\n' '|')" >> ${log.absolutePath}
-                        : > ${marker.absolutePath}
+                        echo "${'$'}(cat | tr '\n' '|')" >> '$logPath'
+                        : > '$markerPath'
                         ;;
                 esac
             }
         """.trimIndent()
 
-        val exitCode = ProcessBuilder("bash", "-c", "$stubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
+        val exitCode = bashProcess("$stubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
         marker.delete()
         assertEquals(0, exitCode)
         val recorded = log.readText()
@@ -174,8 +177,8 @@ class TproxyIpv6BlockingTest {
         assertTrue(recorded, recorded.contains("route del unreachable default table 300|"))
         assertTrue(recorded, recorded.contains("route del throw fc00::/7 table 300|"))
 
-        val stuckStubs = stubs.replace(": > ${marker.absolutePath}", ":")
-        val stuckExit = ProcessBuilder("bash", "-c", "$stuckStubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
+        val stuckStubs = stubs.replace(": > '$markerPath'", ":")
+        val stuckExit = bashProcess("$stuckStubs\n${TproxyManager.cleanupCommand(null, APP_UID)}").start().waitFor()
         assertFalse("Cleanup must fail if our priority 9990 uidrange rule survives", stuckExit == 0)
     }
 
@@ -208,7 +211,18 @@ class TproxyIpv6BlockingTest {
         assertTrue(command.contains("has_v6 '-A MXOA278b -p tcp -m tcp --dport 53 -j REJECT --reject-with tcp-reset'"))
         assertTrue(command.contains("has_v6 '-A MXOA278b -p tcp -m tcp --dport 853 -j REJECT --reject-with tcp-reset'"))
         assertFalse(command.contains("-p udp -m udp --dport 53 -j REJECT"))
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
+    }
+
+    private fun shProcess(command: String, syntaxOnly: Boolean = false): ProcessBuilder {
+        val flag = if (syntaxOnly) "-n -c" else "-c"
+        return ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh $flag \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = command
+        }
+    }
+
+    private fun bashProcess(command: String): ProcessBuilder = ProcessBuilder("sh", "-c", "set -f; IFS=; exec bash -c \$MXRAY_TEST_CMD").apply {
+        environment()["MXRAY_TEST_CMD"] = command
     }
 
     private fun plan(

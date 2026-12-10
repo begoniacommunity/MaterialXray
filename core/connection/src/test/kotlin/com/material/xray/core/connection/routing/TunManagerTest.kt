@@ -209,7 +209,7 @@ class TunManagerTest {
         assertTrue(commands[3].contains("v4_remaining=\$(ip rule show table 102)"))
         assertTrue(commands[3].contains("v6_remaining=\$(ip -6 rule show table 102)"))
         commands.forEach { command ->
-            assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+            assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
         }
     }
 
@@ -248,7 +248,7 @@ class TunManagerTest {
         assertFalse(command.contains("ip6tables -w 2 -t nat -N MXTD"))
         assertTrue(command.contains("ip6tables -w 2 -t filter -A MXTF -j REJECT --reject-with icmp6-no-route"))
         commands.forEach { generated ->
-            assertEquals(0, ProcessBuilder("sh", "-n", "-c", generated).start().waitFor())
+            assertEquals(0, shProcess(generated, syntaxOnly = true).start().waitFor())
         }
 
         localAddresses += "\n2: ap0 inet6 2001:db8::1/64 scope global"
@@ -318,7 +318,7 @@ class TunManagerTest {
         assertTrue(removal.contains("ip -6 -force -batch"))
         assertTrue(removal.contains("*'11999:'*) false"))
         commands.forEach { command ->
-            assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+            assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
         }
     }
 
@@ -489,7 +489,7 @@ class TunManagerTest {
         assertTrue(command.contains("ip -6 route flush table 102"))
         assertTrue(command.contains("status=0"))
         assertTrue(command.endsWith("exit \$status"))
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
     }
 
     @Test
@@ -504,7 +504,7 @@ class TunManagerTest {
             }
         """.trimIndent()
 
-        assertEquals(0, ProcessBuilder("sh", "-c", "$fakeIp\n$command").start().waitFor())
+        assertEquals(0, shProcess("$fakeIp\n$command").start().waitFor())
     }
 
     @Test
@@ -518,7 +518,14 @@ class TunManagerTest {
             }
         """.trimIndent()
 
-        assertEquals(1, ProcessBuilder("sh", "-c", "$fakeIp\n$command").start().waitFor())
+        assertEquals(1, shProcess("$fakeIp\n$command").start().waitFor())
+    }
+
+    private fun shProcess(command: String, syntaxOnly: Boolean = false): ProcessBuilder {
+        val flag = if (syntaxOnly) "-n -c" else "-c"
+        return ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh $flag \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = command
+        }
     }
 
     private fun successfulCommand(output: String = "") = RootShell.Result(0, output, "")

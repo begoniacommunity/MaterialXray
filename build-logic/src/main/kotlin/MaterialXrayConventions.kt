@@ -1,13 +1,17 @@
 import com.android.build.api.dsl.CommonExtension
+import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.extensions.DetektExtension
+import java.io.File
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.artifacts.MinimalExternalModuleDependency
 import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.withType
 import org.jlleitschuh.gradle.ktlint.KtlintExtension
 import org.jlleitschuh.gradle.ktlint.reporter.ReporterType
 
@@ -72,6 +76,10 @@ internal fun Project.configureQuality() {
         basePath.set(rootDir)
     }
 
+    tasks.withType<Detekt>().configureEach {
+        exclude { element -> element.file.invariantSeparatorsPath.contains("/generated/") }
+    }
+
     extensions.configure<KtlintExtension> {
         ignoreFailures.set(false)
         reporters {
@@ -81,7 +89,7 @@ internal fun Project.configureQuality() {
         filter {
             // KSP (Room) and protobuf/grpc write Kotlin/Java into build/generated;
             // those are attached to the source sets, so exclude them from linting.
-            exclude { element -> element.file.path.contains("/generated/") }
+            exclude { element -> element.file.invariantSeparatorsPath.contains("/generated/") }
         }
     }
 
@@ -106,4 +114,31 @@ internal fun Project.configureKoin() {
 internal fun Project.configureUnitTests() {
     dependencies.add("testImplementation", libs.lib("junit"))
     dependencies.add("testImplementation", libs.lib("coroutines-test"))
+    windowsPosixBinDir()?.let { posixBin ->
+        tasks.withType<Test>().configureEach {
+            val pathKey = environment.keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"
+            val existingPath = environment[pathKey]?.toString() ?: System.getenv("PATH").orEmpty()
+            environment(pathKey, "${posixBin.absolutePath}${File.pathSeparator}$existingPath")
+        }
+    }
+}
+
+/**
+ * Shell-script unit tests run `sh` and `bash`. On Windows, `System32\bash.exe` is the WSL launcher
+ * (which blocks when no distribution is installed) and `sh` is not on the default PATH; prepending
+ * Git for Windows's `usr/bin` gives test workers a non-interactive POSIX shell and coreutils.
+ */
+private fun windowsPosixBinDir(): File? {
+    if (File.pathSeparatorChar != ';') return null
+    val fromPath = System.getenv("PATH").orEmpty()
+        .split(File.pathSeparatorChar)
+        .filter(String::isNotBlank)
+        .firstNotNullOfOrNull { entry ->
+            val dir = File(entry)
+            listOfNotNull(dir, dir.parentFile?.let { File(it, "usr/bin") })
+                .firstOrNull { File(it, "sh.exe").isFile && File(it, "bash.exe").isFile }
+        }
+    return fromPath ?: listOfNotNull(System.getenv("ProgramFiles"), System.getenv("ProgramW6432"))
+        .map { File(it, "Git/usr/bin") }
+        .firstOrNull { File(it, "sh.exe").isFile && File(it, "bash.exe").isFile }
 }

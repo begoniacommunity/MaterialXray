@@ -35,7 +35,7 @@ class RootShellTest {
                     ProcessBuilder("sh", "-c", "exit 1").start()
                 } else {
                     ProcessBuilder("sh").apply {
-                        environment()["PATH"] = "${folder.root}:${System.getenv("PATH")}"
+                        environment()["PATH"] = "${folder.root}${File.pathSeparator}${System.getenv("PATH")}"
                     }.start()
                 }
             },
@@ -114,19 +114,20 @@ class RootShellTest {
             appProcessId = 123,
             startProcess = {
                 ProcessBuilder("sh").apply {
-                    environment()["PATH"] = "${folder.root}:${System.getenv("PATH")}"
+                    environment()["PATH"] = "${folder.root}${File.pathSeparator}${System.getenv("PATH")}"
                 }.start()
             },
         )
         try {
             assertTrue(shell.open(RootShell.NetworkNamespace.INIT))
+            val initialPwd = shell.execute("pwd").output.trim()
             val exited = shell.execute("echo partial; echo oops >&2; exit 3")
             assertEquals(3, exited.exitCode)
             assertEquals("partial", exited.output.trim())
             assertEquals("oops", exited.error)
             assertFalse(shell.execute("if then").isSuccess)
             assertTrue(shell.execute("cd /; marker=set").isSuccess)
-            assertEquals("${System.getProperty("user.dir")}|", shell.execute("echo \"\$PWD|\$marker\"").output.trim())
+            assertEquals("$initialPwd|", shell.execute("echo \"\$PWD|\$marker\"").output.trim())
             assertEquals("no newline", shell.execute("printf 'no newline'").output.trim())
         } finally {
             shell.close()

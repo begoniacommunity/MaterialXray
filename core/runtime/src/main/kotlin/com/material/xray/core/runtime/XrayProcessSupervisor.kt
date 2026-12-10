@@ -106,7 +106,7 @@ internal class XrayProcessSupervisor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : RootXrayProcessController {
     val logFile: String
-        get() = environment.filesDir.resolve(XRAY_LOG_FILE_NAME).absolutePath
+        get() = environment.filesDir.resolve(XRAY_LOG_FILE_NAME).invariantSeparatorsPath
 
     override suspend fun prepareLogFile() {
         withLogDrain {
@@ -170,11 +170,12 @@ internal class XrayProcessSupervisor(
      * app's private storage too, and the launcher execs it through its directory.
      */
     private fun rootCoreAccessCommand(binDir: String, binaryPath: String): String = buildString {
-        val socketDir = File(binDir, CORE_SOCKET_DIR).absolutePath
+        val socketDir = File(binDir, CORE_SOCKET_DIR).invariantSeparatorsPath
         append("chmod -R g+rX ${shellQuote(binDir)} && chmod g-w ${shellQuote(binDir)} && chmod g+w ${shellQuote(socketDir)}")
         val binary = File(binaryPath)
-        if (binary.startsWith(environment.filesDir)) {
-            append(" && chmod g+x ${shellQuote(binary.parent)} ${shellQuote(binaryPath)}")
+        val parentDir = binary.parentFile?.invariantSeparatorsPath
+        if (parentDir != null && binary.startsWith(environment.filesDir)) {
+            append(" && chmod g+x ${shellQuote(parentDir)} ${shellQuote(binaryPath)}")
         }
     }
 

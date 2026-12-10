@@ -10,7 +10,7 @@ class CleanupManagerTest {
     fun `owned process cleanup is valid shell syntax`() {
         val command = ownedProcessStopCommand("/data/user/0/app/files/config.json", appGid = 10123, persistedPid = 42)
 
-        assertEquals(0, ProcessBuilder("sh", "-n", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
     }
 
     @Test
@@ -40,9 +40,7 @@ class CleanupManagerTest {
         val core = ProcessBuilder("sh", "-c", "echo \$\$; sleep 30; : '$config'").start()
         try {
             val pid = core.inputStream.bufferedReader().readLine()
-            fun owns(path: String): Boolean = ProcessBuilder(
-                "sh",
-                "-c",
+            fun owns(path: String): Boolean = shProcess(
                 rootCoreOwnershipFunction(path, appGid = 10123) + "is_owned $pid",
             ).start().waitFor() == 0
 
@@ -70,7 +68,7 @@ class CleanupManagerTest {
                 "sleep 0.05 # trailing comment",
             ),
         )
-        val process = ProcessBuilder("sh", "-c", command).start()
+        val process = shProcess(command).start()
         val output = process.inputStream.bufferedReader().readText()
 
         assertEquals(1, process.waitFor())
@@ -88,7 +86,14 @@ class CleanupManagerTest {
     fun `batched cleanup succeeds when every stage does`() {
         val command = cleanupBatchCommand(listOf("true", "status=0; exit \$status"))
 
-        assertEquals(0, ProcessBuilder("sh", "-c", command).start().waitFor())
+        assertEquals(0, shProcess(command).start().waitFor())
+    }
+
+    private fun shProcess(command: String, syntaxOnly: Boolean = false): ProcessBuilder {
+        val flag = if (syntaxOnly) "-n -c" else "-c"
+        return ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh $flag \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = command
+        }
     }
 
     @Test

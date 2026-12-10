@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 class XrayBinaryTest {
@@ -67,7 +68,21 @@ class XrayBinaryTest {
     }
 
     @Test
+    fun `readXrayVersion parses version output and sets asset directory`() = withTempDir { dir ->
+        val script = File(dir, "version.sh").apply {
+            writeText(
+                "if [ \"\$1\" = version ] && [ -n \"\$XRAY_LOCATION_ASSET\" ]; then " +
+                    "printf 'Xray 26.6.7 (Xray, Penetrates Everything.)\\n'; else exit 1; fi\n",
+            )
+        }
+
+        assertEquals("26.6.7", readXrayVersion(listOf("sh", script.absolutePath), dir))
+    }
+
+    @Test
     fun `readVersion returns version from bundled executable`() = withTempDir { dir ->
+        // Windows CreateProcess does not execute `#!/bin/sh` shebang files directly.
+        assumeFalse(System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true))
         val nativeDir = File(dir, "lib").apply { mkdirs() }
         File(nativeDir, "libxray.so").apply {
             writeText("#!/bin/sh\nprintf 'Xray 26.6.7 (Xray, Penetrates Everything.)\\n'")

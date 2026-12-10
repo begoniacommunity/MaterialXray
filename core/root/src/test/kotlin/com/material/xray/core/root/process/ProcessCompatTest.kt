@@ -45,13 +45,13 @@ class ProcessCompatTest {
         try {
             outputFile.writeText("first\n")
             val process = RedirectedProcess.start(
-                ProcessBuilder("sh", "-c", "printf 'second\\n'"),
+                printProcess("second\n"),
                 outputFile,
                 append = true,
                 modernProcessApi = false,
             )
 
-            assertTrue(process.waitFor(1, TimeUnit.SECONDS))
+            assertTrue(process.waitFor(5, TimeUnit.SECONDS))
             assertEquals("first\nsecond\n", outputFile.readText())
         } finally {
             outputFile.delete()
@@ -64,21 +64,21 @@ class ProcessCompatTest {
         try {
             outputFile.writeText("first\n")
             val appended = RedirectedProcess.start(
-                ProcessBuilder("sh", "-c", "printf 'second\\n'"),
+                printProcess("second\n"),
                 outputFile,
                 append = true,
                 modernProcessApi = true,
             )
-            assertTrue(appended.waitFor(1, TimeUnit.SECONDS))
+            assertTrue(appended.waitFor(5, TimeUnit.SECONDS))
             assertEquals("first\nsecond\n", outputFile.readText())
 
             val truncated = RedirectedProcess.start(
-                ProcessBuilder("sh", "-c", "printf 'third\\n'"),
+                printProcess("third\n"),
                 outputFile,
                 append = false,
                 modernProcessApi = true,
             )
-            assertTrue(truncated.waitFor(1, TimeUnit.SECONDS))
+            assertTrue(truncated.waitFor(5, TimeUnit.SECONDS))
             assertEquals("third\n", outputFile.readText())
         } finally {
             outputFile.delete()
@@ -89,5 +89,18 @@ class ProcessCompatTest {
     fun `desktop JVM selects the modern process API`() {
         assertTrue(probeModernProcessApi())
         assertTrue(hasModernProcessApi)
+    }
+
+    private fun printProcess(text: String): ProcessBuilder {
+        val javaBin = File(System.getProperty("java.home"), "bin/java").absolutePath
+        val classPath = System.getProperty("java.class.path")
+        return ProcessBuilder(javaBin, "-cp", classPath, PrintStandardOutput::class.java.name, text)
+    }
+}
+
+internal object PrintStandardOutput {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        print(args.firstOrNull().orEmpty())
     }
 }

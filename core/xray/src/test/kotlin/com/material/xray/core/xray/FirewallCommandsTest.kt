@@ -48,8 +48,12 @@ class FirewallCommandsTest {
         val command = FirewallCommands.absentChains(listOf("MXTI"), listOf("filter"), listOf(FirewallCommands.IPV4))
         for ((snapshot, expected) in listOf("-N MXTI" to 1, "-N MXTI_OTHER" to 0)) {
             val stub = "iptables() { printf '%s\\n' '$snapshot'; }; "
-            assertEquals(expected, ProcessBuilder("sh", "-c", stub + command).start().waitFor())
+            assertEquals(expected, shProcess(stub + command).start().waitFor())
         }
-        assertEquals(1, ProcessBuilder("sh", "-c", "iptables() { return 1; }; $command").start().waitFor())
+        assertEquals(1, shProcess("iptables() { return 1; }; $command").start().waitFor())
+    }
+
+    private fun shProcess(command: String): ProcessBuilder = ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh -c \$MXRAY_TEST_CMD").apply {
+        environment()["MXRAY_TEST_CMD"] = command
     }
 }

@@ -1,6 +1,7 @@
 package com.material.xray.core.runtime
 
 import android.content.Context
+import com.material.xray.core.common.io.replaceAtomically
 import com.material.xray.core.network.AppHttpClient
 import com.material.xray.core.xray.GEOIP_FILE_NAME
 import com.material.xray.core.xray.GEOSITE_FILE_NAME
@@ -55,8 +56,10 @@ internal fun seedBundledGeoData(
         openAsset().use { input ->
             temporary.outputStream().use { output -> input.copyTo(output) }
         }
-        if (!temporary.renameTo(targetFile)) {
-            throw IOException("Unable to install bundled ${targetFile.name}")
+        try {
+            replaceAtomically(temporary, targetFile)
+        } catch (error: IOException) {
+            throw IOException("Unable to install bundled ${targetFile.name}", error)
         }
         sourceFile.writeText(defaultUrl)
         updatedAtFile?.delete()
@@ -253,8 +256,10 @@ class GeoDataManager(
                     GeoDataAsset.GEOSITE -> current.geositeUrl
                 }
                 if (currentUrl != url) return@install
-                if (!stagedFile.renameTo(targetFile)) {
-                    throw IOException("Unable to install refreshed ${targetFile.name}")
+                try {
+                    replaceAtomically(stagedFile, targetFile)
+                } catch (error: IOException) {
+                    throw IOException("Unable to install refreshed ${targetFile.name}", error)
                 }
                 sourceMarkerFile.writeText(url)
                 markUpdated(updatedAtFile)

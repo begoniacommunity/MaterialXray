@@ -66,7 +66,7 @@ class AtomicFile(val baseFile: File) {
  * Android API level, while `java.nio.file` needs API 26 (minSdk is 24), so it goes first.
  * `Files.move` covers hosts whose rename refuses to replace, such as Windows.
  */
-internal fun replaceAtomically(
+fun replaceAtomically(
     source: File,
     target: File,
     rename: (File, File) -> Boolean = File::renameTo,
