@@ -128,12 +128,80 @@ class TproxyCompatibilityDetectorTest {
     }
 
     @Test
-    fun `collision check accepts only the apps owned output chain`() {
-        val command = TproxyCompatibilityDetector.markCollisionCommand(10_123)
+    fun `collision check accepts only the apps owned TPROXY or TUN tether chains`() {
+        val command = TproxyCompatibilityDetector.markCollisionCommand(APP_UID)
 
         assertTrue(command.contains("fwmark 0x10000000/0x10000000"))
         assertTrue(command.contains("iptables -w 2 -t mangle -C OUTPUT -j MXO278b"))
+        assertTrue(command.contains("iptables -w 2 -t mangle -C PREROUTING -j MXTP"))
         assertTrue(command.contains("exit 42"))
+        assertEquals(0, shProcess(command, syntaxOnly = true).start().waitFor())
+
+        // Clean routing table passes without touching iptables.
+        assertEquals(
+            0,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "0:\tfrom all lookup local\n10000:\tfrom all fwmark 0xc0000/0xd0000 lookup legacy_system",
+            ),
+        )
+
+        // Active TPROXY rule passes only when our UID's mangle OUTPUT chain is hooked.
+        assertEquals(
+            0,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "9990:\tfrom all fwmark 0x10000000/0x10000000 lookup 300",
+                tproxyOutputHooked = true,
+            ),
+        )
+        assertEquals(
+            42,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "9990:\tfrom all fwmark 0x10000000/0x10000000 lookup 300",
+                tproxyOutputHooked = false,
+            ),
+        )
+
+        // Active Root TUN tether rule (prio 11998 in IPv4 + IPv6) passes when MXTP is hooked in mangle PREROUTING.
+        assertEquals(
+            0,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "10:\tfrom all fwmark 0xff lookup 101\n11998:\tfrom all fwmark 0x10000000/0x10000000 lookup 100",
+                ipv6Rules = "11998:\tfrom all fwmark 0x10000000/0x10000000 lookup 100",
+                tunTetherPreroutingHooked = true,
+            ),
+        )
+        assertEquals(
+            42,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "11998:\tfrom all fwmark 0x10000000/0x10000000 lookup 100",
+                tunTetherPreroutingHooked = false,
+            ),
+        )
+
+        // Any foreign priority using 0x10000000/0x10000000 conflicts even while our Root TUN tether rule is active.
+        assertEquals(
+            42,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "10500:\tfrom all fwmark 0x10000000/0x10000000 lookup 200\n11998:\tfrom all fwmark 0x10000000/0x10000000 lookup 100",
+                tproxyOutputHooked = true,
+                tunTetherPreroutingHooked = true,
+            ),
+        )
+        assertEquals(
+            42,
+            runCollisionCheck(
+                command = command,
+                ipv4Rules = "11998:\tfrom all fwmark 0x10000000/0x10000000 lookup 100",
+                ipv6Rules = "10500:\tfrom all fwmark 0x10000000/0x10000000 lookup 200",
+                tunTetherPreroutingHooked = true,
+            ),
+        )
     }
 
     @Test
@@ -224,6 +292,45 @@ class TproxyCompatibilityDetectorTest {
         assertEquals(null, decodeCachedTproxyCompatibility("0|supported|1"))
         assertEquals(null, decodeCachedTproxyCompatibility("1|supported|maybe"))
         assertEquals(null, decodeCachedTproxyCompatibility("1|unsupported|CommandTimedOut"))
+    }
+
+    private fun runCollisionCheck(
+        command: String,
+        ipv4Rules: String,
+        ipv6Rules: String = "",
+        tproxyOutputHooked: Boolean = false,
+        tunTetherPreroutingHooked: Boolean = false,
+    ): Int {
+        val tproxyStatus = if (tproxyOutputHooked) 0 else 1
+        val tetherStatus = if (tunTetherPreroutingHooked) 0 else 1
+        val stubs = """
+            ip() {
+                case "$*" in
+                    'rule show') printf '%s\n' '$ipv4Rules';;
+                    '-6 rule show') printf '%s\n' '$ipv6Rules';;
+                    *) return 1;;
+                esac
+            }
+            iptables() {
+                case "$*" in
+                    '-w 2 -t mangle -C OUTPUT -j MXO278b') return $tproxyStatus;;
+                    '-w 2 -t mangle -C PREROUTING -j MXTP') return $tetherStatus;;
+                    *) return 1;;
+                esac
+            }
+        """.trimIndent()
+        return bashProcess("$stubs\n$command").start().waitFor()
+    }
+
+    private fun shProcess(command: String, syntaxOnly: Boolean = false): ProcessBuilder {
+        val flag = if (syntaxOnly) "-n -c" else "-c"
+        return ProcessBuilder("sh", "-c", "set -f; IFS=; exec sh $flag \$MXRAY_TEST_CMD").apply {
+            environment()["MXRAY_TEST_CMD"] = command
+        }
+    }
+
+    private fun bashProcess(command: String): ProcessBuilder = ProcessBuilder("sh", "-c", "set -f; IFS=; exec bash -c \$MXRAY_TEST_CMD").apply {
+        environment()["MXRAY_TEST_CMD"] = command
     }
 
     private companion object {

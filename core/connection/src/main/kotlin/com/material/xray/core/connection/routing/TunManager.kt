@@ -700,9 +700,9 @@ class TunManager internal constructor(
         private const val APP_UID_RULE_PRIORITY = 12000
         private const val DEFAULT_UID_RULE_PRIORITY = 12010
         private const val UPDATE_GUARD_PRIORITY = 11999
-        private const val TETHER_RULE_PRIORITY = 11998
+        internal const val TETHER_RULE_PRIORITY = 11998
         private const val TETHER_MARK_HEX = "0x10000000"
-        private const val TETHER_PREROUTING_CHAIN = "MXTP"
+        internal const val TETHER_PREROUTING_CHAIN = "MXTP"
         private const val TETHER_DNS_CHAIN = "MXTD"
         private const val TETHER_FORWARD_CHAIN = "MXTF"
         private const val TETHER_INPUT_CHAIN = "MXTI"

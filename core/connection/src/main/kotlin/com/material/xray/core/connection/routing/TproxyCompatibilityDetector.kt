@@ -204,11 +204,23 @@ class TproxyCompatibilityDetector(
         fun markCollisionCommand(appUid: Int): String {
             require(appUid > 0)
             val outputChain = "MXO${appUid.toString(16)}"
+            val tetherChain = TunManager.TETHER_PREROUTING_CHAIN
             val prefix = "0x${MARK_PREFIX.toString(16)}"
             val mask = "0x${MARK_MASK.toString(16)}"
-            return "rules=\$(ip rule show 2>/dev/null) || exit 1; " +
-                "case \"\$rules\" in *'fwmark $prefix/$mask'*) " +
-                "$IPTABLES -t mangle -C OUTPUT -j $outputChain 2>/dev/null || exit $MARK_CONFLICT_EXIT_CODE;; esac; true"
+            return "newline='\n'; " +
+                "rules=\$( { ip rule show || exit 1; ip -6 rule show || true; } 2>/dev/null ) || exit 1; " +
+                "need_tproxy=0; need_tether=0; set -f; old_ifs=\$IFS; IFS=\$newline; " +
+                "for line in \$rules; do case \"\$line\" in *'fwmark $prefix/$mask'*) " +
+                "prio=\${line%%:*}; prio=\${prio#\"\${prio%%[! \t]*}\"}; " +
+                "case \"\$prio\" in " +
+                "${TproxyManager.RULE_PRIORITY}) need_tproxy=1;; " +
+                "${TunManager.TETHER_RULE_PRIORITY}) need_tether=1;; " +
+                "*) IFS=\$old_ifs; set +f; exit $MARK_CONFLICT_EXIT_CODE;; " +
+                "esac;; esac; done; " +
+                "IFS=\$old_ifs; set +f; " +
+                "[ \"\$need_tproxy\" = 0 ] || $IPTABLES -t mangle -C OUTPUT -j $outputChain 2>/dev/null || exit $MARK_CONFLICT_EXIT_CODE; " +
+                "[ \"\$need_tether\" = 0 ] || $IPTABLES -t mangle -C PREROUTING -j $tetherChain 2>/dev/null || exit $MARK_CONFLICT_EXIT_CODE; " +
+                "true"
         }
 
         fun groupMark(group: Int): Int {
