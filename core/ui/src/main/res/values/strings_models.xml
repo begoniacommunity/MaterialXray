@@ -54,6 +54,7 @@
 
     <string name="launcher_icon_default">Default</string>
     <string name="launcher_icon_material">Material</string>
+    <string name="launcher_icon_incognut" translatable="false">Incognut</string>
 
     <string name="notification_field_traffic_speed_label">Traffic speed</string>
     <string name="notification_field_traffic_speed_description">Proxy and direct throughput</string>

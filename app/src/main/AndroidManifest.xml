@@ -80,6 +80,22 @@
         </activity-alias>
 
         <activity-alias
+            android:name=".IncognutLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:banner="@drawable/tv_banner_incognut"
+            android:icon="@mipmap/ic_launcher_incognut"
+            android:label="@string/launcher_name"
+            android:roundIcon="@mipmap/ic_launcher_incognut_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".DefaultFullNameLauncherAlias"
             android:enabled="true"
             android:exported="true"
@@ -103,6 +119,22 @@
             android:icon="@mipmap/ic_launcher_material"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_material_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IncognutFullNameLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:banner="@drawable/tv_banner_incognut"
+            android:icon="@mipmap/ic_launcher_incognut"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_incognut_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

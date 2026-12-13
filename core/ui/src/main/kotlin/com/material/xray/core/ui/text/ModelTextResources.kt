@@ -183,6 +183,7 @@ val LauncherIcon.labelResource: Int
     get() = when (this) {
         LauncherIcon.Default -> R.string.launcher_icon_default
         LauncherIcon.Material -> R.string.launcher_icon_material
+        LauncherIcon.Incognut -> R.string.launcher_icon_incognut
     }
 
 @get:StringRes

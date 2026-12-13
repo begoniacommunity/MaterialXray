@@ -67,7 +67,7 @@ Advanced options cover the Xray log level, buffer size, how many CPU cores each 
 
 - **App language**: English or Russian, or follow the system.
 - **Shortcut name**: the name under the launcher icon, **Material Xray** (default) or **MXray**.
-- **App icon**: the default icon or a Material-style alternative.
+- **App icon**: the default icon, a Material-style alternative, or **Incognut**.
 - **Floating connect button**: a small corner button instead of the large power button. A check mark on it means always-on VPN is active; tapping it then opens Android's VPN settings.
 - **Notification fields**: pick what the connection notification shows, in what order, and how often it updates. Drag a field's handle to reorder it. **Pinned interface** is available in rootful mode. With no fields selected, the notification still shows the connection status.
 

@@ -12,6 +12,10 @@ enum class LauncherIcon(
         value = "material",
         aliasClassName = "MaterialLauncherAlias",
     ),
+    Incognut(
+        value = "incognut",
+        aliasClassName = "IncognutLauncherAlias",
+    ),
     ;
 
     companion object {
