@@ -332,16 +332,19 @@ class TelemetryReporter(
         val attributes = mapOf("cause" to cause.value, "succeeded" to succeeded)
         count("core.recovery", attributes)
         addBreadcrumb("core.recovery", cause.value, mapOf("succeeded" to succeeded))
-        if (cause == CoreRecoveryCause.ProcessExit && shouldReportIssue("core_exit")) {
-            val exitTags = exit?.let {
-                mapOf("exit_status" to it.status.telemetryValue(), "log_marker" to it.logMarker.telemetryValue())
-            }.orEmpty()
-            captureSafeMessage(
-                message = "Xray core exited unexpectedly",
-                fingerprint = "core-exit",
-                tags = mapOf("cause" to cause.value, "recovery_succeeded" to succeeded.toString()) + exitTags,
-            )
-        }
+        if (cause != CoreRecoveryCause.ProcessExit) return
+        // OEM killers and lmkd SIGKILL the core externally; skip filing an issue when recovery succeeded.
+        if (succeeded && exit?.isExternalSigkill() == true) return
+        val category = exit?.issueCategory() ?: CoreExit.Status.Unknown.telemetryValue()
+        if (!shouldReportIssue("core_exit_$category")) return
+        val exitTags = exit?.let {
+            mapOf("exit_status" to it.status.telemetryValue(), "log_marker" to it.logMarker.telemetryValue())
+        }.orEmpty()
+        captureSafeMessage(
+            message = exit?.issueMessage() ?: DEFAULT_CORE_EXIT_MESSAGE,
+            fingerprint = "core-exit-$category",
+            tags = mapOf("cause" to cause.value, "recovery_succeeded" to succeeded.toString()) + exitTags,
+        )
     }
 
     fun recordUnexpectedCommandFailure(error: Throwable) {
@@ -368,6 +371,30 @@ class TelemetryReporter(
     private fun addBreadcrumb(category: String, message: String, data: Map<String, Any>) {
         if (!enabled) return
         client.addBreadcrumb(category, message, data)
+    }
+
+    private fun CoreExit.isExternalSigkill(): Boolean = status == CoreExit.Status.Signaled(SIGKILL) && logMarker == CoreExit.LogMarker.None
+
+    private fun CoreExit.issueCategory(): String = when (logMarker) {
+        CoreExit.LogMarker.GoPanic,
+        CoreExit.LogMarker.GoOutOfMemory,
+        CoreExit.LogMarker.GoFatalError,
+        -> logMarker.telemetryValue()
+
+        CoreExit.LogMarker.None -> status.telemetryValue()
+    }
+
+    private fun CoreExit.issueMessage(): String = when (logMarker) {
+        CoreExit.LogMarker.GoPanic -> "Xray core panicked"
+        CoreExit.LogMarker.GoOutOfMemory -> "Xray core ran out of memory"
+        CoreExit.LogMarker.GoFatalError -> "Xray core hit a Go fatal error"
+        CoreExit.LogMarker.None -> status.issueMessage()
+    }
+
+    private fun CoreExit.Status.issueMessage(): String = when (this) {
+        is CoreExit.Status.Exited -> "Xray core exited with code $code"
+        is CoreExit.Status.Signaled -> "Xray core terminated by signal $signal"
+        CoreExit.Status.Unknown -> DEFAULT_CORE_EXIT_MESSAGE
     }
 
     private fun CoreExit.Status.telemetryValue(): String = when (this) {
@@ -474,5 +501,7 @@ class TelemetryReporter(
 
     private companion object {
         const val ISSUE_REPORT_INTERVAL_MS = 15 * 60 * 1_000L
+        const val SIGKILL = 9
+        const val DEFAULT_CORE_EXIT_MESSAGE = "Xray core exited unexpectedly"
     }
 }

@@ -247,25 +247,223 @@ class TelemetryReporterTest {
     }
 
     @Test
-    fun `core exits are reported with how the core ended`() {
+    fun `Go runtime core exits get distinct fingerprints messages and independent throttling`() {
+        val client = FakeTelemetryClient()
+        var nowMs = 0L
+        val reporter = TelemetryReporter(client) { nowMs * 1_000_000L }.apply { setEnabled(true) }
+
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Exited(2), CoreExit.LogMarker.GoPanic),
+        )
+        nowMs = 1_000L
+        // A second panic within the throttle window is suppressed even if the exit status differs.
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Unknown, CoreExit.LogMarker.GoPanic),
+        )
+        nowMs = 2_000L
+        // A SIGKILL that also logged a Go OOM is still reported under the OOM category.
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Signaled(9), CoreExit.LogMarker.GoOutOfMemory),
+        )
+        nowMs = 3_000L
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Exited(2), CoreExit.LogMarker.GoFatalError),
+        )
+        nowMs = 15 * 60 * 1_000L
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Exited(2), CoreExit.LogMarker.GoPanic),
+        )
+
+        assertEquals(5, client.metrics.size)
+        assertEquals(5, client.breadcrumbs.size)
+        assertEquals(
+            listOf(
+                RecordedMessage(
+                    message = "Xray core panicked",
+                    fingerprint = "core-exit-go_panic",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "exit_2",
+                        "log_marker" to "go_panic",
+                    ),
+                ),
+                RecordedMessage(
+                    message = "Xray core ran out of memory",
+                    fingerprint = "core-exit-go_out_of_memory",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "signal_9",
+                        "log_marker" to "go_out_of_memory",
+                    ),
+                ),
+                RecordedMessage(
+                    message = "Xray core hit a Go fatal error",
+                    fingerprint = "core-exit-go_fatal_error",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "exit_2",
+                        "log_marker" to "go_fatal_error",
+                    ),
+                ),
+                RecordedMessage(
+                    message = "Xray core panicked",
+                    fingerprint = "core-exit-go_panic",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "exit_2",
+                        "log_marker" to "go_panic",
+                    ),
+                ),
+            ),
+            client.messages,
+        )
+    }
+
+    @Test
+    fun `core exits without a Go log marker are classified by exit status`() {
         val client = FakeTelemetryClient()
         val reporter = TelemetryReporter(client) { 0 }.apply { setEnabled(true) }
 
         reporter.recordCoreRecovery(
             CoreRecoveryCause.ProcessExit,
             succeeded = true,
-            exit = CoreExit(CoreExit.Status.Signaled(9), CoreExit.LogMarker.GoOutOfMemory),
+            exit = CoreExit(CoreExit.Status.Exited(1), CoreExit.LogMarker.None),
+        )
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Signaled(11), CoreExit.LogMarker.None),
+        )
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Unknown, CoreExit.LogMarker.None),
+        )
+
+        assertEquals(
+            listOf(
+                RecordedMessage(
+                    message = "Xray core exited with code 1",
+                    fingerprint = "core-exit-exit_1",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "exit_1",
+                        "log_marker" to "none",
+                    ),
+                ),
+                RecordedMessage(
+                    message = "Xray core terminated by signal 11",
+                    fingerprint = "core-exit-signal_11",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "signal_11",
+                        "log_marker" to "none",
+                    ),
+                ),
+                RecordedMessage(
+                    message = "Xray core exited unexpectedly",
+                    fingerprint = "core-exit-unknown",
+                    tags = mapOf(
+                        "cause" to "process_exit",
+                        "recovery_succeeded" to "true",
+                        "exit_status" to "unknown",
+                        "log_marker" to "none",
+                    ),
+                ),
+            ),
+            client.messages,
+        )
+    }
+
+    @Test
+    fun `recovered external SIGKILL skips Sentry issue while keeping recovery telemetry`() {
+        val client = FakeTelemetryClient()
+        val reporter = TelemetryReporter(client) { 0 }.apply { setEnabled(true) }
+
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Signaled(9), CoreExit.LogMarker.None),
+        )
+
+        assertTrue(client.messages.isEmpty())
+        assertEquals(
+            RecordedMetric("core.recovery", mapOf("cause" to "process_exit", "succeeded" to true)),
+            client.metrics.single(),
+        )
+        assertEquals(
+            RecordedBreadcrumb("core.recovery", "process_exit", mapOf("succeeded" to true)),
+            client.breadcrumbs.single(),
+        )
+    }
+
+    @Test
+    fun `failed recovery after external SIGKILL is still reported`() {
+        val client = FakeTelemetryClient()
+        val reporter = TelemetryReporter(client) { 0 }.apply { setEnabled(true) }
+
+        // A recovered external SIGKILL must not consume the throttle window for a failed recovery.
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Signaled(9), CoreExit.LogMarker.None),
+        )
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = false,
+            exit = CoreExit(CoreExit.Status.Signaled(9), CoreExit.LogMarker.None),
+        )
+
+        assertEquals(
+            RecordedMessage(
+                message = "Xray core terminated by signal 9",
+                fingerprint = "core-exit-signal_9",
+                tags = mapOf(
+                    "cause" to "process_exit",
+                    "recovery_succeeded" to "false",
+                    "exit_status" to "signal_9",
+                    "log_marker" to "none",
+                ),
+            ),
+            client.messages.single(),
+        )
+    }
+
+    @Test
+    fun `core exit without exit details falls back to unknown category`() {
+        val client = FakeTelemetryClient()
+        val reporter = TelemetryReporter(client) { 0 }.apply { setEnabled(true) }
+
+        reporter.recordCoreRecovery(CoreRecoveryCause.ProcessExit, succeeded = true)
+        reporter.recordCoreRecovery(
+            CoreRecoveryCause.ProcessExit,
+            succeeded = true,
+            exit = CoreExit(CoreExit.Status.Unknown, CoreExit.LogMarker.None),
         )
 
         assertEquals(
             RecordedMessage(
                 message = "Xray core exited unexpectedly",
-                fingerprint = "core-exit",
+                fingerprint = "core-exit-unknown",
                 tags = mapOf(
                     "cause" to "process_exit",
                     "recovery_succeeded" to "true",
-                    "exit_status" to "signal_9",
-                    "log_marker" to "go_out_of_memory",
                 ),
             ),
             client.messages.single(),
