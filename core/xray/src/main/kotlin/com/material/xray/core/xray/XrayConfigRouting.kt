@@ -107,7 +107,9 @@ fun buildDns(
             }
             when {
                 defaultServers.isNotEmpty() -> defaultServers.forEach { add(it) }
+
                 systemServers.isEmpty() -> add(SYSTEM_DNS_SERVER)
+
                 // The network's resolvers are only reachable over the network itself, so they get
                 // a tag of their own that routing sends direct rather than through the proxy.
                 else -> systemServers.forEach { server ->

@@ -266,12 +266,14 @@ class TelemetryReporter(
                 "ipv6_supported" to result.ipv6,
                 "cached" to cached,
             )
+
             is TproxyCompatibility.Unsupported -> mapOf(
                 "result" to TproxyCompatibilityResult.Unsupported.value,
                 "reason" to result.reason.telemetryValue(),
                 "ipv6_supported" to false,
                 "cached" to cached,
             )
+
             TproxyCompatibility.Checking,
             TproxyCompatibility.Unknown,
             -> return
@@ -448,6 +450,7 @@ class TelemetryReporter(
         TproxyCompatibility.Reason.ProbeCleanupFailed,
         TproxyCompatibility.Reason.CommandTimedOut,
         -> true
+
         else -> false
     }
 

@@ -75,13 +75,16 @@ fun parseXrayApiEndpoint(configJson: String, workingDir: File): XrayApiEndpoint?
         listen?.startsWith('@') == true -> listen.drop(1)
             .takeIf { it.isNotBlank() }
             ?.let { XrayApiEndpoint.UnixSocket(it) }
+
         listen?.startsWith('/') == true -> XrayApiEndpoint.FileSystemUnixSocket(resolveCorePath(listen, workingDir), listen)
+
         listen?.startsWith("$XRAY_API_LOOPBACK_ADDRESS:") == true ->
             listen
                 .removePrefix("$XRAY_API_LOOPBACK_ADDRESS:")
                 .toIntOrNull()
                 ?.takeIf { it in 1..65_535 }
                 ?.let { XrayApiEndpoint.LoopbackTcp(it) }
+
         else -> null
     }
 }.getOrNull()

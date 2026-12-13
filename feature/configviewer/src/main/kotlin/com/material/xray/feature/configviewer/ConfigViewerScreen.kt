@@ -48,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
@@ -259,6 +260,7 @@ fun ConfigViewerScreen(
                     // Reading a local row or file is quick enough that a spinner would only ever be a
                     // flash of noise between the fade-in and the content.
                     ConfigViewerUiState.Loading -> Unit
+
                     is ConfigViewerUiState.Message -> Text(
                         text = stringResource(state.textRes),
                         modifier = Modifier
@@ -266,9 +268,13 @@ fun ConfigViewerScreen(
                             .padding(32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
                     is ConfigViewerUiState.JsonDocument -> JsonDocumentContent(state, padding.calculateBottomPadding(), locked = guarded == true)
+
                     is ConfigViewerUiState.JsonEditor -> JsonEditorContent(state = state, text = content.jsonDraft)
+
                     is ConfigViewerUiState.Params -> ParamsList(state, padding.calculateBottomPadding(), locked = guarded == true)
+
                     is ConfigViewerUiState.ParamsEditor -> ParamsEditorList(
                         state = state,
                         drafts = content.paramsDraft,

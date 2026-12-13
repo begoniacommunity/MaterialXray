@@ -220,10 +220,12 @@ internal class XrayProcessSupervisor(
         val verdict = result.output.trim()
         when {
             verdict == "allowed" -> coreSocketAccess.confirmed = true
+
             verdict.startsWith("patched ") -> {
                 log.append(LogSource.APP, "Allowed the app to reach the core's sockets with ${verdict.removePrefix("patched ")}")
                 coreSocketAccess.confirmed = true
             }
+
             verdict.startsWith("denied ") -> {
                 log.append(
                     LogSource.APP,
@@ -231,6 +233,7 @@ internal class XrayProcessSupervisor(
                 )
                 return false
             }
+
             // Without selinuxfs there is nothing to ask; the API readiness check still catches a block.
             else -> log.append(
                 LogSource.APP,

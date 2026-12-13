@@ -50,8 +50,10 @@ object SubscriptionRoutingHeaderParser {
         }
         val payload = when {
             header.startsWith("{") -> header
+
             header.startsWith(BASE64_PREFIX, ignoreCase = true) ->
                 SubscriptionStandardHeaders.decodeBase64ToUtf8(header.substring(BASE64_PREFIX.length))
+
             else -> SubscriptionStandardHeaders.decodeBase64ToUtf8(header)
         } ?: return null
         val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null

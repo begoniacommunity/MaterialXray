@@ -537,7 +537,9 @@ class TproxyManagerTest {
             when {
                 calls == 1 || (command.contains("-N MXG278b") && command.contains("-I OUTPUT 1")) ->
                     RootShell.Result(1, "", extensionError)
+
                 command.contains("grep '^-A OUTPUT '") -> RootShell.Result(1, "", "guard absent")
+
                 else -> RootShell.Result(0, "", "")
             }
         }
@@ -983,9 +985,12 @@ class TproxyManagerTest {
             commands += command
             when {
                 commands.size == 1 -> RootShell.Result(127, "", "restore unavailable")
+
                 command.contains("grep '^-A OUTPUT '") -> RootShell.Result(1, "", "guard absent")
+
                 command.contains("-N MXG278b") && command.contains("-I OUTPUT 1") ->
                     RootShell.Result(1, "", "IPv6 setup failed")
+
                 else -> RootShell.Result(0, "", "")
             }
         }

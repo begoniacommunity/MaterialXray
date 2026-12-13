@@ -49,6 +49,7 @@ class TunManagerTest {
             commands += command
             when {
                 command.startsWith("ip link show") -> successfulCommand(output = "wlan1")
+
                 command.startsWith("ip -6 addr show") -> successfulCommand(
                     output = """
                         inet6 fd10:10:14::1/64 scope global nodad
@@ -56,6 +57,7 @@ class TunManagerTest {
                         inet6 fd10:10:14:2::1/64 scope global nodad
                     """.trimIndent(),
                 )
+
                 else -> successfulCommand()
             }
         }
@@ -78,9 +80,11 @@ class TunManagerTest {
         val manager = TunManager { command ->
             when {
                 command.startsWith("ip link show") -> successfulCommand(output = "wlan1")
+
                 command.startsWith("ip -6 addr show") -> successfulCommand(
                     output = "    inet6 fd10:10:14::1/64 scope global nodad",
                 )
+
                 else -> successfulCommand()
             }
         }
@@ -111,9 +115,11 @@ class TunManagerTest {
         val manager = TunManager { command ->
             when {
                 command.startsWith("ip link show") -> successfulCommand(output = "wlan1")
+
                 command.startsWith("ip -6 addr show") -> successfulCommand(
                     output = "    inet6 fd10:10:14::1/64 scope global tentative",
                 )
+
                 else -> successfulCommand()
             }
         }

@@ -94,7 +94,9 @@ class TunManager internal constructor(
             val result = executeCommand(setupCommand)
             when {
                 result.isSuccess -> Unit
+
                 result.exitCode == TUN_PROCESS_EXIT_CODE -> return TunSetupResult(success = false, processExited = true)
+
                 result.exitCode == TUN_WAIT_TIMEOUT_EXIT_CODE -> {
                     return if (isProcessAlive()) {
                         TunSetupResult(success = false, error = "TUN interface $tunName did not come up within timeout")
@@ -102,6 +104,7 @@ class TunManager internal constructor(
                         TunSetupResult(success = false, processExited = true)
                     }
                 }
+
                 else -> return TunSetupResult(success = false, error = result.toCommandError(upCommand))
             }
         } else {

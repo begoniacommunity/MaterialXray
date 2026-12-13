@@ -298,6 +298,7 @@ internal class XrayConfigWriter(
                 log.append(LogSource.APP, "Xray routing updated without restarting the core")
                 true
             }
+
             is XrayRoutingUpdateResult.Failed -> {
                 log.append(LogSource.APP, "Live Xray routing update failed: ${result.reason}")
                 false

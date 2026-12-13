@@ -28,18 +28,20 @@ class UpdateAlarmScheduler(private val context: Context) {
     private val preferences = context.getSharedPreferences("update_alarms", Context.MODE_PRIVATE)
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
-    fun schedule(key: String, seconds: Int, workerClass: Class<out ListenableWorker>, firstTriggerAtMillis: Long? = null) = synchronized(scheduleLock) {
-        require(UpdateInterval.isValid(seconds, allowManual = true))
-        if (seconds == 0) {
-            alarmManager.cancel(pendingIntent(key))
-            preferences.edit().remove(key).remove("$key:worker").remove("$key:next").apply()
-            WorkManager.getInstance(context).cancelUniqueWork("$key:alarm")
-            return
+    fun schedule(key: String, seconds: Int, workerClass: Class<out ListenableWorker>, firstTriggerAtMillis: Long? = null) {
+        synchronized(scheduleLock) {
+            require(UpdateInterval.isValid(seconds, allowManual = true))
+            if (seconds == 0) {
+                alarmManager.cancel(pendingIntent(key))
+                preferences.edit().remove(key).remove("$key:worker").remove("$key:next").apply()
+                WorkManager.getInstance(context).cancelUniqueWork("$key:alarm")
+                return
+            }
+            val unchanged = preferences.getInt(key, 0) == seconds && preferences.getString("$key:worker", null) == workerClass.name
+            val next = firstTriggerAtMillis ?: if (unchanged) preferences.getLong("$key:next", 0L) else System.currentTimeMillis() + seconds * 1000L
+            preferences.edit().putInt(key, seconds).putString("$key:worker", workerClass.name).putLong("$key:next", next).apply()
+            arm(key, next)
         }
-        val unchanged = preferences.getInt(key, 0) == seconds && preferences.getString("$key:worker", null) == workerClass.name
-        val next = firstTriggerAtMillis ?: if (unchanged) preferences.getLong("$key:next", 0L) else System.currentTimeMillis() + seconds * 1000L
-        preferences.edit().putInt(key, seconds).putString("$key:worker", workerClass.name).putLong("$key:next", next).apply()
-        arm(key, next)
     }
 
     suspend fun onAlarm(key: String) {
@@ -124,7 +126,9 @@ class UpdateAlarmReceiver(private val ioDispatcher: CoroutineDispatcher = Dispat
                     Intent.ACTION_MY_PACKAGE_REPLACED,
                     AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
                     -> scheduler.restore()
+
                     null -> Unit
+
                     else -> scheduler.onAlarm(action)
                 }
             } catch (error: Exception) {

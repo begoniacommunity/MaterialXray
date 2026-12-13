@@ -105,7 +105,9 @@ class SubscriptionJsonFallbackTest {
                     response(HTTP_FORBIDDEN, "text/plain", "").header("subscription-always-hwid-enable", "true")
 
                 !path.endsWith("/json") && !savedUrlServesJson -> response(HTTP_OK, "text/plain", "vless://uuid@link.example:443#Link")
+
                 !path.endsWith("/json") || jsonEndpointWorks -> response(HTTP_OK, "application/json", JSON_PROFILES)
+
                 else -> response(HTTP_BAD_GATEWAY, "text/plain", "")
             }.request(request)
         }

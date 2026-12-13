@@ -453,6 +453,7 @@ private fun resolveJsonStringList(
             else -> ResolvedStringList(raw, changed = false, emptied = false)
         }
     }
+
     is JsonArray -> {
         var changed = false
         val resolved = buildList<JsonElement>(raw.size) {
@@ -461,10 +462,12 @@ private fun resolveJsonStringList(
                     val next = resolve(element.content)
                     when {
                         next == null -> changed = true
+
                         next != element.content -> {
                             add(JsonPrimitive(next))
                             changed = true
                         }
+
                         else -> add(element)
                     }
                 } else {
@@ -479,6 +482,7 @@ private fun resolveJsonStringList(
             emptied = emptied,
         )
     }
+
     else -> null
 }
 
@@ -516,7 +520,9 @@ private class GeoDataEntryResolver(
                 usedUrls += url
                 "${negation}ext:${providerGeoDataFileName(url)}:$value"
             }
+
             defaultCodes == null || code in defaultCodes -> entry
+
             else -> {
                 droppedEntries += entry
                 null

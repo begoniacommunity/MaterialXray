@@ -58,6 +58,7 @@ internal class RootDnsProxySupervisor(
                 accessConfirmed = true
                 true
             }
+
             verdict.startsWith("denied ") -> {
                 log.append(
                     LogSource.APP,
@@ -66,6 +67,7 @@ internal class RootDnsProxySupervisor(
                 )
                 false
             }
+
             else -> {
                 val detail = result.error.trim().takeIf { it.isNotEmpty() }?.let { ": $it" }.orEmpty()
                 log.append(LogSource.APP, "SELinux dnsproxyd check inconclusive ($verdict)$detail")

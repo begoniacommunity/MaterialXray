@@ -234,7 +234,9 @@ class ProviderGeoDataManager(
             val codes = readGeoDataCodes(temporary)
             when {
                 codes.isEmpty() -> "the file has no categories"
+
                 !temporary.renameTo(target) -> "unable to install ${target.name}"
+
                 else -> {
                     log.append(LogSource.APP, "Provider routing data downloaded $route from $url (${codes.size} categories)")
                     null

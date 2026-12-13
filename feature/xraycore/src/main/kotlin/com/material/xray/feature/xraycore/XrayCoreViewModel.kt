@@ -116,7 +116,9 @@ class XrayCoreViewModel(
                         autoSelecting.value = false
                         select(operation.core.id)
                     }
+
                     is XrayCoreOperation.Failed -> autoSelecting.value = false
+
                     else -> Unit
                 }
             }

@@ -186,10 +186,12 @@ class ConfigViewerViewModel(
         viewModelScope.launch {
             _uiState.value = when (val state = _uiState.value) {
                 is ConfigViewerUiState.JsonDocument -> ConfigViewerUiState.JsonEditor(state.prettyJson)
+
                 is ConfigViewerUiState.Params -> {
                     val config = serverConfig ?: return@launch
                     ConfigViewerUiState.ParamsEditor(config.toEditSections())
                 }
+
                 else -> return@launch
             }
         }
@@ -218,12 +220,14 @@ class ConfigViewerViewModel(
         viewModelScope.launch {
             when (request) {
                 ConfigViewerRequest.Running -> saveRunning(draft)
+
                 is ConfigViewerRequest.Server -> {
                     val config = validateServerEdit(draft) ?: return@launch
                     validatedConfig = config
                     // No update can overwrite a local server, so there is nothing to choose.
                     if (_localServer.value) confirmSave(ServerSaveMode.KEEP) else _saveModePrompt.value = true
                 }
+
                 null -> Unit
             }
         }
@@ -260,7 +264,9 @@ class ConfigViewerViewModel(
 
             when (mode) {
                 ServerSaveMode.KEEP -> Unit
+
                 ServerSaveMode.DISABLE_AUTO_UPDATE -> subscriptionRepo.setAutoUpdateInterval(entity.subscriptionId, 0)
+
                 ServerSaveMode.GUARD -> {
                     serverRepo.setGuarded(entity.id, true)
                     _guarded.value = true
@@ -306,14 +312,17 @@ class ConfigViewerViewModel(
                 subscriptionGeoData = serverConfig?.subscriptionGeoData,
             )
         }
+
         is EditDraft.Params -> {
             val state = _uiState.value as? ConfigViewerUiState.ParamsEditor
             when (val outcome = serverConfig?.let(draft.sections::toServerConfig)) {
                 is EditOutcome.Valid -> outcome.config
+
                 is EditOutcome.Invalid -> {
                     if (state != null) _uiState.value = state.copy(errorRes = outcome.error.messageRes)
                     null
                 }
+
                 null -> null
             }
         }

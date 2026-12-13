@@ -21,10 +21,15 @@ private fun String.mayMatchDnsHost(host: String): Boolean {
     val pattern = substringAfter(':').lowercase(Locale.ROOT)
     return when {
         ':' !in this -> equals(host, ignoreCase = true)
+
         startsWith("full:") -> pattern == normalizedHost
+
         startsWith("domain:") -> pattern == normalizedHost || normalizedHost.endsWith(".$pattern")
+
         startsWith("keyword:") -> pattern in normalizedHost
+
         startsWith("regexp:") -> runCatching { Regex(substringAfter(':')).containsMatchIn(normalizedHost) }.getOrDefault(true)
+
         // External/geosite rules require Xray's data files. Preserve them conservatively instead
         // of mixing system IPs into a provider mapping or overriding a domain alias.
         else -> true

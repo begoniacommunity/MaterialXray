@@ -33,18 +33,23 @@ fun AppBypassEntity.routeAssignment(): AppRouteAssignment = when {
     excluded || routeMode == AppRouteMode.Bypass.persistedValue -> {
         AppRouteAssignment(AppRouteMode.Bypass)
     }
+
     routeMode == AppRouteMode.Direct.persistedValue -> {
         AppRouteAssignment(AppRouteMode.Direct)
     }
+
     routeMode == AppRouteMode.DefaultOutbound.persistedValue -> {
         AppRouteAssignment(AppRouteMode.DefaultOutbound)
     }
+
     routeMode == AppRouteMode.AlwaysProxied.persistedValue -> {
         AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = true)
     }
+
     serverId != null -> {
         AppRouteAssignment(AppRouteMode.Server, serverId, alwaysProxied)
     }
+
     else -> {
         AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = alwaysProxied)
     }

@@ -57,13 +57,16 @@ private fun tokenizeJsonLine(line: String): List<JsonToken> {
                 index = end
                 plainStart = end
             }
+
             char in PUNCTUATION -> {
                 flushPlain(index)
                 tokens += JsonToken(char.toString(), JsonTokenKind.Punctuation)
                 index++
                 plainStart = index
             }
+
             char.isWhitespace() -> index++
+
             else -> {
                 // Consume the whole bareword before classifying it, so `nullable` is not read as
                 // the literal `null` followed by stray text.

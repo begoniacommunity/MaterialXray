@@ -134,7 +134,7 @@ class NetworkServerManager(
             mutableStatus.value = NetworkServerStatus.IncompatibleCore
             return false
         }
-        if (policies.policy.first() != policy || reconfigure && latestNetwork != network) return false
+        if (policies.policy.first() != policy || (reconfigure && latestNetwork != network)) return false
         if (reconfigure && connection.state.value.isNetworkSwitchBusy()) return false
         settings.setLastServerId(target)
         providerRouting.refreshSelectedServer(ProviderRoutingActiveUpdate.DEFER)

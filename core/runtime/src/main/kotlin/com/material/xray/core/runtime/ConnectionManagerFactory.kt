@@ -80,23 +80,38 @@ internal class AndroidConnectionEnvironment(
 
     override fun describe(error: ConnectionError): String = when (error) {
         ConnectionError.Unknown -> localized(R.string.error_unknown)
+
         ConnectionError.VpnPermissionRequired -> localized(R.string.connection_error_vpn_permission_required)
+
         ConnectionError.NothingToStart -> localized(R.string.connection_error_nothing_to_start)
+
         ConnectionError.MissingProcessId -> localized(R.string.connection_error_missing_process_id)
+
         ConnectionError.CleanupFailed -> localized(R.string.connection_error_cleanup_failed)
+
         ConnectionError.TunNameDetection -> localized(R.string.connection_error_tun_name_detection)
+
         ConnectionError.RootAccessDenied -> localized(R.string.connection_error_root_access_denied)
+
         ConnectionError.XrayBinaryNotFound -> localized(R.string.connection_error_xray_binary_not_found)
+
         ConnectionError.PhysicalRouteNotFound -> localized(R.string.connection_error_physical_route_not_found)
+
         is ConnectionError.ServerAddressUnresolved -> localized(R.string.connection_error_server_address_unresolved, error.host)
+
         ConnectionError.TproxyHealthCheck -> localized(R.string.connection_error_tproxy_health_check)
+
         is ConnectionError.ApplyIpRouting -> localized(
             R.string.connection_error_apply_ip_routing,
             error.detail ?: localized(R.string.error_unknown),
         )
+
         is ConnectionError.XrayCrashed -> localized(R.string.connection_error_xray_crashed, error.reason)
+
         is ConnectionError.TunTimeout -> localized(R.string.connection_error_tun_timeout, error.tunName)
+
         ConnectionError.XrayApiNotReady -> localized(R.string.connection_error_xray_api_not_ready)
+
         ConnectionError.CoreSocketBlocked -> localized(R.string.connection_error_core_socket_blocked)
     }
 

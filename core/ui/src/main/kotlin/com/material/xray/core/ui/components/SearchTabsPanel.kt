@@ -48,7 +48,9 @@ fun SearchTabsPanel(
                 // Focus starts the keyboard animation. Wait until the outgoing selector is gone,
                 // otherwise the shared IME inset lifts it while it is still fading out.
                 TabsPanelState.Search -> SearchPanel(state, requested && !transition.isRunning && transition.currentState == TabsPanelState.Search, hint)
+
                 TabsPanelState.Tabs -> tabs()
+
                 TabsPanelState.Hidden -> Box(modifier = Modifier.fillMaxWidth())
             }
         }

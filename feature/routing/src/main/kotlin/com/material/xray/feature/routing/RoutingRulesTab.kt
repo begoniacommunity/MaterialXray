@@ -383,8 +383,11 @@ private data class RuleOrderSnapshot(
 private fun persistRoutingOrder(key: String, original: RuleOrderSnapshot, ordered: RuleOrderSnapshot, actions: RoutingRuleActions) {
     when {
         key.startsWith("scope:") -> if (ordered.scopes != original.scopes) actions.onScopesReordered(ordered.scopes)
+
         key.startsWith("custom:") -> if (ordered.custom != original.custom) actions.onRulesReordered(RoutingRuleScope.Custom, ordered.custom.map { it.id })
+
         key.startsWith("subscription:") -> if (ordered.subscription != original.subscription) actions.onRulesReordered(RoutingRuleScope.Subscription, ordered.subscription.map { it.id })
+
         else -> {
             val profile = ordered.profile.filterNot { it.orphaned }
             if (profile != original.profile.filterNot { it.orphaned }) actions.onProfileRulesReordered(profile)

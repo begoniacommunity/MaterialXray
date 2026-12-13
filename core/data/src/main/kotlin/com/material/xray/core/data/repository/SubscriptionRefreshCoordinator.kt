@@ -180,12 +180,14 @@ class SubscriptionRefreshCoordinator(
 
         when (val outcome = selectedServerRefreshOutcome(selectedServer, refreshResult.subscriptionId, refreshResult)) {
             SelectedServerRefreshOutcome.Unchanged -> Unit
+
             // The running core keeps its config in memory, so the connection survives the server
             // leaving the list; only a later cold restart finds nothing selected, and says so.
             SelectedServerRefreshOutcome.Removed -> {
                 settingsRepository.compareAndSetLastServerId(selectedServer.id, -1)
                 activeConfigOverrideStore.clear()
             }
+
             is SelectedServerRefreshOutcome.Replaced -> {
                 settingsRepository.compareAndSetLastServerId(selectedServer.id, outcome.serverId)
                 activeConfigOverrideStore.clear()

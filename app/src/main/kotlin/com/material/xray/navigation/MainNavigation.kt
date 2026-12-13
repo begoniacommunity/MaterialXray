@@ -95,7 +95,9 @@ fun MainNavigation(
                     homeViewModel.refreshTunnelInterfaceState()
                     homeViewModel.resumePendingAppUpdateInstall()
                 }
+
                 Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+
                 else -> Unit
             }
         }
@@ -162,6 +164,7 @@ fun MainNavigation(
                     withFrameNanos {}
                     detailFocus.requestFocus()
                 }
+
                 detailWasOpen -> {
                     withFrameNanos {}
                     backgroundFocus.requestFocus()

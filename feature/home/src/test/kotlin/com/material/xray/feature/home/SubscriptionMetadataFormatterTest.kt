@@ -140,28 +140,35 @@ class SubscriptionMetadataFormatterTest {
         override fun getQuantityString(resourceId: Int, quantity: Int, vararg arguments: Any): String {
             val value = when (resourceId) {
                 R.plurals.update_duration_hours -> "%1\$d hour"
+
                 R.plurals.update_duration_minutes -> "%1\$d minute"
+
                 R.plurals.update_duration_seconds -> "%1\$d second"
+
                 R.plurals.home_auto_update_every_hours -> if (quantity == 1) {
                     "Auto update every hour"
                 } else {
                     "Auto update every %1\$d hours"
                 }
+
                 R.plurals.home_auto_update_every_days -> if (quantity == 1) {
                     "Auto update every day"
                 } else {
                     "Auto update every %1\$d days"
                 }
+
                 R.plurals.home_subscription_expires_in_days_inline -> if (quantity == 1) {
                     "%1\$d day left"
                 } else {
                     "%1\$d days left"
                 }
+
                 R.plurals.home_subscription_expires_in_days_standalone -> if (quantity == 1) {
                     "%1\$d day left"
                 } else {
                     "%1\$d days left"
                 }
+
                 else -> error("Unexpected plurals resource: $resourceId")
             }
             return value.formatWith(arguments)

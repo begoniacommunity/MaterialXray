@@ -234,10 +234,12 @@ class RootShell(
                     closeInternal()
                     return Result(-1, outputLines.joinToString("\n"), "Root command timed out after ${timeoutMs}ms: $command")
                 }
+
                 StreamEvent.Closed -> {
                     closeInternal()
                     return Result(-1, outputLines.joinToString("\n"), "Root shell closed while running: $command")
                 }
+
                 is StreamEvent.Line -> when {
                     event.value == marker -> commandFinished = true
                     event.value.startsWith(exitMarker) -> exitCode = event.value.removePrefix(exitMarker).toIntOrNull() ?: -1
@@ -256,6 +258,7 @@ class RootShell(
                         closeInternal()
                         return Result(-1, outputLines.joinToString("\n"), "Root shell stderr closed while running: $command")
                     }
+
                     is StreamEvent.Line -> if (event.value == errorMarker) {
                         errorFinished = true
                     } else {
@@ -274,10 +277,12 @@ class RootShell(
                     closeInternal()
                     return Result(-1, outputLines.joinToString("\n"), "Root command stderr timed out after ${timeoutMs}ms: $command")
                 }
+
                 StreamEvent.Closed -> {
                     closeInternal()
                     return Result(-1, outputLines.joinToString("\n"), "Root shell stderr closed while running: $command")
                 }
+
                 is StreamEvent.Line -> if (event.value == errorMarker) {
                     errorFinished = true
                 } else {

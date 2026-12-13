@@ -186,8 +186,10 @@ class RoutingViewModel(
     fun onProviderGeoDataNoticeClick() {
         when (providerGeoDataNotice.value) {
             ProviderGeoDataNotice.CompatibilityMode -> providerGeoDataManager.refreshInBackground(force = true)
+
             ProviderGeoDataNotice.ReadyToApply ->
                 routingChangeManager.requestActiveConnectionUpdate(PendingRoutingChange.XRAY_ROUTING)
+
             ProviderGeoDataNotice.Downloading, null -> Unit
         }
     }

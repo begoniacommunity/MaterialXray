@@ -44,5 +44,8 @@ style:
     active: false
   ReturnCount:
     active: false
+  # Shell commands and regexes use $ and \n heavily; raw strings make those harder to read, not easier.
+  StringShouldBeRawString:
+    active: false
   UnusedPrivateFunction:
     ignoreAnnotated: ['Preview']

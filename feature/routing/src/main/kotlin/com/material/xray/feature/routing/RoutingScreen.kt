@@ -203,11 +203,17 @@ fun RoutingScreen(
                     ),
                 )
             }
+
             RoutingRuleAction.EnableAll -> viewModel.setAllRulesEnabled(true)
+
             RoutingRuleAction.DisableAll -> viewModel.setAllRulesEnabled(false)
+
             RoutingRuleAction.ResetToDefault -> confirmResetToDefault = true
+
             is RoutingRuleAction.Edit -> onEditRule(EditableRoutingRule(rule = action.rule, isNew = false))
+
             is RoutingRuleAction.Toggle -> viewModel.updateRule(action.rule.copy(enabled = action.enabled))
+
             is RoutingRuleAction.Delete -> {
                 rulesToRemove = action.ruleIds
             }
@@ -217,6 +223,7 @@ fun RoutingScreen(
     fun applyProviderRuleAction(action: ProviderRoutingRuleAction) {
         when (action) {
             is ProviderRoutingRuleAction.ToggleProfile -> viewModel.setProfileRuleEnabled(action.rule, action.enabled)
+
             is ProviderRoutingRuleAction.ToggleSubscription ->
                 viewModel.updateSubscriptionRule(action.rule.copy(enabled = action.enabled))
         }
@@ -835,8 +842,10 @@ internal fun ProviderGeoDataBanner(
     }
     val (message, action) = when (notice) {
         ProviderGeoDataNotice.Downloading -> R.string.routing_provider_geodata_downloading to null
+
         ProviderGeoDataNotice.CompatibilityMode ->
             R.string.routing_provider_geodata_compatibility to R.string.routing_provider_geodata_retry
+
         ProviderGeoDataNotice.ReadyToApply ->
             R.string.routing_provider_geodata_ready to R.string.routing_provider_geodata_apply
     }
@@ -861,11 +870,13 @@ internal fun ProviderGeoDataBanner(
                     strokeWidth = 2.dp,
                     color = contentColor,
                 )
+
                 ProviderGeoDataNotice.CompatibilityMode -> Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )
+
                 ProviderGeoDataNotice.ReadyToApply -> Icon(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = null,

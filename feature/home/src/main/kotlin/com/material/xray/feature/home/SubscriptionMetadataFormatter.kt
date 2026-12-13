@@ -126,13 +126,17 @@ private fun SubscriptionTrafficUiState.detailText(
             R.string.home_subscription_downloaded_expired,
             downloadedSize,
         )
+
         downloadedSize != null && expiry != null -> text.getString(
             R.string.home_subscription_downloaded_with_expiry,
             downloadedSize,
             expiry.inlineText,
         )
+
         downloadedSize != null -> downloadText
+
         expiry != null -> expiry.standaloneText
+
         else -> null
     }
 }
@@ -279,12 +283,14 @@ private fun formatAutoUpdateIntervalSeconds(seconds: Int, text: SubscriptionMeta
 
 private fun formatAutoUpdateInterval(intervalHours: Int, text: SubscriptionMetadataText): String = when (intervalHours) {
     0 -> text.getString(R.string.home_auto_update_manual)
+
     in 24..Int.MAX_VALUE -> if (intervalHours % 24 == 0) {
         val days = intervalHours / 24
         text.getQuantityString(R.plurals.home_auto_update_every_days, days, days)
     } else {
         text.getQuantityString(R.plurals.home_auto_update_every_hours, intervalHours, intervalHours)
     }
+
     else -> text.getQuantityString(
         R.plurals.home_auto_update_every_hours,
         intervalHours,
@@ -334,7 +340,7 @@ private fun parseBasicDateExpireInstant(value: Long, zoneId: ZoneId): Instant? =
 
 private fun formatGigabyteCount(bytes: Long, text: SubscriptionMetadataText): String {
     val value = bytes.coerceAtLeast(0).toDouble() / BYTES_PER_GB
-    val fractionDigits = if (value == 0.0 || value >= 10.0 && value % 1.0 == 0.0) 0 else 1
+    val fractionDigits = if (value == 0.0 || (value >= 10.0 && value % 1.0 == 0.0)) 0 else 1
     val formatted = NumberFormat.getNumberInstance(text.locale).apply {
         minimumFractionDigits = fractionDigits
         maximumFractionDigits = fractionDigits

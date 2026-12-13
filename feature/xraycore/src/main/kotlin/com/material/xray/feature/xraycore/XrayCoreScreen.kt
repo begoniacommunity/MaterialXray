@@ -436,10 +436,14 @@ private fun coreEntries(state: XrayCoreState, releases: List<XrayCoreRelease>): 
 @Composable
 private fun releasesNote(canDownload: Boolean, releases: XrayCoreReleasesState): Pair<String, Boolean>? = when {
     !canDownload -> stringResource(R.string.settings_xray_core_releases_unavailable) to false
+
     releases is XrayCoreReleasesState.Failed -> failureText(releases.failure) to true
+
     releases is XrayCoreReleasesState.Loaded && releases.failure != null -> failureText(releases.failure) to true
+
     releases is XrayCoreReleasesState.Loaded && releases.releases.isEmpty() ->
         stringResource(R.string.settings_xray_core_releases_empty) to false
+
     else -> null
 }
 
@@ -526,6 +530,7 @@ private fun CoreEntryRow(
                             Icon(painterResource(R.drawable.delete_24px), contentDescription = label)
                         }
                     }
+
                     release != null && installed == null -> {
                         val label = stringResource(R.string.settings_xray_core_release_install, versionLabel(release.tag))
                         TooltipIconButton(tooltip = label, onClick = { onInstall(release) }, enabled = !state.isBusy) {
@@ -548,6 +553,7 @@ private fun EntryStatus(entry: CoreEntry) {
                 MaterialTheme.colorScheme.secondaryContainer,
                 MaterialTheme.colorScheme.onSecondaryContainer,
             )
+
             installed != null -> StatusChip(
                 stringResource(
                     if (installed.source == XrayCoreSource.Release) {

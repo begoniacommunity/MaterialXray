@@ -811,11 +811,13 @@ private fun RouteOptionRow(
 
 private fun AppRouteText.resolve(context: Context): String = when (this) {
     is AppRouteText.Resource -> context.getString(resourceId, *arguments.toTypedArray())
+
     is AppRouteText.PluralResource -> context.resources.getQuantityString(
         resourceId,
         quantity,
         *arguments.toTypedArray(),
     )
+
     is AppRouteText.Raw -> value
 }
 

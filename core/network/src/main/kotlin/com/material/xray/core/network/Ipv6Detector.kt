@@ -203,6 +203,7 @@ class Ipv6Detector(
             .filterValues { it.isNotEmpty() }
         val probeServer = when {
             ipv6Hosts.isNotEmpty() -> resolution.server
+
             // Pinned servers had one address swapped in; prefer an IPv6 one.
             else -> resolution.candidates.firstOrNull { ':' in it }
                 ?.let { resolution.server.copy(address = it) }

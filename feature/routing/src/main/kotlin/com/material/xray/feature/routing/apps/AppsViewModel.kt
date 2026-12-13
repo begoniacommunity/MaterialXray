@@ -489,14 +489,19 @@ class AppsViewModel(
                 AppRouteAssignment(AppRouteMode.Direct),
                 AppRouteAssignment(AppRouteMode.Bypass),
                 -> DIRECT_ROUTE_OPTION
+
                 else -> DEFAULT_ROUTE_OPTION
             }
         }
         return when (val routeAssignment = assignment.routeAssignment()) {
             AppRouteAssignment(AppRouteMode.Direct) -> DIRECT_ROUTE_OPTION
+
             AppRouteAssignment(AppRouteMode.Bypass) -> BYPASS_ROUTE_OPTION
+
             AppRouteAssignment(AppRouteMode.DefaultOutbound) -> INHERIT_ROUTE_OPTION
+
             AppRouteAssignment(AppRouteMode.DefaultSelected) -> DEFAULT_ROUTE_OPTION
+
             else -> {
                 val serverId = routeAssignment.serverId ?: return DEFAULT_ROUTE_OPTION
                 serverOptionsById[serverId] ?: AppRouteOption(
@@ -519,7 +524,9 @@ class AppsViewModel(
                 quantity = outboundCount,
                 arguments = listOf(outboundCount),
             )
+
             config != null -> AppRouteText.Raw(config.endpointSummary())
+
             else -> AppRouteText.Resource(
                 R.string.apps_server_endpoint_unknown,
                 listOf(protocol.lowercase(java.util.Locale.ROOT)),

@@ -128,6 +128,7 @@ class SettingsRuntimeManager(
                     LogSource.APP,
                     "TPROXY compatibility: supported (ipv6=${result.ipv6})",
                 )
+
                 is TproxyCompatibility.Unsupported -> {
                     val details = result.details
                         ?.replace(Regex("\\s+"), " ")
@@ -141,6 +142,7 @@ class SettingsRuntimeManager(
                     )
                     demoteTproxyBackend(result)
                 }
+
                 TproxyCompatibility.Checking,
                 TproxyCompatibility.Unknown,
                 -> log.append(LogSource.APP, "TPROXY compatibility check returned $result")

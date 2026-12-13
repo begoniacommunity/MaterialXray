@@ -1525,7 +1525,9 @@ private fun tproxyCompatibilitySupportingText(compatibility: TproxyCompatibility
     TproxyCompatibility.Unknown,
     TproxyCompatibility.Checking,
     -> null
+
     is TproxyCompatibility.Supported -> null
+
     is TproxyCompatibility.Unsupported -> stringResource(R.string.settings_tproxy_unsupported)
 }
 
@@ -1626,6 +1628,7 @@ private fun NotificationSettingsSection(
                         showAccessDialog = false
                         when (access) {
                             NotificationAccess.Available -> Unit
+
                             NotificationAccess.Requestable,
                             NotificationAccess.Rationale,
                             -> permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1679,8 +1682,11 @@ internal fun resolveNotificationAccess(
     !permissionRequired || permissionGranted -> {
         if (notificationsEnabled) NotificationAccess.Available else NotificationAccess.SystemSettings
     }
+
     shouldShowRationale -> NotificationAccess.Rationale
+
     permissionRequested -> NotificationAccess.SystemSettings
+
     else -> NotificationAccess.Requestable
 }
 
@@ -2086,11 +2092,13 @@ private fun GeoDataDownloadStatus(progress: GeoDataDownloadProgress?) {
     val totalBytes = progress?.totalBytes
     val text = when {
         progress == null -> stringResource(R.string.settings_updating)
+
         totalBytes != null && totalBytes > 0L -> stringResource(
             R.string.settings_geodata_download_progress_with_total,
             Formatter.formatShortFileSize(context, progress.bytesDownloaded),
             Formatter.formatShortFileSize(context, totalBytes),
         )
+
         else -> stringResource(
             R.string.settings_geodata_download_progress,
             Formatter.formatShortFileSize(context, progress.bytesDownloaded),
@@ -2161,34 +2169,42 @@ private fun SettingsActionRow(
 @Composable
 private fun appUpdateCheckDescription(status: AppUpdateCheckStatus): String = when (status) {
     AppUpdateCheckStatus.Starting -> stringResource(R.string.settings_update_check_starting)
+
     is AppUpdateCheckStatus.Fetching -> stringResource(R.string.settings_update_check_fetching, status.url)
+
     is AppUpdateCheckStatus.RetryingAfterHttpError -> stringResource(
         R.string.settings_update_check_retry_http,
         status.url,
         status.statusCode,
         status.nextUrl,
     )
+
     is AppUpdateCheckStatus.RetryingAfterConnectionFailure -> stringResource(
         R.string.settings_update_check_retry_connection,
         status.url,
         status.nextUrl,
     )
+
     is AppUpdateCheckStatus.RetryingAfterInvalidResponse -> stringResource(
         R.string.settings_update_check_retry_invalid_response,
         status.url,
         status.statusCode,
         status.nextUrl,
     )
+
     is AppUpdateCheckStatus.ReleaseReceived -> stringResource(
         R.string.settings_update_check_comparing,
         status.url,
         status.statusCode,
     )
+
     AppUpdateCheckStatus.UpToDate -> stringResource(R.string.settings_update_check_up_to_date)
+
     is AppUpdateCheckStatus.UpdateAvailable -> stringResource(
         R.string.settings_update_check_available,
         status.version,
     )
+
     AppUpdateCheckStatus.Failed -> stringResource(R.string.settings_update_check_failed)
 }
 

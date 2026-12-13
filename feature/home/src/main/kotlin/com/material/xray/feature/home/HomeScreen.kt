@@ -402,6 +402,7 @@ fun HomeScreen(
             // Not loaded yet. The splash screen normally covers this state on cold start; if
             // loading is unusually slow, a blank list beats a misleading empty-state card.
             subscriptions == null -> Unit
+
             subscriptions.isEmpty() -> item {
                 EmptySubscriptionsCard(
                     addFocusRequester = addSubscriptionFocusRequester,
@@ -410,6 +411,7 @@ fun HomeScreen(
                     onAddManually = { showAddDialog = true },
                 )
             }
+
             else -> {
                 items(
                     items = subscriptions,
@@ -1203,7 +1205,7 @@ private fun buildConnectionUiState(
     val isInterfaceBusy = connectionState is ConnectionState.InterfaceBusy
     val isTransitioning = connectionState.isTransitioning()
     val selectedServerName = selectedServer?.name ?: stringResource(R.string.home_no_server_selected)
-    val stopLike = (isConnected || isWaitingForNetwork) && !alwaysOnVpn || isRestartRequired || isInterfaceBusy
+    val stopLike = ((isConnected || isWaitingForNetwork) && !alwaysOnVpn) || isRestartRequired || isInterfaceBusy
 
     return ConnectionUiState(
         isConnected = isConnected,
@@ -1454,6 +1456,7 @@ private fun ConnectionStatusText(
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
+
                     connectionState is ConnectionState.Connected -> CoreUptime(startTime = connectionState.startTime)
                 }
             }
@@ -1549,19 +1552,28 @@ private fun ConnectionButton(
 @Composable
 private fun connectionHeading(connectionState: ConnectionState, geoDataDownloadFraction: Float?): String = when (connectionState) {
     is ConnectionState.Connected -> stringResource(R.string.home_connection_connected)
+
     is ConnectionState.WaitingForNetwork -> stringResource(R.string.home_connection_waiting_for_network)
+
     is ConnectionState.Connecting -> stringResource(R.string.home_connection_connecting)
+
     ConnectionState.ApplyingRoutingChanges -> stringResource(R.string.home_connection_applying_routing)
+
     ConnectionState.UpdatingRoutingData -> geoDataDownloadFraction?.let { fraction ->
         stringResource(
             R.string.home_connection_updating_routing_percent,
             (fraction * 100).roundToInt(),
         )
     } ?: stringResource(R.string.home_connection_updating_routing)
+
     is ConnectionState.RestartRequired -> stringResource(R.string.home_connection_restart_required)
+
     is ConnectionState.InterfaceBusy -> stringResource(R.string.home_connection_interface_busy)
+
     is ConnectionState.Disconnecting -> stringResource(R.string.home_connection_disconnecting)
+
     is ConnectionState.Error -> stringResource(R.string.home_connection_error)
+
     ConnectionState.Disconnected -> stringResource(R.string.home_connection_disconnected)
 }
 
@@ -1582,7 +1594,9 @@ private fun rememberConnectionChangeHaptic(connectionState: ConnectionState): ()
     LaunchedEffect(connectionState) {
         when {
             !arm.pending -> Unit
+
             connectionState.isTransitioning() -> arm.transitioned = true
+
             arm.transitioned -> {
                 when (connectionState) {
                     is ConnectionState.Connected -> HapticFeedbackType.ToggleOn
@@ -1756,8 +1770,11 @@ private fun ConnectionUiState.handleClick(
         } catch (_: ActivityNotFoundException) {
             disconnect()
         }
+
         isConnected || isWaitingForNetwork -> disconnect()
+
         !isTransitioning && needsVpnConsent -> connectVpn()
+
         !isTransitioning -> connectRoot()
     }
 }
@@ -1875,13 +1892,19 @@ private fun AppUpdateBanner(
 @Composable
 private fun appUpdateInstallProgressText(progress: AppUpdateInstallProgress): String = when (progress.stage) {
     AppUpdateInstallStage.ResolvingRelease -> stringResource(R.string.home_app_update_progress_resolving)
+
     AppUpdateInstallStage.Connecting -> stringResource(R.string.home_app_update_progress_connecting)
+
     AppUpdateInstallStage.Downloading -> progress.fraction?.let { fraction ->
         stringResource(R.string.home_app_update_progress_downloading_percent, (fraction * 100).roundToInt())
     } ?: stringResource(R.string.home_app_update_progress_downloading)
+
     AppUpdateInstallStage.Verifying -> stringResource(R.string.home_app_update_progress_verifying)
+
     AppUpdateInstallStage.PreparingInstallation -> stringResource(R.string.home_app_update_progress_preparing)
+
     AppUpdateInstallStage.OpeningInstaller -> stringResource(R.string.home_app_update_progress_opening_installer)
+
     AppUpdateInstallStage.InstallingWithRoot -> stringResource(R.string.home_app_update_progress_installing_root)
 }
 

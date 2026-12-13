@@ -66,9 +66,11 @@ class ConnectionRuntimeManager(
                     XrayService.restoreStatus(context)
                 }
             }
+
             RuntimeDetection.RecordedRootRuntime -> {
                 if (stateCoordinator.markRestoringRecordedRuntime()) XrayService.restoreStatus(context)
             }
+
             null -> stateCoordinator.reconcileDetectedState(null)
         }
     }
@@ -102,8 +104,7 @@ class ConnectionRuntimeManager(
         // A TPROXY runtime has no network interface to observe, so there is nothing this process can
         // check. Report it as unverified rather than inventing a connection from the record.
         val tproxyRecorded = persistedState?.transitionGuard != null ||
-            persistedState?.rootConnectionBackend == RootConnectionBackend.Tproxy &&
-            persistedState.tproxy != null
+            (persistedState?.rootConnectionBackend == RootConnectionBackend.Tproxy && persistedState.tproxy != null)
         if (tproxyRecorded) return@withContext RuntimeDetection.RecordedRootRuntime
 
         if (!TunInterfaceDetector.isInterfaceUp(activeTunName)) return@withContext null

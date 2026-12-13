@@ -29,10 +29,12 @@ internal fun buildXrayApiChannel(endpoint: XrayApiEndpoint, localSockets: LocalS
             OkHttpChannelBuilder
                 .forTarget(UNUSED_XRAY_API_GRPC_TARGET, credentials)
                 .socketFactory(localSockets.abstractSocketFactory(endpoint.name))
+
         is XrayApiEndpoint.FileSystemUnixSocket ->
             OkHttpChannelBuilder
                 .forTarget(UNUSED_XRAY_API_GRPC_TARGET, credentials)
                 .socketFactory(localSockets.fileSystemSocketFactory(endpoint.path))
+
         is XrayApiEndpoint.LoopbackTcp ->
             OkHttpChannelBuilder
                 .forAddress(XRAY_API_LOOPBACK_ADDRESS, endpoint.port, credentials)

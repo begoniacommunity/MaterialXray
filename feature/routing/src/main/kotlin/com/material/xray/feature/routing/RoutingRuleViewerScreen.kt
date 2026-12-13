@@ -118,9 +118,11 @@ private fun RuleSummary(request: RoutingRuleViewerRequest) {
         RoutingRuleViewerTargetKind.Outbound -> request.targetTag?.let {
             stringResource(R.string.routing_rule_target_outbound, it)
         }
+
         RoutingRuleViewerTargetKind.Balancer -> request.targetTag?.let {
             stringResource(R.string.routing_rule_target_balancer, it)
         }
+
         null -> null
     }
     Surface(

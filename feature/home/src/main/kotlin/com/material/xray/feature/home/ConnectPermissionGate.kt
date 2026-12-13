@@ -85,7 +85,9 @@ internal fun rememberConnectPermissionGate(onConnect: () -> Unit, onConsentUnava
         val consent = if (needsVpn) VpnService.prepare(context) else null
         when {
             consent != null -> requestConsent(consent)
+
             notificationsAskable(context) -> notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+
             else -> {
                 dismiss()
                 onConnect()

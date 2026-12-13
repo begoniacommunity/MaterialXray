@@ -73,7 +73,9 @@ internal fun BalancerHeader(state: ActiveBalancerState) {
                     0 -> stringResource(
                         if (state.isLoading) R.string.home_balancer_loading else R.string.home_balancer_unavailable,
                     )
+
                     1 -> state.servers.first().title
+
                     else -> pluralStringResource(
                         R.plurals.home_balancer_server_count,
                         state.servers.size,

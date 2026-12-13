@@ -173,6 +173,7 @@ class ServerLatencyTester(
                     dnsServers = mergeDnsServerSettings(dnsServers, domesticDnsServers),
                     allowIpv6 = allowIpv6,
                 ).toResult(PingMethod.Httping)
+
                 PingMethod.Tcping -> measureTcpConnect(server.address, server.port).toResult(PingMethod.Tcping)
             }
         } ?: LatencyProbeResult(latencyMs = -1, method = method, failure = "Timed out after $TEST_TIMEOUT_MS ms")

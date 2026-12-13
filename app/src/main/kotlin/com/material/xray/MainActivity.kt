@@ -120,12 +120,14 @@ class MainActivity : AppCompatActivity() {
                         DatabaseReadiness.Checking -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
+
                         DatabaseReadiness.Failed -> DatabaseRecoveryScreen(
                             resetFailed = resetFailed,
                             resetting = resetting,
                             onRetry = ::retryDatabaseOpen,
                             onReset = ::clearAppData,
                         )
+
                         DatabaseReadiness.Ready -> {
                             val loadedSettingsDataState = requireNotNull(settingsDataState)
                             MainContent(loadedSettingsDataState)

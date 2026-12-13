@@ -132,6 +132,7 @@ internal fun LogEntry.severity(): LogSeverity = when (source) {
         displayMessage.startsWith("[Warning]") -> LogSeverity.WARNING
         else -> LogSeverity.NORMAL
     }
+
     LogSource.APP -> if (message.startsWith("ERROR:", ignoreCase = true) || message.contains("fail", ignoreCase = true)) {
         LogSeverity.ERROR
     } else {

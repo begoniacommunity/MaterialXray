@@ -21,6 +21,7 @@ import org.koin.core.annotation.Singleton
  */
 fun TproxyCompatibility.isConclusive(): Boolean = when (this) {
     is TproxyCompatibility.Supported -> true
+
     is TproxyCompatibility.Unsupported -> when (reason) {
         TproxyCompatibility.Reason.IptablesMangleUnavailable,
         TproxyCompatibility.Reason.ProcessGroupUnavailable,
@@ -32,6 +33,7 @@ fun TproxyCompatibility.isConclusive(): Boolean = when (this) {
         TproxyCompatibility.Reason.TproxyIpv6Unavailable,
         TproxyCompatibility.Reason.PolicyRoutingUnavailable,
         -> true
+
         TproxyCompatibility.Reason.RootUnavailable,
         TproxyCompatibility.Reason.InitNetworkNamespaceUnavailable,
         TproxyCompatibility.Reason.RouteTableConflict,
@@ -40,6 +42,7 @@ fun TproxyCompatibility.isConclusive(): Boolean = when (this) {
         TproxyCompatibility.Reason.CommandTimedOut,
         -> false
     }
+
     TproxyCompatibility.Checking,
     TproxyCompatibility.Unknown,
     -> false
@@ -491,8 +494,10 @@ private const val TPROXY_CACHE_VERSION = "4"
 internal fun encodeCachedTproxyCompatibility(result: TproxyCompatibility): String? = when {
     result is TproxyCompatibility.Supported ->
         "$TPROXY_CACHE_VERSION|supported|${if (result.ipv6) 1 else 0}"
+
     result is TproxyCompatibility.Unsupported && result.isConclusive() ->
         "$TPROXY_CACHE_VERSION|unsupported|${result.reason.name}"
+
     else -> null
 }
 
@@ -505,11 +510,13 @@ internal fun decodeCachedTproxyCompatibility(encoded: String?): TproxyCompatibil
             "1" -> TproxyCompatibility.Supported(ipv6 = true)
             else -> null
         }
+
         "unsupported" ->
             TproxyCompatibility.Reason.entries
                 .firstOrNull { reason -> reason.name == fields[2] }
                 ?.let { reason -> TproxyCompatibility.Unsupported(reason) }
                 ?.takeIf { result -> result.isConclusive() }
+
         else -> null
     }
 }

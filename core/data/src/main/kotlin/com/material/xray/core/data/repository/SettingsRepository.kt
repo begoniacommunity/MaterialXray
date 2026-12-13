@@ -461,9 +461,9 @@ class SettingsRepository(
             xrayGoMaxProcs = XrayRuntimeSettings.normalizeXrayGoMaxProcs(prefs[XRAY_GOMAXPROCS]),
             tunMtu = XrayRuntimeSettings.normalizeTunMtu(prefs[TUN_MTU]),
             xrayMemoryRestartThresholdMiB =
-            XrayRuntimeSettings.normalizeXrayMemoryRestartThresholdMiB(prefs[XRAY_MEMORY_RESTART_THRESHOLD_MIB]),
+                XrayRuntimeSettings.normalizeXrayMemoryRestartThresholdMiB(prefs[XRAY_MEMORY_RESTART_THRESHOLD_MIB]),
             passiveHealthMonitoringEnabled =
-            prefs[PASSIVE_HEALTH_MONITORING_ENABLED] ?: DEFAULT_PASSIVE_HEALTH_MONITORING_ENABLED,
+                prefs[PASSIVE_HEALTH_MONITORING_ENABLED] ?: DEFAULT_PASSIVE_HEALTH_MONITORING_ENABLED,
             xrayLogLevel = resolveXrayLogLevel(prefs[XRAY_LOG_LEVEL], prefs[LAST_XRAY_LOG_LEVEL]),
             defaultOutbound = XrayOutbound.fromTag(prefs[DEFAULT_OUTBOUND]),
             launcherIcon = LauncherIcon.fromValue(prefs[LAUNCHER_ICON]),
@@ -474,8 +474,8 @@ class SettingsRepository(
             routeMxrayTrafficThroughXray = prefs[ROUTE_MXRAY_TRAFFIC_THROUGH_XRAY] ?: true,
             notificationSettings = NotificationSettings(
                 updateIntervalMs =
-                (prefs[NOTIFICATION_UPDATE_INTERVAL_MS] ?: NotificationSettings.DEFAULT_UPDATE_INTERVAL_MS)
-                    .coerceIn(NotificationSettings.MIN_UPDATE_INTERVAL_MS, NotificationSettings.MAX_UPDATE_INTERVAL_MS),
+                    (prefs[NOTIFICATION_UPDATE_INTERVAL_MS] ?: NotificationSettings.DEFAULT_UPDATE_INTERVAL_MS)
+                        .coerceIn(NotificationSettings.MIN_UPDATE_INTERVAL_MS, NotificationSettings.MAX_UPDATE_INTERVAL_MS),
                 style = NotificationStyle.fromValue(prefs[NOTIFICATION_STYLE]),
                 showTrafficSpeed = prefs[NOTIFICATION_SHOW_TRAFFIC_SPEED] ?: true,
                 showRamUsage = prefs[NOTIFICATION_SHOW_RAM_USAGE] ?: false,
@@ -813,12 +813,14 @@ class SettingsRepository(
                 prefs[DELETED_DEFAULT_ROUTING_RULE_IDS] = deletedDefaultRuleIds(ordered)
                 prefs.remove(ROUTING_RULE_STATES)
             }
+
             RoutingRuleScope.Subscription -> {
                 val current = decodeProviderRoutingRules(prefs[PROVIDER_ROUTING_RULES], prefs[PROVIDER_ROUTING_RULES_VERSION])
                 prefs[PROVIDER_ROUTING_RULES] = encodeRoutingRules(current.reorderedBy(ids, RoutingRule::id))
                 prefs[PROVIDER_ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
                 prefs[ROUTING_POLICY_CONTROL] = RoutingPolicyControl.User.value
             }
+
             RoutingRuleScope.Profile -> Unit
         }
     }

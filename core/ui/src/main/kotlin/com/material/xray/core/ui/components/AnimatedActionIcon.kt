@@ -47,6 +47,7 @@ fun AnimatedActionIcon(
     LaunchedEffect(loading, feedback) {
         when {
             loading -> target = ActionIconState.Loading
+
             feedback != null && feedback !== lastFeedback -> {
                 lastFeedback = feedback
                 val remainingMs = FEEDBACK_DURATION_MS - (System.nanoTime() - feedback.completedAtNanos) / 1_000_000L
@@ -56,6 +57,7 @@ fun AnimatedActionIcon(
                 }
                 target = ActionIconState.Idle
             }
+
             else -> target = ActionIconState.Idle
         }
     }
@@ -78,13 +80,16 @@ fun AnimatedActionIcon(
     ) {
         when (displayed) {
             ActionIconState.Idle -> content()
+
             ActionIconState.Loading -> loadingContent()
+
             ActionIconState.Success -> Icon(
                 painterResource(R.drawable.check_24px),
                 contentDescription = stringResource(R.string.action_completed),
                 modifier = Modifier.size(24.dp),
                 tint = tint,
             )
+
             ActionIconState.Error -> Icon(
                 painterResource(R.drawable.error_24px),
                 contentDescription = stringResource(R.string.action_failed),

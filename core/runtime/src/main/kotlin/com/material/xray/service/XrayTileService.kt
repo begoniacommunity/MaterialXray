@@ -80,6 +80,7 @@ class XrayTileService(
         super.onClick()
         when (connectionStateCoordinator.state.value) {
             is ConnectionState.Connected if alwaysOnVpnState.active.value -> Unit
+
             is ConnectionState.Connected,
             is ConnectionState.WaitingForNetwork,
             -> {
@@ -92,11 +93,13 @@ class XrayTileService(
                     ),
                 )
             }
+
             is ConnectionState.Connecting,
             ConnectionState.ApplyingRoutingChanges,
             ConnectionState.UpdatingRoutingData,
             is ConnectionState.Disconnecting,
             -> Unit
+
             else -> scope.launch { connectSelectedServer() }
         }
     }

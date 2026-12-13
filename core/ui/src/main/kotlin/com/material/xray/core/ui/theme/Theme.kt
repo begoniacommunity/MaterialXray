@@ -30,7 +30,9 @@ fun MaterialXrayTheme(
                 dynamicLightColorScheme(context)
             }
         }
+
         darkTheme -> DefaultBlueDarkColorScheme
+
         else -> DefaultBlueLightColorScheme
     }
     MaterialTheme(colorScheme = colorScheme) {

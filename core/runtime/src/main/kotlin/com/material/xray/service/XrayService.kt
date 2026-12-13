@@ -534,6 +534,7 @@ class XrayService(
                     connectWithCurrentSettings(config)
                 }
             }
+
             ACTION_AUTO_CONNECT -> {
                 startAsForeground(
                     localizedString(R.string.app_name),
@@ -542,6 +543,7 @@ class XrayService(
                 )
                 launchConnectionCommand { autoConnect() }
             }
+
             ACTION_RECOVER_AFTER_PACKAGE_REPLACEMENT -> {
                 startAsForeground(
                     localizedString(R.string.app_name),
@@ -556,6 +558,7 @@ class XrayService(
                     }
                 }
             }
+
             ACTION_SWITCH_SERVER -> {
                 startAsForeground(
                     localizedString(R.string.app_name),
@@ -564,6 +567,7 @@ class XrayService(
                 )
                 requestReconfiguration(forceFull = false)
             }
+
             ACTION_DISCONNECT -> {
                 if (isRunningAlwaysOnVpn()) {
                     lastNotificationContent = null
@@ -572,16 +576,21 @@ class XrayService(
                     launchDisconnectCommand()
                 }
             }
+
             ACTION_FORCE_DISCONNECT -> launchDisconnectCommand()
+
             ACTION_RELOAD -> {
                 requestReconfiguration(forceFull = true)
             }
+
             ACTION_RELOAD_APP_ROUTING -> {
                 launchConnectionCommand { reloadAppRouting() }
             }
+
             ACTION_RELOAD_XRAY_ROUTING -> {
                 launchConnectionCommand { reloadXrayRouting() }
             }
+
             ACTION_RESTORE_STATUS -> {
                 startAsForeground(
                     localizedString(R.string.app_name),
@@ -596,6 +605,7 @@ class XrayService(
                     }
                 }
             }
+
             SERVICE_INTERFACE -> {
                 alwaysOnVpnState.update(true)
                 launchConnectionCommand { connectAlwaysOnVpn() }
@@ -714,7 +724,9 @@ class XrayService(
         } finally {
             val outcome = when (attemptOutcome) {
                 ConnectionAttemptOutcome.Connected -> ConnectionOutcome.Success
+
                 ConnectionAttemptOutcome.Failed -> ConnectionOutcome.Failure
+
                 ConnectionAttemptOutcome.WaitingForNetwork,
                 null,
                 -> ConnectionOutcome.Interrupted
@@ -821,8 +833,10 @@ class XrayService(
             when {
                 // Always-on VPN is Android asking for the tunnel, whatever the app's own switch says.
                 forceVpnService -> loaded.copy(deviceTunnel = true)
+
                 // Root only routes the tunnel, so without one there is no root runtime to start.
                 !loaded.deviceTunnel -> loaded.copy(useRootService = false)
+
                 else -> loaded
             }
         }
@@ -926,10 +940,12 @@ class XrayService(
             activePhysicalNetwork = currentPhysicalNetworkSnapshot()
             ConnectionAttemptOutcome.Connected
         }
+
         is ConnectionState.WaitingForNetwork -> {
             activePhysicalNetwork = null
             ConnectionAttemptOutcome.WaitingForNetwork
         }
+
         else -> {
             if (!useRootService) activePhysicalNetwork = null
             ConnectionAttemptOutcome.Failed
@@ -960,9 +976,11 @@ class XrayService(
                     return
                 }
             }
+
             mayHaveRootRuntime(rootModeConfigured, persistedStateResult, ::isRootShellAvailable) -> {
                 if (!connectionManager.ensureCleanRootRuntime()) return
             }
+
             else -> withContext(ioDispatcher) { stateFile.delete() }
         }
 
@@ -1363,6 +1381,7 @@ class XrayService(
                 startProcessWatchdog(state)
                 updateBalancerSelectionTracker()
             }
+
             else -> {
                 stopBalancerSelectionTracker()
                 stopProcessWatchdog()
@@ -2300,6 +2319,7 @@ class XrayService(
                 updateNotification()
                 NetworkRetargetResult.Done
             }
+
             PhysicalRouteUpdateResult.RequiresReconnect -> {
                 if (reason == PERIODIC_ROOT_ROUTE_VERIFICATION_REASON && !passiveHealthMonitoringEnabled) {
                     updateNotification()
@@ -2410,6 +2430,7 @@ class XrayService(
                     AppRouteAssignment(AppRouteMode.Direct),
                     AppRouteAssignment(AppRouteMode.Bypass),
                     -> true
+
                     else -> false
                 }
             }
@@ -2595,15 +2616,24 @@ class XrayService(
         }
         val text = overrideText ?: when (state) {
             is ConnectionState.Connected -> connectedNotificationText(state)
+
             is ConnectionState.WaitingForNetwork -> localizedString(R.string.notification_status_waiting_for_network)
+
             is ConnectionState.Connecting -> localizedString(R.string.notification_status_connecting)
+
             ConnectionState.ApplyingRoutingChanges ->
                 localizedString(R.string.notification_status_applying_routing_changes)
+
             ConnectionState.UpdatingRoutingData -> localizedString(R.string.notification_status_updating_routing_data)
+
             is ConnectionState.RestartRequired -> localizedString(R.string.notification_status_restart_required)
+
             is ConnectionState.InterfaceBusy -> localizedString(R.string.notification_status_interface_busy)
+
             is ConnectionState.Disconnecting -> localizedString(R.string.notification_status_disconnecting)
+
             is ConnectionState.Error -> localizedString(R.string.notification_status_error, state.message)
+
             ConnectionState.Disconnected -> return
         }
         val showDisconnectAction = state !is ConnectionState.Error && !alwaysOnVpnState.active.value
@@ -2653,10 +2683,12 @@ class XrayService(
     private fun connectedNotificationText(state: ConnectionState.Connected): String {
         val baseText = when {
             state.physicalInterface == VPN_SERVICE_INTERFACE_LABEL -> localizedString(R.string.notification_vpn_service_active)
+
             state.tunName == TPROXY_INTERFACE_LABEL -> localizedString(
                 R.string.notification_root_tproxy_active,
                 state.physicalInterface,
             )
+
             else -> localizedString(
                 R.string.notification_root_service_active,
                 state.tunName,
@@ -2696,6 +2728,7 @@ class XrayService(
                     localizedString(R.string.notification_traffic_expanded, proxy, direct)
                 }
             }
+
             NotificationField.RamUsage -> {
                 val ram = metrics.ramMb?.let(::formatMebibytes)
                     ?: localizedString(R.string.notification_metric_unavailable)
@@ -2705,16 +2738,19 @@ class XrayService(
                     localizedString(R.string.notification_ram_expanded, ram)
                 }
             }
+
             NotificationField.ConnectionCount -> {
                 val count = metrics.connectionCount
                 val formattedCount = count?.let { formatInteger(it.toLong()) }
                     ?: localizedString(R.string.notification_metric_unavailable)
                 when {
                     compact -> localizedString(R.string.notification_connections_compact, formattedCount)
+
                     count == null -> localizedString(
                         R.string.notification_connections_expanded_unavailable,
                         formattedCount,
                     )
+
                     else -> forAppLanguage().resources.getQuantityString(
                         R.plurals.notification_connections_expanded,
                         count,
@@ -2722,6 +2758,7 @@ class XrayService(
                     )
                 }
             }
+
             NotificationField.Ping -> {
                 val ping = metrics.pingMs?.let(::formatMilliseconds)
                     ?: localizedString(R.string.notification_metric_unavailable)
@@ -2731,6 +2768,7 @@ class XrayService(
                     localizedString(R.string.notification_ping_expanded, ping)
                 }
             }
+
             NotificationField.SessionTraffic -> {
                 val downloaded = formatNullableBytes(metrics.sessionDownlinkBytes)
                 val uploaded = formatNullableBytes(metrics.sessionUplinkBytes)
@@ -2740,6 +2778,7 @@ class XrayService(
                     localizedString(R.string.notification_session_expanded, downloaded, uploaded)
                 }
             }
+
             NotificationField.PinnedInterface -> localizedString(
                 if (compact) R.string.notification_pinned_interface_compact else R.string.notification_pinned_interface_expanded,
                 state.physicalInterface,

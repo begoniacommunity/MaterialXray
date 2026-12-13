@@ -146,10 +146,12 @@ class ConnectionLifecycle(
             onConnected()
             ConnectionAttemptOutcome.Connected
         }
+
         ConnectionAttemptOutcome.WaitingForNetwork -> {
             onWaitingForNetwork()
             ConnectionAttemptOutcome.WaitingForNetwork
         }
+
         ConnectionAttemptOutcome.Failed -> {
             onExhausted(currentFailure())
             ConnectionAttemptOutcome.Failed

@@ -290,9 +290,11 @@ private fun collectEndpoints(
         is JsonObject -> element.forEach { (name, value) ->
             collectEndpoints(value, hosts, ipv6Addresses, includeAddressFields, name)
         }
+
         is JsonArray -> element.forEach { value ->
             collectEndpoints(value, hosts, ipv6Addresses, includeAddressFields, fieldName)
         }
+
         is JsonPrimitive -> if (element.isString) {
             val endpoint = endpointAddress(fieldName, element.contentOrNull, includeAddressFields) ?: return
             when {

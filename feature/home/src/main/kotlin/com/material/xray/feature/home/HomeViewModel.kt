@@ -124,10 +124,8 @@ internal fun ProviderRoutingAvailability?.canApplyManually(
     selectedProvider: ProviderRoutingAvailability?,
 ): Boolean = this != null &&
     (
-        appRoutingProvided &&
-            (policy == RoutingPolicyControl.User || selectedProvider?.appRoutingProvided != true) ||
-            xrayRoutingProvided &&
-            (policy == RoutingPolicyControl.User || selectedProvider?.xrayRoutingProvided != true)
+        (appRoutingProvided && (policy == RoutingPolicyControl.User || selectedProvider?.appRoutingProvided != true)) ||
+            (xrayRoutingProvided && (policy == RoutingPolicyControl.User || selectedProvider?.xrayRoutingProvided != true))
         )
 
 internal data class HardwareIdConsentPrompt(val id: Long, val subscription: String)
@@ -764,9 +762,13 @@ class HomeViewModel(
         }
 
         is SocketTimeoutException -> context.localizedString(R.string.home_subscription_fetch_failed_timeout)
+
         is UnknownHostException -> context.localizedString(R.string.home_subscription_fetch_failed_dns)
+
         is SSLException -> context.localizedString(R.string.home_subscription_fetch_failed_tls)
+
         is ConnectException -> context.localizedString(R.string.home_subscription_fetch_failed_connection)
+
         else -> context.localizedString(R.string.home_subscription_fetch_failed_network)
     }
 

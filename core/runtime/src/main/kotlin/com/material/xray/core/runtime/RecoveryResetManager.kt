@@ -40,7 +40,9 @@ class RecoveryResetManager(
                 } else {
                     true
                 }
+
                 RootCleanupDecision.Required -> CleanupManager(context, rootShell).ensureCleanState()
+
                 // Without the saved marks and route tables, fallback cleanup cannot prove that
                 // root routing is gone. Keep the app data and require manual recovery.
                 RootCleanupDecision.Unsafe -> false
@@ -57,10 +59,12 @@ internal enum class RootCleanupDecision { None, Required, Unsafe }
 
 internal fun rootCleanupDecision(recorded: XrayStateReadResult): RootCleanupDecision = when (recorded) {
     XrayStateReadResult.Absent -> RootCleanupDecision.None
+
     is XrayStateReadResult.Present -> if (recorded.state.physicalInterface == VPN_SERVICE_INTERFACE_LABEL) {
         RootCleanupDecision.None
     } else {
         RootCleanupDecision.Required
     }
+
     XrayStateReadResult.Unreadable -> RootCleanupDecision.Unsafe
 }

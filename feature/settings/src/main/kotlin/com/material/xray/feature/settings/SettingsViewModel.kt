@@ -78,6 +78,7 @@ internal fun canClearGeoData(state: ConnectionState): Boolean = when (state) {
     ConnectionState.UpdatingRoutingData,
     ConnectionState.Disconnecting,
     -> false
+
     else -> true
 }
 

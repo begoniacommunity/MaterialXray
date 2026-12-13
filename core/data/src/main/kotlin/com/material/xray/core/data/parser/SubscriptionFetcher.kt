@@ -353,8 +353,11 @@ class SubscriptionFetcher(
             val code = statusCode ?: 0
             code in 400..499 && code != HTTP_REQUEST_TIMEOUT && code != HTTP_TOO_MANY_REQUESTS
         }
+
         this is SubscriptionFetchException -> true
+
         this is IOException -> false
+
         else -> true
     }
 
@@ -373,6 +376,7 @@ class SubscriptionFetcher(
             }
 
             isPlainTextContentType(contentType) -> parseLegacySubscription(trimmed)
+
             else -> parseBestEffortSubscription(trimmed)
         }
     }
@@ -801,6 +805,7 @@ class SubscriptionFetcher(
         }
 
         is JsonArray -> asSequence().mapNotNull { it.findFirstStringRecursive(name) }.firstOrNull()
+
         else -> null
     }
 

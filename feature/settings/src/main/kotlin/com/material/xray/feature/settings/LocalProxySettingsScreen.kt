@@ -177,6 +177,7 @@ private enum class LocalProxyField(@param:StringRes val label: Int) {
     val inputTransformation: InputTransformation
         get() = when (this) {
             Port -> InputTransformation.byValue { _, proposed -> proposed.filter(Char::isDigit).take(PORT_DIGITS) }
+
             Username, Password -> InputTransformation.byValue { _, proposed ->
                 proposed.filter { LocalProxySettings.isValidCredential(it.toString()) }.take(LocalProxySettings.MAX_CREDENTIAL_LENGTH)
             }

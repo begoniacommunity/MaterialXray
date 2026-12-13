@@ -207,6 +207,7 @@ class XrayHealthWatchdog(
                 LogSource.APP,
                 "Xray tunnel became available again after ${transition.consecutiveFailures} failed check(s)",
             )
+
             transition.consecutiveFailures == 1 -> log.append(
                 LogSource.APP,
                 "Xray tunnel is unavailable; verifying before recovery",
@@ -235,10 +236,12 @@ class XrayHealthWatchdog(
                 LogSource.APP,
                 "Local Xray API recovered after ${transition.consecutiveFailures} failed probe(s)",
             )
+
             transition.consecutiveFailures == 1 -> log.append(
                 LogSource.APP,
                 "Local Xray API did not respond; the core process is still alive",
             )
+
             transition.thresholdReached -> log.append(
                 LogSource.APP,
                 "Local Xray API is unresponsive after ${transition.consecutiveFailures} probes; " +

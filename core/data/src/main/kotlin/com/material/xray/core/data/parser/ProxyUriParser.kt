@@ -84,8 +84,11 @@ internal object SocksParser {
         val port = parsedEndpoint.port.takeIfValidPort() ?: return null
         val credentials = when {
             rawCredentials == null -> emptyList()
+
             credentialsAreDecoded -> rawCredentials.split(':', limit = 2)
+
             ':' in rawCredentials -> rawCredentials.split(':', limit = 2).map(::decodeUriComponentLeniently)
+
             else -> decodeLenientBase64ToUtf8(decodeUriComponentLeniently(rawCredentials))
                 ?.split(':', limit = 2)
                 .orEmpty()

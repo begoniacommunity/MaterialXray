@@ -51,7 +51,9 @@ class ServerLatencyMeasurer(
         val domesticDnsServers = settingsRepo.domesticDnsServers.first()
         val allowIpv6 = when (settingsRepo.ipv6Mode.first()) {
             Ipv6Mode.Off -> false
+
             Ipv6Mode.On -> true
+
             // Auto pings the way a session would connect: IPv6 only once it has been seen to work.
             Ipv6Mode.Auto -> ipv6Detector.knownVerdict(config)
         }

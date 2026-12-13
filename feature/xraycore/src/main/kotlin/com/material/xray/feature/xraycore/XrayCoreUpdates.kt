@@ -54,6 +54,7 @@ class XrayCoreUpdater(
             XrayCoreUpdateAction.Notify -> if (settings.notifiedTag != release.tag && notifier.showAvailable(release.tag)) {
                 settingsStore.update { it.copy(notifiedTag = release.tag) }
             }
+
             XrayCoreUpdateAction.Install -> {
                 val core = manager.installAndWait(release) ?: return
                 switcher.switchTo(core.id)

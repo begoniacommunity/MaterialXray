@@ -158,6 +158,7 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
             "com.miui.permcenter.autostart.AutoStartManagementActivity",
         ),
     )
+
     manufacturer.matchesOem("oppo", "realme", "oneplus") -> listOf(
         OemAutostartTarget("com.oplus.battery", "com.oplus.startupapp.view.StartupAppListActivity"),
         OemAutostartTarget(
@@ -171,6 +172,7 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
         OemAutostartTarget("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
         OemAutostartTarget("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"),
     )
+
     manufacturer.matchesOem("vivo", "iqoo") -> listOf(
         OemAutostartTarget(
             "com.vivo.permissionmanager",
@@ -179,6 +181,7 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
         OemAutostartTarget("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
         OemAutostartTarget("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
     )
+
     manufacturer.matchesOem("huawei", "honor") -> listOf(
         OemAutostartTarget(
             "com.hihonor.systemmanager",
@@ -197,6 +200,7 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
             "com.huawei.systemmanager.optimize.process.ProtectActivity",
         ),
     )
+
     manufacturer.matchesOem("asus") -> listOf(
         OemAutostartTarget("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"),
         OemAutostartTarget(
@@ -205,6 +209,7 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
             dataUri = "mobilemanager://function/entry/AutoStart",
         ),
     )
+
     manufacturer.matchesOem("samsung") -> listOf(
         OemAutostartTarget(
             packageName = "com.samsung.android.lool",
@@ -219,6 +224,7 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
         OemAutostartTarget("com.samsung.android.sm", "com.samsung.android.sm.ui.battery.BatteryActivity"),
         OemAutostartTarget("com.samsung.android.sm_cn", "com.samsung.android.sm.ui.battery.BatteryActivity"),
     )
+
     manufacturer.matchesOem("tecno", "infinix", "itel") -> listOf(
         OemAutostartTarget("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"),
         OemAutostartTarget(
@@ -226,21 +232,25 @@ internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget>
             "com.itel.autobootmanager.activity.AutoBootMgrActivity",
         ),
     )
+
     manufacturer.matchesOem("nokia", "hmd global") -> listOf(
         OemAutostartTarget(
             "com.evenwell.powersaving.g3",
             "com.evenwell.powersaving.g3.exception.PowerSaverExceptionActivity",
         ),
     )
+
     manufacturer.matchesOem("letv", "leeco", "lemobile") -> listOf(
         OemAutostartTarget("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"),
     )
+
     manufacturer.matchesOem("meizu") -> listOf(
         OemAutostartTarget(
             packageName = "com.meizu.safe",
             action = "com.meizu.safe.security.SHOW_APPSEC",
         ),
     )
+
     else -> emptyList()
 }
 

@@ -147,8 +147,11 @@ internal data class MirroredVpnRule(val firstUid: Int, val lastUid: Int, val tab
 
 internal fun subtractCidr(candidate: Cidr, exclusion: Cidr): List<Cidr> = when {
     candidate.isIpv6 != exclusion.isIpv6 -> listOf(candidate)
+
     exclusion.contains(candidate) -> emptyList()
+
     !candidate.contains(exclusion) -> listOf(candidate)
+
     else -> {
         val (lower, upper) = splitCidr(candidate)
         subtractCidr(lower, exclusion) + subtractCidr(upper, exclusion)

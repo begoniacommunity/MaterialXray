@@ -218,6 +218,7 @@ class ConnectionManager(
                         )
                     }
                 }
+
                 else -> null
             }
             val finalRuntimeSettings = if (dnsProxyActive && dnsProxy == null) {
@@ -1052,10 +1053,12 @@ class ConnectionManager(
 
     private suspend fun finishXrayApiReadiness(readiness: XrayApiReadiness): Boolean = when (readiness) {
         XrayApiReadiness.Ready -> true
+
         XrayApiReadiness.ProcessExited -> {
             fail(environment.describe(ConnectionError.XrayCrashed(readCrashReason())))
             false
         }
+
         XrayApiReadiness.TimedOut -> {
             fail(environment.describe(ConnectionError.XrayApiNotReady))
             false
@@ -1258,7 +1261,9 @@ class ConnectionManager(
             is XrayApiEndpoint.FileSystemUnixSocket,
             is XrayApiEndpoint.LoopbackTcp,
             -> configuredEndpoint
+
             is XrayApiEndpoint.UnixSocket -> return false
+
             null ->
                 state.xrayApiPort
                     ?.takeIf { it in 1..65_535 }

@@ -35,7 +35,9 @@ internal fun formatUpdateIntervalLabel(
     if (single != null) return string(single)
     val duration = when {
         seconds % 604800 == 0 -> quantity(R.plurals.update_duration_weeks, seconds / 604800)
+
         seconds % 86400 == 0 -> quantity(R.plurals.update_duration_days, seconds / 86400)
+
         else -> listOf(
             seconds / 3600 to R.plurals.update_duration_hours,
             seconds % 3600 / 60 to R.plurals.update_duration_minutes,

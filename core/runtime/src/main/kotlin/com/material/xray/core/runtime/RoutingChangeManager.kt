@@ -43,6 +43,7 @@ class RoutingChangeManager(
                     PendingRoutingChange.XRAY_CONFIG -> XrayService.reload(context)
                 }
             }
+
             ConnectionState.Disconnected,
             is ConnectionState.WaitingForNetwork,
             is ConnectionState.RestartRequired,
@@ -51,6 +52,7 @@ class RoutingChangeManager(
             -> {
                 pendingChanges.clear()
             }
+
             else -> Unit
         }
     }
@@ -85,7 +87,9 @@ internal fun combinePendingRoutingChanges(
     incoming: PendingRoutingChange,
 ): PendingRoutingChange = when {
     current == null || current == incoming -> incoming
+
     current == PendingRoutingChange.XRAY_CONFIG || incoming == PendingRoutingChange.XRAY_CONFIG ->
         PendingRoutingChange.XRAY_CONFIG
+
     else -> PendingRoutingChange.XRAY_CONFIG
 }
