@@ -33,9 +33,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -242,7 +241,7 @@ fun XrayCoreScreen(
                                 feedback = moreReleasesFeedback,
                                 modifier = Modifier.size(18.dp),
                             ) {
-                                Icon(Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.settings_xray_core_releases_more))
@@ -296,7 +295,7 @@ fun XrayCoreScreen(
     }
     if (showFileWarning) {
         AppAlertDialog(
-            icon = { Icon(Icons.Outlined.UploadFile, contentDescription = null) },
+            icon = { Icon(painter = painterResource(R.drawable.upload_file_24px), contentDescription = null) },
             onDismissRequest = { showFileWarning = false },
             title = { Text(stringResource(R.string.settings_xray_core_file_warning_title)) },
             text = {
@@ -647,7 +646,7 @@ private fun InstallFileRow(verifying: Boolean, feedback: ActionFeedback?, enable
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AnimatedActionIcon(loading = verifying, feedback = feedback, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) {
-            Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(painter = painterResource(R.drawable.upload_file_24px), contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Text(stringResource(R.string.settings_xray_core_install_file), color = MaterialTheme.colorScheme.primary)
     }

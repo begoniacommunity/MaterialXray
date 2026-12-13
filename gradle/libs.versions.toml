@@ -35,7 +35,7 @@ compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-compose-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+compose-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 compose-material3-adaptive = { group = "androidx.compose.material3.adaptive", name = "adaptive", version.ref = "compose-adaptive" }
 
 activity-compose = { group = "androidx.activity", name = "activity-compose", version = "1.13.0" }

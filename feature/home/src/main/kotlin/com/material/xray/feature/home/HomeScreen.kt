@@ -73,15 +73,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.NetworkPing
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -812,7 +805,7 @@ private fun VpnConsentUnavailableDialogHost(
                                     },
                                 ) {
                                     Icon(
-                                        Icons.Default.ContentCopy,
+                                        painter = painterResource(R.drawable.content_copy_24px),
                                         contentDescription = stringResource(R.string.home_vpn_consent_unavailable_copy),
                                     )
                                 }
@@ -1791,8 +1784,8 @@ private fun connectionActionIcon(
     isInterfaceBusy: Boolean,
 ): ImageVector = when {
     isStoppable && isAlwaysOnVpn -> ImageVector.vectorResource(R.drawable.check_24px)
-    isStoppable -> Icons.Default.Stop
-    isRestartRequired || isInterfaceBusy -> Icons.Default.RestartAlt
+    isStoppable -> ImageVector.vectorResource(R.drawable.stop_24px)
+    isRestartRequired || isInterfaceBusy -> ImageVector.vectorResource(R.drawable.restart_alt_24px)
     else -> Icons.Default.PlayArrow
 }
 
@@ -1845,7 +1838,7 @@ private fun AppUpdateBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.Default.SystemUpdate, contentDescription = null)
+            Icon(painter = painterResource(R.drawable.system_update_24px), contentDescription = null)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.home_app_update_title),
@@ -2468,7 +2461,7 @@ private fun SubscriptionHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Default.Speed,
+                    painter = painterResource(R.drawable.speed_24px),
                     contentDescription = stringResource(
                         R.string.home_subscription_test_content_description,
                         subscription.name,
@@ -2873,13 +2866,13 @@ private fun LatencyBadgeContent(
             horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LatencyValue(tcpingLatencyMs, PingMethod.Tcping, Icons.Outlined.NetworkPing, color)
+            LatencyValue(tcpingLatencyMs, PingMethod.Tcping, ImageVector.vectorResource(R.drawable.network_ping_24px), color)
             Text(
                 text = ",",
                 color = color,
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = (-0.25).sp),
             )
-            LatencyValue(httpingLatencyMs, PingMethod.Httping, Icons.Outlined.Dns, color)
+            LatencyValue(httpingLatencyMs, PingMethod.Httping, ImageVector.vectorResource(R.drawable.dns_24px), color)
         }
     } else {
         Text(

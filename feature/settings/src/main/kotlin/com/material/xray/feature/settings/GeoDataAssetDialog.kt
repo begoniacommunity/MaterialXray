@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -86,7 +84,7 @@ internal fun GeoDataAssetDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, contentDescription = null, modifier = Modifier.size(32.dp))
+                        Icon(painter = painterResource(R.drawable.insert_drive_file_24px), contentDescription = null, modifier = Modifier.size(32.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(asset.fileName, style = MaterialTheme.typography.bodyLarge)
                             Text(

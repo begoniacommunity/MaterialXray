@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -233,7 +232,7 @@ private fun TabIcon(tab: TopLevelKey) {
     when (tab) {
         HomeKey -> Icon(Icons.Default.Home, contentDescription = label)
         RoutingKey -> Icon(painter = painterResource(R.drawable.ic_arrow_split_24), contentDescription = label)
-        LogsKey -> Icon(Icons.AutoMirrored.Filled.Article, contentDescription = label)
+        LogsKey -> Icon(painter = painterResource(R.drawable.article_24px), contentDescription = label)
         SettingsKey -> Icon(Icons.Default.Settings, contentDescription = label)
     }
 }

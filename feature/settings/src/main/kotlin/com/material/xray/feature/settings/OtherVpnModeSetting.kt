@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.material.xray.core.model.OtherVpnMode
@@ -42,7 +41,7 @@ internal fun OtherVpnModeSetting(mode: OtherVpnMode, onModeChange: (OtherVpnMode
         } else {
             {
                 TooltipIconButton(tooltip = helpLabel, onClick = { explanationMode = mode }) {
-                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = helpLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(painter = painterResource(R.drawable.help_outline_24px), contentDescription = helpLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },

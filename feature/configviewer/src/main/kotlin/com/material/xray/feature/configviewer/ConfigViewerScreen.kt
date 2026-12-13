@@ -43,10 +43,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -214,7 +211,7 @@ fun ConfigViewerScreen(
                                     },
                                 ) {
                                     Icon(
-                                        Icons.Default.ContentCopy,
+                                        painter = painterResource(R.drawable.content_copy_24px),
                                         contentDescription = stringResource(R.string.config_viewer_copy),
                                         modifier = Modifier.size(24.dp),
                                     )
@@ -605,7 +602,7 @@ private fun EditFieldItem(field: EditField, draft: TextFieldState) {
             {
                 TooltipIconButton(tooltip = stringResource(if (revealed) R.string.config_viewer_hide_secret else R.string.config_viewer_reveal_secret), onClick = { revealed = !revealed }) {
                     Icon(
-                        imageVector = if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        painter = painterResource(if (revealed) R.drawable.visibility_off_24px else R.drawable.visibility_24px),
                         contentDescription = stringResource(
                             if (revealed) R.string.config_viewer_hide_secret else R.string.config_viewer_reveal_secret,
                         ),
@@ -771,7 +768,7 @@ private fun ParamRowItem(row: ParamRow) {
         if (row.isSecret) {
             TooltipIconButton(tooltip = stringResource(if (revealed) R.string.config_viewer_hide_secret else R.string.config_viewer_reveal_secret), onClick = { revealed = !revealed }, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    imageVector = if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    painter = painterResource(if (revealed) R.drawable.visibility_off_24px else R.drawable.visibility_24px),
                     contentDescription = stringResource(
                         if (revealed) R.string.config_viewer_hide_secret else R.string.config_viewer_reveal_secret,
                     ),

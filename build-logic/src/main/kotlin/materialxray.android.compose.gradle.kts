@@ -16,7 +16,7 @@ dependencies {
     "implementation"(libs.lib("compose-material3-adaptive"))
     "implementation"(libs.lib("compose-ui"))
     "implementation"(libs.lib("compose-ui-tooling-preview"))
-    "implementation"(libs.lib("compose-icons-extended"))
+    "implementation"(libs.lib("compose-icons-core"))
     "debugImplementation"(libs.lib("compose-ui-tooling"))
 
     "implementation"(platform(libs.lib("koin-bom")))
