@@ -62,8 +62,7 @@ internal class RawConfigTunInjector(
         val hasTunnelInbound = trafficInbounds.any { it is XrayInbound.Tun || it is XrayInbound.Tproxy }
         val effectiveSniffingMode = when {
             sniffingMode != SniffingMode.FakeDns -> sniffingMode
-            profileDns != null -> SniffingMode.RouteOnly
-            !hasTunnelInbound -> SniffingMode.Override
+            profileDns != null || !hasTunnelInbound -> SniffingMode.Override
             else -> SniffingMode.FakeDns
         }
         val fakeDnsEnabled = effectiveSniffingMode == SniffingMode.FakeDns
@@ -128,7 +127,6 @@ internal class RawConfigTunInjector(
         )
         original["stats"] = buildStatsConfig()
         original["policy"] = buildStatsPolicy(xrayBufferSizeKiB)
-        val hasRawNonLanIpRules = rawRouting.hasNonLanIpRules()
         original["routing"] = mergeRouting(
             generated = buildRouting(
                 routingRules = routingRules,
@@ -153,7 +151,6 @@ internal class RawConfigTunInjector(
                 systemDnsServers = systemDnsServers,
                 fakeDnsEnabled = fakeDnsEnabled,
                 dnsProxyInboundTags = dnsProxyInboundTags,
-                hasRawNonLanIpRules = hasRawNonLanIpRules,
             ),
             raw = rawRouting,
             dataInboundTags = dataInboundTags,
@@ -164,7 +161,6 @@ internal class RawConfigTunInjector(
             routingRules = routingRules,
             profileRoutingInsertIndex = profileRoutingInsertIndex,
             fakeDnsEnabled = fakeDnsEnabled,
-            hasRawNonLanIpRules = hasRawNonLanIpRules,
         )
 
         return json.encodeToString(JsonObject.serializer(), JsonObject(original))
@@ -181,7 +177,6 @@ internal class RawConfigTunInjector(
         routingRules: List<RoutingRule>,
         profileRoutingInsertIndex: Int,
         fakeDnsEnabled: Boolean,
-        hasRawNonLanIpRules: Boolean,
     ): JsonObject {
         // Keep MX app rules from capturing the profile resolver's own requests. DNS interception
         // still feeds Xray's DNS outbound, including the synthetic resolver used by Android VPN.
@@ -239,14 +234,7 @@ internal class RawConfigTunInjector(
                         ?: SubscriptionRouting.DEFAULT_DOMAIN_STRATEGY
                     put(
                         "domainStrategy",
-                        JsonPrimitive(
-                            effectiveRoutingDomainStrategy(
-                                domainStrategy = mergedStrategy,
-                                fakeDnsEnabled = true,
-                                routingRules = routingRules,
-                                hasRawNonLanIpRules = hasRawNonLanIpRules,
-                            ),
-                        ),
+                        JsonPrimitive(effectiveRoutingDomainStrategy(mergedStrategy, fakeDnsEnabled = true)),
                     )
                 }
                 put("rules", JsonArray(generatedRules.take(insertIndex) + profileRules.map { it.first } + generatedRules.drop(insertIndex).dropLast(fallbackCount) + fallbackRules.map { it.first } + generatedRules.takeLast(fallbackCount)))
@@ -299,20 +287,6 @@ internal class RawConfigTunInjector(
         add(OTHER_VPN_OUTBOUND_TAG)
         appProxyRoutes.filter { it.outboundTag != "proxy" }.forEach { add(it.outboundTag) }
     }
-
-    private fun JsonObject?.hasNonLanIpRules(): Boolean = (this?.get("rules") as? JsonArray)
-        ?.mapNotNull { it as? JsonObject }
-        ?.any { rule ->
-            val ips = when (val ipField = rule["ip"]) {
-                is JsonArray -> ipField.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                is JsonPrimitive -> listOfNotNull(ipField.contentOrNull)
-                else -> emptyList()
-            }
-            ips.any { ip ->
-                val trimmed = ip.trim()
-                trimmed.isNotEmpty() && !trimmed.equals("geoip:private", ignoreCase = true)
-            }
-        } == true
 
     private fun JsonObject?.defaultTcpRouteTarget(): XrayRouteTarget? = (this?.get("rules") as? JsonArray)
         ?.mapNotNull { it as? JsonObject }

@@ -44,9 +44,9 @@ class FakeDnsSettingsTest {
     }
 
     @Test
-    fun `parses sniffing modes with FakeDns default`() {
-        assertEquals(SniffingMode.FakeDns, SniffingMode.fromValue(null))
-        assertEquals(SniffingMode.FakeDns, SniffingMode.fromValue("unknown"))
+    fun `parses sniffing modes with Override default`() {
+        assertEquals(SniffingMode.Override, SniffingMode.fromValue(null))
+        assertEquals(SniffingMode.Override, SniffingMode.fromValue("unknown"))
         assertEquals(SniffingMode.FakeDns, SniffingMode.fromValue("fakedns"))
         assertEquals(SniffingMode.Override, SniffingMode.fromValue("override"))
         assertEquals(SniffingMode.RouteOnly, SniffingMode.fromValue("route_only"))

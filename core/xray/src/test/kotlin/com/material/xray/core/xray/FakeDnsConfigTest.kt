@@ -113,8 +113,8 @@ class FakeDnsConfigTest {
     }
 
     @Test
-    fun `FakeDns switches IPIfNonMatch to AsIs unless an enabled non-LAN IP rule exists`() {
-        val domainOnlyRules = listOf(
+    fun `FakeDns always uses AsIs domainStrategy while Override preserves configured strategy`() {
+        val rulesWithIp = listOf(
             RoutingRule(
                 id = "ads",
                 name = "Ads",
@@ -123,61 +123,48 @@ class FakeDnsConfigTest {
                 enabled = true,
             ),
             RoutingRule(
-                id = "disabled-ip",
-                name = "Disabled RU",
+                id = "ru-ip",
+                name = "RU",
                 ips = listOf("geoip:ru"),
-                outboundTag = "direct",
-                enabled = false,
-            ),
-            RoutingRule(
-                id = "private-ip",
-                name = "Private",
-                ips = listOf("geoip:private"),
                 outboundTag = "direct",
                 enabled = true,
             ),
         )
-        val downgraded = Json.parseToJsonElement(
+        val fakeDnsWithIpIfNonMatch = Json.parseToJsonElement(
             generator.generate(
                 server = server,
                 bypassLan = true,
-                routingRules = domainOnlyRules,
+                routingRules = rulesWithIp,
                 routingDomainStrategy = "IPIfNonMatch",
                 sniffingMode = SniffingMode.FakeDns,
             ),
         ).jsonObject
-        assertEquals("AsIs", downgraded.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
+        assertEquals("AsIs", fakeDnsWithIpIfNonMatch.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
 
-        val withIpRule = Json.parseToJsonElement(
+        val fakeDnsWithIpOnDemand = Json.parseToJsonElement(
             generator.generate(
                 server = server,
-                bypassLan = true,
-                routingRules = domainOnlyRules + RoutingRule(
-                    id = "ru-ip",
-                    name = "RU",
-                    ips = listOf("geoip:ru"),
-                    outboundTag = "direct",
-                    enabled = true,
-                ),
-                routingDomainStrategy = "IPIfNonMatch",
-                sniffingMode = SniffingMode.FakeDns,
-            ),
-        ).jsonObject
-        assertEquals("IPIfNonMatch", withIpRule.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
-
-        val ipOnDemand = Json.parseToJsonElement(
-            generator.generate(
-                server = server,
-                routingRules = domainOnlyRules,
+                routingRules = rulesWithIp,
                 routingDomainStrategy = "IPOnDemand",
                 sniffingMode = SniffingMode.FakeDns,
             ),
         ).jsonObject
-        assertEquals("IPOnDemand", ipOnDemand.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
+        assertEquals("AsIs", fakeDnsWithIpOnDemand.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
+
+        val overrideWithIp = Json.parseToJsonElement(
+            generator.generate(
+                server = server,
+                bypassLan = true,
+                routingRules = rulesWithIp,
+                routingDomainStrategy = "IPIfNonMatch",
+                sniffingMode = SniffingMode.Override,
+            ),
+        ).jsonObject
+        assertEquals("IPIfNonMatch", overrideWithIp.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
     }
 
     @Test
-    fun `raw config FakeDns respects preferProfileDns and raw IP rules`() {
+    fun `raw config FakeDns respects preferProfileDns and enforces AsIs when FakeDns is active`() {
         val rawWithProfileDns = server.copy(
             rawConfigJson = """
                 {
@@ -192,26 +179,9 @@ class FakeDnsConfigTest {
         ).jsonObject
         assertNull(profileDnsConfig["fakedns"])
         val profileSniffing = profileDnsConfig.getValue("inbounds").jsonArray.single().jsonObject.getValue("sniffing").jsonObject
-        assertTrue(profileSniffing.getValue("routeOnly").jsonPrimitive.boolean)
+        assertFalse("routeOnly" in profileSniffing)
         assertEquals(listOf("http", "tls", "quic"), profileSniffing.getValue("destOverride").jsonArray.map { it.jsonPrimitive.content })
         assertEquals("IPIfNonMatch", profileDnsConfig.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
-
-        val rawWithoutIpRules = server.copy(
-            rawConfigJson = """
-                {
-                  "outbounds": [{"tag": "proxy", "protocol": "vless", "settings": {}}],
-                  "routing": {
-                    "domainStrategy": "IPIfNonMatch",
-                    "rules": [{"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"}]
-                  }
-                }
-            """.trimIndent(),
-        )
-        val rawDowngraded = Json.parseToJsonElement(
-            generator.generate(rawWithoutIpRules, sniffingMode = SniffingMode.FakeDns),
-        ).jsonObject
-        assertNotNull(rawDowngraded["fakedns"])
-        assertEquals("AsIs", rawDowngraded.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
 
         val rawWithIpRule = server.copy(
             rawConfigJson = """
@@ -224,10 +194,11 @@ class FakeDnsConfigTest {
                 }
             """.trimIndent(),
         )
-        val rawPreserved = Json.parseToJsonElement(
+        val rawFakeDns = Json.parseToJsonElement(
             generator.generate(rawWithIpRule, sniffingMode = SniffingMode.FakeDns),
         ).jsonObject
-        assertEquals("IPIfNonMatch", rawPreserved.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
+        assertNotNull(rawFakeDns["fakedns"])
+        assertEquals("AsIs", rawFakeDns.getValue("routing").jsonObject.getValue("domainStrategy").jsonPrimitive.content)
     }
 
     @Test
@@ -290,7 +261,7 @@ class FakeDnsConfigTest {
         ).jsonObject
         val withoutSniffing = patchedWithout.getValue("inbounds").jsonArray.single().jsonObject
             .getValue("sniffing").jsonObject
-        assertTrue(withoutSniffing.getValue("routeOnly").jsonPrimitive.boolean)
+        assertFalse("routeOnly" in withoutSniffing)
         assertFalse("fakedns" in withoutSniffing.getValue("destOverride").jsonArray.map { it.jsonPrimitive.content })
     }
 }

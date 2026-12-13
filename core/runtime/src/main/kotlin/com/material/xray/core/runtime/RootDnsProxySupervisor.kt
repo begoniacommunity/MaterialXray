@@ -173,7 +173,7 @@ internal const val DNS_PROXY_EXECUTABLE_NAME = "libmxraydns.so"
  * Intentionally does NOT patch `allow domain <root_type> unix_stream_socket connectto`: doing so
  * would expose every socket owned by the root manager's domain (e.g. `magiskd`) to every app on
  * the device until reboot. On enforcing devices where the root domain rejects app `connectto`,
- * callers fall back cleanly to route-only sniffing instead.
+ * callers fall back cleanly to override sniffing instead.
  */
 internal fun dnsProxySocketAccessCommand(appContext: String): String = buildString {
     append("cls=/sys/fs/selinux/class/unix_stream_socket; ")

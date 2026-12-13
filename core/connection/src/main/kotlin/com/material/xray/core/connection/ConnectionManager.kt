@@ -180,8 +180,8 @@ class ConnectionManager(
                 runtimeSettings = effectiveRuntimeSettings,
                 appRoutingPlan = appRoutingPlan,
             )
-            val resolvedRuntimeSettings = if (dnsProxySetup is RootDnsProxySetup.FallbackToRouteOnly) {
-                effectiveRuntimeSettings.copy(sniffingMode = SniffingMode.RouteOnly)
+            val resolvedRuntimeSettings = if (dnsProxySetup is RootDnsProxySetup.FallbackToOverride) {
+                effectiveRuntimeSettings.copy(sniffingMode = SniffingMode.Override)
             } else {
                 effectiveRuntimeSettings
             }
@@ -203,7 +203,7 @@ class ConnectionManager(
                     val excludedPorts = tproxyPlan?.runtimeState?.groups?.map { it.port }?.toSet().orEmpty()
                     val allocatedPort = rootDnsProxy.allocatePort(excludedPorts)
                     if (allocatedPort == null) {
-                        log.append(LogSource.APP, "Could not allocate loopback UDP port for root FakeDNS; falling back to route-only sniffing")
+                        log.append(LogSource.APP, "Could not allocate loopback UDP port for root FakeDNS; falling back to override sniffing")
                         rootDnsProxy.stop(dnsProxySetup.pid)
                         null
                     } else {
@@ -221,7 +221,7 @@ class ConnectionManager(
                 else -> null
             }
             val finalRuntimeSettings = if (dnsProxyActive && dnsProxy == null) {
-                resolvedRuntimeSettings.copy(sniffingMode = SniffingMode.RouteOnly)
+                resolvedRuntimeSettings.copy(sniffingMode = SniffingMode.Override)
             } else {
                 resolvedRuntimeSettings
             }
@@ -451,8 +451,8 @@ class ConnectionManager(
             return RootDnsProxySetup.NotRequested
         }
         if (!rootDnsProxy.ensureAccess()) {
-            log.append(LogSource.APP, "Root FakeDNS unavailable (SELinux or helper denied); falling back to route-only sniffing")
-            return RootDnsProxySetup.FallbackToRouteOnly
+            log.append(LogSource.APP, "Root FakeDNS unavailable (SELinux or helper denied); falling back to override sniffing")
+            return RootDnsProxySetup.FallbackToOverride
         }
         val inactivePolicy = RootDnsProxyPolicy(
             active = false,
@@ -465,8 +465,8 @@ class ConnectionManager(
         )
         val pid = rootDnsProxy.start(inactivePolicy)
         if (pid <= 0) {
-            log.append(LogSource.APP, "Could not start root dnsproxyd proxy; falling back to route-only sniffing")
-            return RootDnsProxySetup.FallbackToRouteOnly
+            log.append(LogSource.APP, "Could not start root dnsproxyd proxy; falling back to override sniffing")
+            return RootDnsProxySetup.FallbackToOverride
         }
         log.append(LogSource.APP, "Root dnsproxyd proxy ready (PID $pid)")
         return RootDnsProxySetup.Started(pid = pid, inactivePolicy = inactivePolicy)
@@ -1611,7 +1611,7 @@ private data class ActiveRootDnsProxy(
 
 private sealed interface RootDnsProxySetup {
     data object NotRequested : RootDnsProxySetup
-    data object FallbackToRouteOnly : RootDnsProxySetup
+    data object FallbackToOverride : RootDnsProxySetup
     data class Started(val pid: Int, val inactivePolicy: RootDnsProxyPolicy) : RootDnsProxySetup
 }
 

@@ -61,7 +61,7 @@ class RootDnsProxyLifecycleTest {
     }
 
     @Test
-    fun `root FakeDNS gracefully falls back to route-only sniffing when dnsproxyd access is denied`() = runTest {
+    fun `root FakeDNS gracefully falls back to override sniffing when dnsproxyd access is denied`() = runTest {
         val dnsProxy = FakeRootDnsProxy(accessAllowed = false)
         val context = ConnectionManagerTest.createDnsProxyTestContext(dnsProxy)
         val settings = ConnectionManagerTest.runtimeSettings().copy(
@@ -79,11 +79,11 @@ class RootDnsProxyLifecycleTest {
         val writtenConfig = requireNotNull(context.readConfig())
         assertFalse(writtenConfig.contains("\"fakedns\""))
         assertFalse(writtenConfig.contains("\"mxray-dns-in\""))
-        assertTrue(writtenConfig.contains("\"routeOnly\":true"))
+        assertFalse(writtenConfig.contains("\"routeOnly\""))
     }
 
     @Test
-    fun `live Xray routing update requests restart when adding an IP rule changes FakeDNS effective domain strategy`() = runTest {
+    fun `live Xray routing update applies IP rule without restart while FakeDNS keeps AsIs strategy`() = runTest {
         val dnsProxy = FakeRootDnsProxy(allocatedPort = 53_530, startedPid = 888)
         val context = ConnectionManagerTest.createDnsProxyTestContext(dnsProxy)
         val initialSettings = ConnectionManagerTest.runtimeSettings().copy(
@@ -107,8 +107,9 @@ class RootDnsProxyLifecycleTest {
                 ),
             ),
         )
-        assertFalse(context.manager.applyXrayRoutingChanges(connected, updatedSettings))
-        assertEquals(0, context.routingUpdateCalls())
+        assertTrue(context.manager.applyXrayRoutingChanges(connected, updatedSettings))
+        assertEquals(1, context.routingUpdateCalls())
+        assertTrue(requireNotNull(context.readConfig()).contains("\"domainStrategy\":\"AsIs\""))
     }
 
     private class FakeRootDnsProxy(

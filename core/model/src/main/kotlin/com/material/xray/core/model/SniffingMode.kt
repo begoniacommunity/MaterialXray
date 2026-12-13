@@ -11,13 +11,13 @@ package com.material.xray.core.model
  *   outbound keeps the original destination IP.
  */
 enum class SniffingMode(val persistedValue: String) {
-    FakeDns("fakedns"),
     Override("override"),
     RouteOnly("route_only"),
+    FakeDns("fakedns"),
     ;
 
     companion object {
-        val default: SniffingMode = FakeDns
+        val default: SniffingMode = Override
 
         fun fromValue(value: String?): SniffingMode = entries.firstOrNull {
             it.persistedValue.equals(value?.trim(), ignoreCase = true)

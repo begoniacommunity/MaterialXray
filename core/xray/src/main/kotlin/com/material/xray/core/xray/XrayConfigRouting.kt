@@ -142,23 +142,10 @@ fun buildDns(
 internal fun effectiveRoutingDomainStrategy(
     domainStrategy: String,
     fakeDnsEnabled: Boolean,
-    routingRules: List<RoutingRule>,
-    hasRawNonLanIpRules: Boolean = false,
-): String {
-    val normalized = SubscriptionRouting.normalizeDomainStrategy(domainStrategy)
-    if (!fakeDnsEnabled || normalized != "IPIfNonMatch") return normalized
-    return if (hasNonLanIpRules(routingRules, hasRawNonLanIpRules)) normalized else "AsIs"
-}
-
-private fun hasNonLanIpRules(routingRules: List<RoutingRule>, hasRawNonLanIpRules: Boolean): Boolean {
-    if (hasRawNonLanIpRules) return true
-    return routingRules.any { rule ->
-        rule.enabled &&
-            rule.ips.any { ip ->
-                val trimmed = ip.trim()
-                trimmed.isNotEmpty() && !trimmed.equals("geoip:private", ignoreCase = true)
-            }
-    }
+): String = if (fakeDnsEnabled) {
+    "AsIs"
+} else {
+    SubscriptionRouting.normalizeDomainStrategy(domainStrategy)
 }
 
 internal fun buildRouting(
@@ -178,7 +165,6 @@ internal fun buildRouting(
     systemDnsServers: List<String> = emptyList(),
     fakeDnsEnabled: Boolean = false,
     dnsProxyInboundTags: List<String> = emptyList(),
-    hasRawNonLanIpRules: Boolean = false,
 ) = buildJsonObject {
     val hasDomesticDomains = directDomains(routingRules, bypassLan).isNotEmpty()
     val hasSystemServers = resolveSystemDnsServers(systemDnsServers, allowIpv6).isNotEmpty()
@@ -193,7 +179,7 @@ internal fun buildRouting(
     }
     val interceptedDnsInboundTags = dataInboundTags.filterNot { it in forcedInboundTags }
     val specificServerRuleRoutes = appProxyRoutes.filter { it.applyRoutingRules && it.outboundTag != "proxy" }
-    put("domainStrategy", effectiveRoutingDomainStrategy(domainStrategy, fakeDnsEnabled, routingRules, hasRawNonLanIpRules))
+    put("domainStrategy", effectiveRoutingDomainStrategy(domainStrategy, fakeDnsEnabled))
     SubscriptionRouting.normalizeDomainMatcher(domainMatcher)?.let { put("domainMatcher", it) }
     put(
         "rules",

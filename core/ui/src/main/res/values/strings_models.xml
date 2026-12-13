@@ -91,7 +91,7 @@
     <string name="dns_preset_custom_description">Enter resolver addresses yourself.</string>
 
     <string name="sniffing_mode_fakedns_label" translatable="false">FakeDNS</string>
-    <string name="sniffing_mode_fakedns_description">Returns instant synthetic IPs for proxied names and resolves them on the proxy server. Fastest; falls back to Route only in root mode if system DNS cannot be proxied.</string>
+    <string name="sniffing_mode_fakedns_description">Returns instant synthetic IPs for proxied names and resolves them on the proxy server. Fastest; IP routing rules match direct IP connections only. Falls back to Override in root mode if system DNS cannot be proxied.</string>
     <string name="sniffing_mode_override_label">Override</string>
     <string name="sniffing_mode_override_description">Looks up real IPs first, then replaces the destination with the sniffed domain so the proxy server resolves it.</string>
     <string name="sniffing_mode_route_only_label">Route only</string>

@@ -157,7 +157,7 @@ class SettingsBackupRoundTripTest {
 
     @Test
     fun `sniffing mode and FakeDNS pools survive backup restore and populate runtime snapshot`() = runBlocking {
-        repository.setSniffingMode(SniffingMode.Override)
+        repository.setSniffingMode(SniffingMode.FakeDns)
         repository.setFakeDnsIpv4Pool("100.64.0.0/16")
         repository.setFakeDnsIpv6Pool("fd00:f000::/48")
         val backup = repository.getAllAsMap()
@@ -168,7 +168,7 @@ class SettingsBackupRoundTripTest {
         repository.restoreFromMap(backup, sourceBackupVersion = BackupData.CURRENT_VERSION)
 
         val runtime = repository.runtimeSettingsSnapshot()
-        assertEquals(SniffingMode.Override, runtime.sniffingMode)
+        assertEquals(SniffingMode.FakeDns, runtime.sniffingMode)
         assertEquals("100.64.0.0/16", runtime.fakeDnsIpv4Pool)
         assertEquals("fd00:f000::/48", runtime.fakeDnsIpv6Pool)
     }
@@ -191,7 +191,7 @@ class SettingsBackupRoundTripTest {
             "dns_servers" to "9.9.9.9",
             "domestic_dns_servers" to "8.8.8.8",
             "prefer_profile_dns" to false,
-            "sniffing_mode" to "override",
+            "sniffing_mode" to "fakedns",
             "fakedns_ipv4_pool" to "100.64.0.0/16",
             "fakedns_ipv6_pool" to "fd00:f000::/48",
             "fwmark" to 77,

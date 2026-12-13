@@ -257,7 +257,7 @@ class ConfigGenerator {
         val effectiveInbounds = inbounds ?: listOf(XrayInbound.Tun(tunName, TUN_INBOUND_TAG, tunMtu))
         val effectiveSniffingMode = when {
             original["fakedns"] != null -> SniffingMode.FakeDns
-            sniffingMode == SniffingMode.FakeDns -> SniffingMode.RouteOnly
+            sniffingMode == SniffingMode.FakeDns -> SniffingMode.Override
             else -> sniffingMode
         }
 
