@@ -145,6 +145,7 @@
     <string name="home_choose_ping_method_title">Выберите способ</string>
     <string name="home_test_both_latency_types_title">Проверять оба типа задержки</string>
     <string name="home_open_link_title">Открыть ссылку?</string>
+    <string name="home_unable_to_open_link">Не удалось открыть ссылку</string>
 
     <string name="home_latency_testing">Проверка&#8230;</string>
     <string name="home_latency_not_available">Н/Д</string>

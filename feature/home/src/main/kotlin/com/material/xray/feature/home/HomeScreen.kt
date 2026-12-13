@@ -134,6 +134,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -2346,6 +2347,7 @@ private fun SubscriptionHeader(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showPingMethodDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
     val supportUrl = subscription.supportUrl?.trim().orEmpty()
@@ -2520,7 +2522,7 @@ private fun SubscriptionHeader(
                             },
                             onClick = {
                                 showMenu = false
-                                uriHandler.openUri(supportUrl)
+                                uriHandler.openUriSafely(context, supportUrl)
                             },
                         )
                     }
@@ -2664,6 +2666,7 @@ private fun PingMethodDialog(
 private fun SubscriptionDescriptionText(description: String) {
     val linkColor = MaterialTheme.colorScheme.primary
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var pendingUrl by remember(description) { mutableStateOf<String?>(null) }
     // Selection and links are focus stops that draw nothing, so a remote would lose focus in the
@@ -2698,7 +2701,7 @@ private fun SubscriptionDescriptionText(description: String) {
                 TextButton(
                     onClick = {
                         pendingUrl = null
-                        uriHandler.openUri(url)
+                        uriHandler.openUriSafely(context, url)
                     },
                 ) {
                     Text(stringResource(R.string.home_action_open))
@@ -2711,6 +2714,25 @@ private fun SubscriptionDescriptionText(description: String) {
             },
         )
     }
+}
+
+private fun UriHandler.openUriSafely(context: Context, uri: String) {
+    if (!tryOpenUri(uri)) {
+        Toast.makeText(context, R.string.home_unable_to_open_link, Toast.LENGTH_LONG).show()
+    }
+}
+
+// Compose's AndroidUriHandler wraps ActivityNotFoundException in IllegalArgumentException,
+// and malformed or restricted subscription links can also fail to launch.
+internal fun UriHandler.tryOpenUri(uri: String): Boolean = try {
+    openUri(uri)
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 @OptIn(ExperimentalFoundationApi::class)

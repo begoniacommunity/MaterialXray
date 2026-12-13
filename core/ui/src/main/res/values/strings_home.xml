@@ -140,6 +140,7 @@
     <string name="home_choose_ping_method_title">Choose method</string>
     <string name="home_test_both_latency_types_title">Test both latency types</string>
     <string name="home_open_link_title">Open link?</string>
+    <string name="home_unable_to_open_link">Unable to open link</string>
 
     <string name="home_latency_testing">Testing&#8230;</string>
     <string name="home_latency_not_available">N/A</string>
