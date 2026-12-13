@@ -7,6 +7,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:android"))
+
     implementation(libs.activity.compose)
     implementation(libs.androidx.annotation)
     implementation(libs.core.ktx)

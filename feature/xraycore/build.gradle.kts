@@ -8,6 +8,13 @@ android {
 
 // The Xray core page and its periodic update checks; see :core:xraycore.
 dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":core:xray"))
+    implementation(project(":core:network"))
+    implementation(project(":core:android"))
+    implementation(project(":core:database"))
+    implementation(project(":core:data"))
+    implementation(project(":core:runtime"))
     implementation(project(":core:xraycore"))
 
     implementation(libs.activity.compose)
