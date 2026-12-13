@@ -74,6 +74,11 @@ private val routingRuleSaver: Saver<RoutingRule?, String> = Saver(
 )
 
 private val protocolOptions = listOf("http", "tls", "quic", "bittorrent")
+
+// Keep list inputs bounded inside the scrollable form so large pastes scroll internally instead of
+// overflowing Compose's maximum layout height constraint.
+private val ruleListLineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6)
+
 private data class MatchModeOption(
     val value: RoutingRuleOperator,
     @param:StringRes val labelResource: Int,
@@ -250,18 +255,21 @@ fun RoutingRuleEditorScreen(
                 state = domains,
                 label = { Text(stringResource(R.string.routing_domains_label)) },
                 supportingText = { Text(stringResource(R.string.routing_domains_supporting_text)) },
+                lineLimits = ruleListLineLimits,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 state = ips,
                 label = { Text(stringResource(R.string.routing_ips_label)) },
                 supportingText = { Text(stringResource(R.string.routing_ips_supporting_text)) },
+                lineLimits = ruleListLineLimits,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 state = port,
                 label = { Text(stringResource(R.string.routing_port_label)) },
                 supportingText = { Text(stringResource(R.string.routing_port_supporting_text)) },
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
 

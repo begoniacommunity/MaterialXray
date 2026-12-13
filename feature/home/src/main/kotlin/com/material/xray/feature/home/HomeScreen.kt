@@ -3545,7 +3545,7 @@ private fun SubscriptionUserAgentSection(
         OutlinedTextField(
             state = customHeaders,
             label = { Text(stringResource(R.string.home_field_headers)) },
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
             modifier = Modifier.fillMaxWidth(),
             supportingText = { Text(stringResource(R.string.home_headers_example)) },
         )
