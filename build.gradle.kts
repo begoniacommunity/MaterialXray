@@ -36,19 +36,17 @@ dependencies {
     detektClasspath(libs.detekt.cli)
 }
 
-val ktlintSources = layout.projectDirectory.asFileTree.matching {
-    include("**/*.kt", "**/*.kts")
-    exclude(
-        "build/**",
-        "**/build/**",
-        ".gradle/**",
-        "**/.gradle/**",
-        ".idea/**",
-        ".kotlin/**",
-        ".git/**",
-        "website/**",
-    )
-}
+val ktlintSources = files(
+    layout.projectDirectory.asFileTree.matching { include("*.kts") },
+    layout.projectDirectory.dir("build-logic").asFileTree.matching {
+        include("*.kts", "src/**/*.kt", "src/**/*.kts")
+    },
+    subprojects.map { subproject ->
+        subproject.layout.projectDirectory.asFileTree.matching {
+            include("*.kts", "src/**/*.kt", "src/**/*.kts")
+        }
+    },
+)
 
 val ktlintCheck = tasks.register<KtlintCheckTask>("ktlintCheck") {
     group = "verification"
