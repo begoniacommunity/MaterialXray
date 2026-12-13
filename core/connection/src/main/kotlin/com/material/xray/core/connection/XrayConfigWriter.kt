@@ -100,6 +100,7 @@ internal class XrayConfigWriter(
         xrayApiEndpoint: XrayApiEndpoint,
         tproxyPlan: TproxyTrafficPlan?,
         syntheticDnsAddress: String?,
+        dnsProxyPort: Int? = null,
     ): GeneratedXrayConfig? {
         val tproxyInbounds = tproxyPlan?.runtimeState?.groups?.map { group ->
             XrayInbound.Tproxy(
@@ -123,7 +124,9 @@ internal class XrayConfigWriter(
         }
         // The live ping times requests through the running core here instead of starting its own core.
         val probeSocket = coreSocket(environment.binDir, "mxray-probe-${java.util.UUID.randomUUID().toString().take(12)}.sock")
+        val dnsProxyInbound = dnsProxyPort?.let { XrayInbound.DnsProxy(port = it) }
         val generatedInbounds = effectiveInbounds +
+            listOfNotNull(dnsProxyInbound) +
             XrayInbound.PrivateHttp(path = probeSocket.path, tag = XRAY_LATENCY_PROBE_INBOUND_TAG, listenPath = probeSocket.listenPath)
         // Xray's GID-exempt sockets follow Android's current default route in both local and
         // tethered TPROXY. The tether firewall still tracks the upstream separately.
@@ -273,7 +276,12 @@ internal class XrayConfigWriter(
             log.append(LogSource.APP, "Live routing update requires changes outside Xray routing")
             return false
         }
+        val currentStrategy = (currentConfig["routing"] as? JsonObject)?.get("domainStrategy")
         val nextRouting = nextConfig["routing"] as? JsonObject ?: return false
+        if (currentStrategy != nextRouting["domainStrategy"]) {
+            log.append(LogSource.APP, "Live routing update requires a restart to change effective domain strategy")
+            return false
+        }
 
         return when (val result = routingUpdater.replace(apiEndpoint, nextRouting)) {
             XrayRoutingUpdateResult.Applied -> {
@@ -324,6 +332,9 @@ internal class XrayConfigWriter(
             inbounds = config.inbounds,
             otherVpnDns = config.otherVpnDns,
             systemDnsServers = config.systemDnsServers.orEmpty(),
+            sniffingMode = settings.sniffingMode,
+            fakeDnsIpv4Pool = settings.fakeDnsIpv4Pool,
+            fakeDnsIpv6Pool = settings.fakeDnsIpv6Pool,
         )
     }
 
@@ -349,6 +360,7 @@ internal class XrayConfigWriter(
                 inbounds = inbounds,
                 outboundMark = outboundMark,
                 clearOutboundInterfaces = clearOutboundInterfaces,
+                sniffingMode = runtimeSettings.sniffingMode,
             )
         }
         if (patched == null) {

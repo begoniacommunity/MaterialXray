@@ -17,3 +17,8 @@ target_link_libraries(xray_launcher log)
 # Root mode execs this from nativeLibraryDir, where the installer only extracts lib*.so files.
 add_executable(xrayroot xray_root_exec.c)
 set_target_properties(xrayroot PROPERTIES OUTPUT_NAME "libxrayroot.so")
+
+# Root-mode FakeDNS per-UID /dev/socket/dnsproxyd proxy daemon.
+add_executable(mxraydns mxray_dnsproxyd.c)
+target_compile_options(mxraydns PRIVATE -Wall -Wextra)
+set_target_properties(mxraydns PROPERTIES OUTPUT_NAME "libmxraydns.so")

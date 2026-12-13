@@ -130,6 +130,8 @@ class XrayBinaryConnectionAdapter(
         get() = binary.userCommand
     override val rootLauncherPath: String?
         get() = binary.rootLauncherPath
+    override val dnsProxyLauncherPath: String?
+        get() = binary.dnsProxyLauncherPath
 
     override fun configPath(): String = binary.configPath()
 
@@ -202,6 +204,9 @@ interface TproxyRoutingGateway {
         otherVpnMode: OtherVpnMode = OtherVpnMode.default,
         otherVpnRoutes: List<String> = emptyList(),
         rejectSystemIpv6Dns: Boolean = true,
+        dnsProxyActive: Boolean = false,
+        fakeDnsIpv4Pool: String? = null,
+        fakeDnsIpv6Pool: String? = null,
     ): TproxyTrafficPlan
 
     suspend fun localAddressesChanged(): Boolean = false
@@ -233,6 +238,9 @@ class TproxyManagerRoutingGateway(
         otherVpnMode: OtherVpnMode,
         otherVpnRoutes: List<String>,
         rejectSystemIpv6Dns: Boolean,
+        dnsProxyActive: Boolean,
+        fakeDnsIpv4Pool: String?,
+        fakeDnsIpv6Pool: String?,
     ): TproxyTrafficPlan {
         val inboundTags = if (appRoutingPlan.proxyRoutes.isEmpty()) {
             appRoutingPlan.proxyServerIds.mapIndexed { index, routeKey ->
@@ -269,6 +277,9 @@ class TproxyManagerRoutingGateway(
             otherVpnRoutes = otherVpnRoutes,
             rejectSystemIpv6Dns = rejectSystemIpv6Dns,
             ipv6UnreachableRouting = ipv6UnreachableRouting,
+            dnsProxyActive = dnsProxyActive,
+            fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+            fakeDnsIpv6Pool = fakeDnsIpv6Pool,
         )
         require(state.groups.map { it.routeKey } == routeIdentities.map { it.first }) {
             "TPROXY traffic group topology changed"
@@ -369,6 +380,7 @@ data class ConnectionManagerDependencies(
     val apiClientFactory: ConnectionApiClientFactory,
     val xrayRoutingUpdater: ConnectionXrayRoutingUpdater,
     val prepareCertificateBundle: suspend () -> Unit,
+    val rootDnsProxy: RootDnsProxyController = NoOpRootDnsProxyController,
     val startTelemetrySpan: (ConnectionProgress, ConnectionTelemetryStep?) -> TelemetrySpan? = { _, _ -> null },
     val recordTelemetryStepFailure: (ConnectionTelemetryStep) -> Unit = {},
 )

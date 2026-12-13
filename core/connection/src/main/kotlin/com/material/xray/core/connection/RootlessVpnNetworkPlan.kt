@@ -1,6 +1,7 @@
 package com.material.xray.core.connection
 
 import com.material.xray.core.connection.routing.Cidr
+import com.material.xray.core.connection.routing.subtractCidr
 import java.net.InetAddress
 
 data class VpnNetworkPrefix(
@@ -20,9 +21,13 @@ fun planRootlessVpnNetwork(
     allowIpv6: Boolean,
     bypassLan: Boolean = true,
     supportsExcludeRoutes: Boolean = true,
+    fakeDnsPools: List<String> = emptyList(),
 ): RootlessVpnNetworkPlan {
-    val excludedIpv4 = if (bypassLan) IPV4_LAN_EXCLUDED_ROUTES else emptyList()
-    val excludedIpv6 = if (bypassLan && allowIpv6) IPV6_LAN_EXCLUDED_ROUTES else emptyList()
+    val parsedFakeDns = fakeDnsPools.mapNotNull(Cidr::parse)
+    val fakeDnsIpv4 = parsedFakeDns.filterNot(Cidr::isIpv6)
+    val fakeDnsIpv6 = parsedFakeDns.filter(Cidr::isIpv6)
+    val excludedIpv4 = if (bypassLan) subtractFromPrefixes(IPV4_LAN_EXCLUDED_ROUTES, fakeDnsIpv4) else emptyList()
+    val excludedIpv6 = if (bypassLan && allowIpv6) subtractFromPrefixes(IPV6_LAN_EXCLUDED_ROUTES, fakeDnsIpv6) else emptyList()
     val routes = buildList {
         if (!bypassLan || supportsExcludeRoutes) {
             add(VpnNetworkPrefix(address = IPV4_DEFAULT_ROUTE, prefixLength = DEFAULT_ROUTE_PREFIX_LENGTH))
@@ -56,6 +61,23 @@ fun planRootlessVpnNetwork(
     )
 }
 
+private fun subtractFromPrefixes(
+    prefixes: List<VpnNetworkPrefix>,
+    exclusions: List<Cidr>,
+): List<VpnNetworkPrefix> {
+    if (exclusions.isEmpty()) return prefixes
+    return prefixes.flatMap { prefix ->
+        val cidr = prefix.toCidr()
+        if (exclusions.none { cidr.contains(it) || it.contains(cidr) }) {
+            listOf(prefix)
+        } else {
+            exclusions.fold(listOf(cidr)) { remaining, exclusion ->
+                remaining.flatMap { candidate -> subtractCidr(candidate, exclusion) }
+            }.map(Cidr::toVpnNetworkPrefix)
+        }
+    }
+}
+
 private fun subtractPrefixes(
     base: VpnNetworkPrefix,
     excluded: List<VpnNetworkPrefix>,
@@ -67,24 +89,6 @@ private fun subtractPrefixes(
             remaining.flatMap { candidate -> subtractCidr(candidate, exclusion) }
         }
         .map(Cidr::toVpnNetworkPrefix)
-}
-
-private fun subtractCidr(candidate: Cidr, exclusion: Cidr): List<Cidr> = when {
-    exclusion.contains(candidate) -> emptyList()
-    !candidate.contains(exclusion) -> listOf(candidate)
-    else -> {
-        val (lower, upper) = splitCidr(candidate)
-        subtractCidr(lower, exclusion) + subtractCidr(upper, exclusion)
-    }
-}
-
-private fun splitCidr(cidr: Cidr): Pair<Cidr, Cidr> {
-    val nextPrefixLength = cidr.prefixLength + 1
-    val upperBytes = cidr.address.copyOf()
-    val byteIndex = cidr.prefixLength / Byte.SIZE_BITS
-    val bitMask = 1 shl (Byte.SIZE_BITS - 1 - cidr.prefixLength % Byte.SIZE_BITS)
-    upperBytes[byteIndex] = (upperBytes[byteIndex].toInt() or bitMask).toByte()
-    return Cidr(cidr.address.copyOf(), nextPrefixLength) to Cidr(upperBytes, nextPrefixLength)
 }
 
 private fun VpnNetworkPrefix.toCidr(): Cidr = requireNotNull(Cidr.parse("$address/$prefixLength")) {

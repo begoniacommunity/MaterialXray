@@ -30,6 +30,15 @@
         <string name="settings_dns_encrypted_ipv4_only">Только IPv4: %1$s не указывает свои адреса IPv6 в сертификате.</string>
     <string name="settings_dns_custom_label">Адреса серверов</string>
     <string name="settings_dns_custom_supporting_text">Через запятую, в порядке приоритета. IP-адрес или URL, например https://dns.quad9.net/dns-query.</string>
+    <string name="settings_dns_sniffing_title">Распознавание трафика</string>
+    <string name="settings_dns_sniffing_description">Определяет, как Xray распознаёт домены и используются ли синтетические адреса FakeDNS для проксируемых запросов.</string>
+    <string name="settings_dns_sniffing_label">Режим распознавания</string>
+    <string name="settings_dns_fakedns_ipv4_pool_label">Пул IPv4 FakeDNS</string>
+    <string name="settings_dns_fakedns_ipv4_pool_supporting_text">Подсеть CIDR (/8–/24). Оставьте пустым для значения по умолчанию (%1$s).</string>
+    <string name="settings_dns_fakedns_ipv4_pool_error">Введите корректную нерезервированную подсеть IPv4 CIDR (/8–/24).</string>
+    <string name="settings_dns_fakedns_ipv6_pool_label">Пул IPv6 FakeDNS</string>
+    <string name="settings_dns_fakedns_ipv6_pool_supporting_text">Подсеть CIDR (/16–/112). Оставьте пустым для значения по умолчанию (%1$s).</string>
+    <string name="settings_dns_fakedns_ipv6_pool_error">Введите корректную нерезервированную подсеть IPv6 CIDR (/16–/112).</string>
     <string name="settings_sort_outbounds_by_latency_title">Сортировать серверы по задержке</string>
     <string name="settings_sort_outbounds_by_latency_description">Показывать доступные серверы от быстрых к медленным, а недоступные — в конце</string>
     <string name="settings_xray_log_level_label">Уровень журналирования Xray</string>

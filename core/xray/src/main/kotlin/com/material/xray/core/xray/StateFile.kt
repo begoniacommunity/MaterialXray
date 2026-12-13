@@ -36,6 +36,11 @@ data class TproxyRuntimeState(
     val rejectSystemIpv6Dns: Boolean = true,
     /** Whether IPv6-disabled TPROXY installs an unreachable IPv6 policy-routing table for managed apps. */
     val ipv6UnreachableRouting: Boolean = false,
+    /** Whether the root `dnsproxyd` per-UID proxy daemon owns DNS interception for proxied apps. */
+    val dnsProxyActive: Boolean = false,
+    /** Active FakeDNS CIDR pools carved out of LAN bypass when FakeDNS is enabled. */
+    val fakeDnsIpv4Pool: String? = null,
+    val fakeDnsIpv6Pool: String? = null,
 ) {
     val tetherIngress: TetherIngressState
         get() = tetherUpstreamInterface?.let { TetherIngressState.Active(it, dynamicLocalAddresses) }
@@ -103,6 +108,10 @@ data class XrayState(
     val transitionGuard: TproxyRuntimeState? = null,
     /** Whether the session carries IPv6, which Auto mode may decide differently next time. */
     val ipv6Enabled: Boolean = false,
+    /** PID of the root `dnsproxyd` per-UID proxy supervisor, when active. */
+    val dnsProxyPid: Int? = null,
+    /** Loopback UDP port where Xray receives queries forwarded by `libmxraydns.so`. */
+    val dnsProxyPort: Int? = null,
 )
 
 /**

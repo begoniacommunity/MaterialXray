@@ -1,5 +1,6 @@
 package com.material.xray.core.xray
 
+import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.SubscriptionRouting
 import com.material.xray.core.model.isIpv4DnsServerLiteral
@@ -7,6 +8,7 @@ import com.material.xray.core.model.isIpv6DnsServerLiteral
 import com.material.xray.core.model.resolveDnsServersForIpv6
 import com.material.xray.core.model.toXrayRules
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,11 +24,35 @@ private const val DOMESTIC_DNS_TAG = "domestic-dns"
 private const val OTHER_VPN_DNS_TAG = "other-vpn-dns"
 private const val SYSTEM_DNS_TAG = "system-dns"
 private const val SYSTEM_DNS_SERVER = "localhost"
+private const val FAKEDNS_SERVER = "fakedns"
 
 internal sealed interface XrayRouteTarget {
     data class Outbound(val tag: String) : XrayRouteTarget
 
     data class Balancer(val tag: String) : XrayRouteTarget
+}
+
+internal fun buildFakeDns(
+    ipv4Pool: String = FakeDnsSettings.DEFAULT_IPV4_POOL,
+    ipv6Pool: String = FakeDnsSettings.DEFAULT_IPV6_POOL,
+    allowIpv6: Boolean = false,
+): JsonArray = buildJsonArray {
+    val normalizedIpv4 = FakeDnsSettings.normalizeIpv4Pool(ipv4Pool)
+    add(
+        buildJsonObject {
+            put("ipPool", normalizedIpv4)
+            put("poolSize", FakeDnsSettings.poolSizeFor(normalizedIpv4))
+        },
+    )
+    if (allowIpv6) {
+        val normalizedIpv6 = FakeDnsSettings.normalizeIpv6Pool(ipv6Pool)
+        add(
+            buildJsonObject {
+                put("ipPool", normalizedIpv6)
+                put("poolSize", FakeDnsSettings.poolSizeFor(normalizedIpv6))
+            },
+        )
+    }
 }
 
 fun buildDns(
@@ -38,6 +64,7 @@ fun buildDns(
     allowIpv6: Boolean = false,
     otherVpnDns: OtherVpnDns? = null,
     systemDnsServers: List<String> = emptyList(),
+    fakeDnsEnabled: Boolean = false,
 ) = buildJsonObject {
     val domesticDomains = directDomains(routingRules, bypassLan)
     val defaultServers = resolveDnsServersForIpv6(servers, allowIpv6).map(String::toReliableXrayDnsAddress)
@@ -71,6 +98,12 @@ fun buildDns(
                         put("tag", OTHER_VPN_DNS_TAG)
                     },
                 )
+            }
+            // Listed ahead of the remote resolvers so proxied client queries receive instant fake IPs;
+            // Xray skips fakedns for its own outbound/router lookups, and domain-matched entries
+            // (otherVpnDns and domestic-dns) take priority over fallback entries.
+            if (fakeDnsEnabled) {
+                add(FAKEDNS_SERVER)
             }
             when {
                 defaultServers.isNotEmpty() -> defaultServers.forEach { add(it) }
@@ -106,6 +139,28 @@ fun buildDns(
     )
 }
 
+internal fun effectiveRoutingDomainStrategy(
+    domainStrategy: String,
+    fakeDnsEnabled: Boolean,
+    routingRules: List<RoutingRule>,
+    hasRawNonLanIpRules: Boolean = false,
+): String {
+    val normalized = SubscriptionRouting.normalizeDomainStrategy(domainStrategy)
+    if (!fakeDnsEnabled || normalized != "IPIfNonMatch") return normalized
+    return if (hasNonLanIpRules(routingRules, hasRawNonLanIpRules)) normalized else "AsIs"
+}
+
+private fun hasNonLanIpRules(routingRules: List<RoutingRule>, hasRawNonLanIpRules: Boolean): Boolean {
+    if (hasRawNonLanIpRules) return true
+    return routingRules.any { rule ->
+        rule.enabled &&
+            rule.ips.any { ip ->
+                val trimmed = ip.trim()
+                trimmed.isNotEmpty() && !trimmed.equals("geoip:private", ignoreCase = true)
+            }
+    }
+}
+
 internal fun buildRouting(
     routingRules: List<RoutingRule>,
     appProxyRoutes: List<AppProxyRoute> = emptyList(),
@@ -121,6 +176,9 @@ internal fun buildRouting(
     manageDns: Boolean = true,
     otherVpnDns: OtherVpnDns? = null,
     systemDnsServers: List<String> = emptyList(),
+    fakeDnsEnabled: Boolean = false,
+    dnsProxyInboundTags: List<String> = emptyList(),
+    hasRawNonLanIpRules: Boolean = false,
 ) = buildJsonObject {
     val hasDomesticDomains = directDomains(routingRules, bypassLan).isNotEmpty()
     val hasSystemServers = resolveSystemDnsServers(systemDnsServers, allowIpv6).isNotEmpty()
@@ -135,11 +193,12 @@ internal fun buildRouting(
     }
     val interceptedDnsInboundTags = dataInboundTags.filterNot { it in forcedInboundTags }
     val specificServerRuleRoutes = appProxyRoutes.filter { it.applyRoutingRules && it.outboundTag != "proxy" }
-    put("domainStrategy", SubscriptionRouting.normalizeDomainStrategy(domainStrategy))
+    put("domainStrategy", effectiveRoutingDomainStrategy(domainStrategy, fakeDnsEnabled, routingRules, hasRawNonLanIpRules))
     SubscriptionRouting.normalizeDomainMatcher(domainMatcher)?.let { put("domainMatcher", it) }
     put(
         "rules",
         buildJsonArray {
+            if (dnsProxyInboundTags.isNotEmpty()) add(dnsProxyRoutingRule(dnsProxyInboundTags))
             // Forced groups come first: under TUN they share the inbound the generic rules match.
             forcedRoutes.forEach { route ->
                 val matcher = matchers.getValue(route)
@@ -150,18 +209,18 @@ internal fun buildRouting(
             if (syntheticDnsAddress != null && interceptedDnsInboundTags.isNotEmpty()) {
                 add(syntheticDnsPeerBlockRule(inboundTagMatcher(interceptedDnsInboundTags), syntheticDnsAddress))
             }
-            if (manageDns && interceptedDnsInboundTags.isNotEmpty()) add(dnsOverTlsRoutingRule(interceptedDnsInboundTags))
-            if (manageDns && otherVpnDns?.serversFor(allowIpv6)?.isNotEmpty() == true) {
-                add(otherVpnDnsRoutingRule())
+            if (manageDns) {
+                addManagedDnsRules(
+                    interceptedDnsInboundTags = interceptedDnsInboundTags,
+                    otherVpnDns = otherVpnDns,
+                    allowIpv6 = allowIpv6,
+                    dnsServers = dnsServers,
+                    defaultRouteTarget = defaultRouteTarget,
+                    hasSystemServers = hasSystemServers,
+                    hasDomesticDomains = hasDomesticDomains,
+                    hasDomesticServers = hasDomesticServers,
+                )
             }
-            // These two rules address the tags buildDns emits, so they have to be decided from the
-            // same resolved lists. A stored list that IPv6 filtering empties leaves no tag to route.
-            if (manageDns && resolveDnsServersForIpv6(dnsServers, allowIpv6).isNotEmpty()) {
-                add(defaultDnsRoutingRule(defaultRouteTarget))
-            } else if (manageDns && hasSystemServers) {
-                add(systemDnsRoutingRule())
-            }
-            if (manageDns && hasDomesticDomains && hasDomesticServers) add(domesticDnsRoutingRule())
             if (bypassLan) {
                 add(lanIpRoutingRule())
                 add(lanDomainRoutingRule())
@@ -189,6 +248,28 @@ internal fun buildRouting(
     )
 }
 
+private fun JsonArrayBuilder.addManagedDnsRules(
+    interceptedDnsInboundTags: List<String>,
+    otherVpnDns: OtherVpnDns?,
+    allowIpv6: Boolean,
+    dnsServers: String,
+    defaultRouteTarget: XrayRouteTarget,
+    hasSystemServers: Boolean,
+    hasDomesticDomains: Boolean,
+    hasDomesticServers: Boolean,
+) {
+    if (interceptedDnsInboundTags.isNotEmpty()) add(dnsOverTlsRoutingRule(interceptedDnsInboundTags))
+    if (otherVpnDns?.serversFor(allowIpv6)?.isNotEmpty() == true) add(otherVpnDnsRoutingRule())
+    // These two rules address the tags buildDns emits, so they have to be decided from the
+    // same resolved lists. A stored list that IPv6 filtering empties leaves no tag to route.
+    if (resolveDnsServersForIpv6(dnsServers, allowIpv6).isNotEmpty()) {
+        add(defaultDnsRoutingRule(defaultRouteTarget))
+    } else if (hasSystemServers) {
+        add(systemDnsRoutingRule())
+    }
+    if (hasDomesticDomains && hasDomesticServers) add(domesticDnsRoutingRule())
+}
+
 private fun directDomains(routingRules: List<RoutingRule>, bypassLan: Boolean): List<String> = buildSet {
     if (bypassLan) add("geosite:private")
     routingRules
@@ -199,6 +280,17 @@ private fun directDomains(routingRules: List<RoutingRule>, bypassLan: Boolean): 
         .filter { it.isNotEmpty() }
         .forEach(::add)
 }.toList()
+
+private fun dnsProxyRoutingRule(dnsProxyInboundTags: List<String>) = buildJsonObject {
+    put("type", "field")
+    put(
+        "inboundTag",
+        buildJsonArray {
+            dnsProxyInboundTags.forEach { add(it) }
+        },
+    )
+    put("outboundTag", "dns-out")
+}
 
 private fun dnsRoutingRule(dataInboundTags: List<String>) = buildJsonObject {
     put("type", "field")

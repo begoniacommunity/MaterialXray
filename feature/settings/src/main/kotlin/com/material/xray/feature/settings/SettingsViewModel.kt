@@ -15,6 +15,7 @@ import com.material.xray.core.data.repository.SettingsRepository
 import com.material.xray.core.data.repository.SubscriptionRepository
 import com.material.xray.core.model.AppUpdateCheckStatus
 import com.material.xray.core.model.ConnectionState
+import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.Ipv6Mode
 import com.material.xray.core.model.LatencyTestConcurrency
 import com.material.xray.core.model.LauncherIcon
@@ -25,6 +26,7 @@ import com.material.xray.core.model.NotificationStyle
 import com.material.xray.core.model.OtherVpnMode
 import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
@@ -155,6 +157,20 @@ class SettingsViewModel(
         currentSettings().domesticDnsServers,
         settingsRepo::setDomesticDnsServers,
     )
+    fun setSniffingMode(mode: SniffingMode) = viewModelScope.launch {
+        if (mode == currentSettings().sniffingMode) return@launch
+        settingsRepo.setSniffingMode(mode)
+        reloadActiveConnectionIfConnected()
+    }
+    fun setFakeDnsPools(ipv4Pool: String, ipv6Pool: String) = viewModelScope.launch {
+        val normalizedIpv4 = FakeDnsSettings.parseOrNullIpv4Pool(ipv4Pool) ?: return@launch
+        val normalizedIpv6 = FakeDnsSettings.parseOrNullIpv6Pool(ipv6Pool) ?: return@launch
+        val current = currentSettings()
+        if (normalizedIpv4 == current.fakeDnsIpv4Pool && normalizedIpv6 == current.fakeDnsIpv6Pool) return@launch
+        settingsRepo.setFakeDnsIpv4Pool(normalizedIpv4)
+        settingsRepo.setFakeDnsIpv6Pool(normalizedIpv6)
+        reloadActiveConnectionIfConnected()
+    }
     fun setPreferProfileDns(enabled: Boolean) = viewModelScope.launch {
         val provider = selectedSubscriptionProfileDns.value.provider
         if (provider != null) {

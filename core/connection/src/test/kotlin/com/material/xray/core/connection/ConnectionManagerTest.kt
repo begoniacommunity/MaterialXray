@@ -1450,6 +1450,7 @@ class ConnectionManagerTest {
 
     private class Harness(
         routingPlanBuilder: RoutingPlanBuilder = EmptyRoutingPlanBuilder(),
+        rootDnsProxy: RootDnsProxyController = NoOpRootDnsProxyController,
     ) {
         val environment = FakeConnectionEnvironment()
         val rootRuntime = FakeRootRuntime()
@@ -1494,6 +1495,7 @@ class ConnectionManagerTest {
                 },
                 xrayRoutingUpdater = xrayRoutingUpdater,
                 prepareCertificateBundle = {},
+                rootDnsProxy = rootDnsProxy,
             ),
         )
     }
@@ -1676,6 +1678,8 @@ class ConnectionManagerTest {
             tunnelTetheredClients: Boolean,
             bypassLan: Boolean,
             cleanExistingState: Boolean,
+            fakeDnsIpv4Pool: String?,
+            fakeDnsIpv6Pool: String?,
         ): TunManager.RoutingResult {
             applyCalls += 1
             lastAllowIpv6 = allowIpv6
@@ -1712,6 +1716,9 @@ class ConnectionManagerTest {
             otherVpnMode: OtherVpnMode,
             otherVpnRoutes: List<String>,
             rejectSystemIpv6Dns: Boolean,
+            dnsProxyActive: Boolean,
+            fakeDnsIpv4Pool: String?,
+            fakeDnsIpv6Pool: String?,
         ): TproxyTrafficPlan {
             val state = existingState ?: TproxyManager.createRuntimeState(
                 routeTable = routeTable + 200,
@@ -1723,6 +1730,9 @@ class ConnectionManagerTest {
                 otherVpnMode = otherVpnMode,
                 otherVpnRoutes = otherVpnRoutes,
                 rejectSystemIpv6Dns = rejectSystemIpv6Dns,
+                dnsProxyActive = dnsProxyActive,
+                fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                fakeDnsIpv6Pool = fakeDnsIpv6Pool,
             )
             return TproxyTrafficPlan(
                 runtimeState = state,
@@ -1928,6 +1938,8 @@ class ConnectionManagerTest {
             allowIpv6: Boolean,
             tunnelTetheredClients: Boolean,
             bypassLan: Boolean,
+            fakeDnsIpv4Pool: String?,
+            fakeDnsIpv6Pool: String?,
         ): Boolean {
             lastTunName = tunName
             return false
@@ -1975,7 +1987,19 @@ class ConnectionManagerTest {
         val clients = ConnectionApiClients(stats, routing)
     }
 
-    private companion object {
+    internal companion object {
+        internal fun createDnsProxyTestContext(rootDnsProxy: RootDnsProxyController): DnsProxyTestContext {
+            val harness = Harness(rootDnsProxy = rootDnsProxy)
+            return DnsProxyTestContext(
+                manager = harness.manager,
+                stateCoordinator = harness.stateCoordinator,
+                readState = { harness.stateStore.state },
+                readConfig = { harness.binary.configJson },
+                routingUpdateCalls = { harness.xrayRoutingUpdater.calls },
+                appUid = harness.environment.appUid,
+            )
+        }
+
         fun server() = ServerConfig(
             protocol = Protocol.VLESS,
             name = "Test",

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.material.xray.core.common.telemetry.DiagnosticsConsentMirroring
 import com.material.xray.core.model.AppUpdateInterval
 import com.material.xray.core.model.DnsPreset
+import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.GeoDataUpdateInterval
 import com.material.xray.core.model.Ipv6Mode
 import com.material.xray.core.model.LatencyTestConcurrency
@@ -28,6 +29,7 @@ import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.model.RoutingRuleScope
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.SubscriptionRouting
 import com.material.xray.core.model.UpdateInterval
 import com.material.xray.core.model.XrayLogLevel
@@ -53,6 +55,9 @@ data class SettingsSnapshot(
     val dnsServers: String,
     val domesticDnsServers: String,
     val preferProfileDns: Boolean,
+    val sniffingMode: SniffingMode = SniffingMode.default,
+    val fakeDnsIpv4Pool: String = FakeDnsSettings.DEFAULT_IPV4_POOL,
+    val fakeDnsIpv6Pool: String = FakeDnsSettings.DEFAULT_IPV6_POOL,
     val autoConnect: Boolean,
     val useRootService: Boolean,
     val rootConnectionBackend: RootConnectionBackend,
@@ -114,6 +119,9 @@ class SettingsRepository(
         val DNS_SERVERS = stringPreferencesKey("dns_servers")
         val DOMESTIC_DNS_SERVERS = stringPreferencesKey("domestic_dns_servers")
         val PREFER_PROFILE_DNS = booleanPreferencesKey("prefer_profile_dns")
+        val SNIFFING_MODE = stringPreferencesKey("sniffing_mode")
+        val FAKEDNS_IPV4_POOL = stringPreferencesKey("fakedns_ipv4_pool")
+        val FAKEDNS_IPV6_POOL = stringPreferencesKey("fakedns_ipv6_pool")
         val FWMARK = intPreferencesKey("fwmark")
         val ROUTE_TABLE = intPreferencesKey("route_table")
         val XRAY_BUFFER_SIZE_KIB = intPreferencesKey("xray_buffer_size_kib")
@@ -214,6 +222,9 @@ class SettingsRepository(
         it[DOMESTIC_DNS_SERVERS] ?: DEFAULT_DOMESTIC_DNS_SERVERS
     }
     val preferProfileDns: Flow<Boolean> = store.data.map { it[PREFER_PROFILE_DNS] ?: false }
+    val sniffingMode: Flow<SniffingMode> = store.data.map { SniffingMode.fromValue(it[SNIFFING_MODE]) }
+    val fakeDnsIpv4Pool: Flow<String> = store.data.map { FakeDnsSettings.normalizeIpv4Pool(it[FAKEDNS_IPV4_POOL]) }
+    val fakeDnsIpv6Pool: Flow<String> = store.data.map { FakeDnsSettings.normalizeIpv6Pool(it[FAKEDNS_IPV6_POOL]) }
     val fwmark: Flow<Int> = store.data.map { it[FWMARK] ?: 255 }
     val routeTable: Flow<Int> = store.data.map { it[ROUTE_TABLE] ?: 100 }
     val xrayBufferSizeKiB: Flow<Int> = store.data.map { prefs ->
@@ -432,6 +443,9 @@ class SettingsRepository(
             dnsServers = prefs[DNS_SERVERS] ?: DEFAULT_DNS_SERVERS,
             domesticDnsServers = prefs[DOMESTIC_DNS_SERVERS] ?: DEFAULT_DOMESTIC_DNS_SERVERS,
             preferProfileDns = prefs[PREFER_PROFILE_DNS] ?: false,
+            sniffingMode = SniffingMode.fromValue(prefs[SNIFFING_MODE]),
+            fakeDnsIpv4Pool = FakeDnsSettings.normalizeIpv4Pool(prefs[FAKEDNS_IPV4_POOL]),
+            fakeDnsIpv6Pool = FakeDnsSettings.normalizeIpv6Pool(prefs[FAKEDNS_IPV6_POOL]),
             autoConnect = prefs[AUTO_CONNECT] ?: false,
             useRootService = prefs[USE_ROOT_SERVICE] ?: false,
             rootConnectionBackend = RootConnectionBackend.fromValue(prefs[ROOT_CONNECTION_BACKEND]),
@@ -508,6 +522,9 @@ class SettingsRepository(
             dnsServers = dnsServers.first(),
             domesticDnsServers = domesticDnsServers.first(),
             preferProfileDns = preferProfileDns.first(),
+            sniffingMode = sniffingMode.first(),
+            fakeDnsIpv4Pool = fakeDnsIpv4Pool.first(),
+            fakeDnsIpv6Pool = fakeDnsIpv6Pool.first(),
             logLevel = xrayLogLevel.first(),
             defaultOutbound = defaultOutbound.first(),
             bypassLan = bypassLan.first(),
@@ -534,6 +551,15 @@ class SettingsRepository(
     suspend fun setDnsServers(servers: String) = store.edit { it[DNS_SERVERS] = servers }
     suspend fun setDomesticDnsServers(servers: String) = store.edit { it[DOMESTIC_DNS_SERVERS] = servers }
     suspend fun setPreferProfileDns(enabled: Boolean) = store.edit { it[PREFER_PROFILE_DNS] = enabled }
+    suspend fun setSniffingMode(mode: SniffingMode) = store.edit { it[SNIFFING_MODE] = mode.persistedValue }
+    suspend fun setFakeDnsIpv4Pool(cidr: String) {
+        val normalized = requireNotNull(FakeDnsSettings.parseOrNullIpv4Pool(cidr)) { "Invalid FakeDNS IPv4 pool: $cidr" }
+        store.edit { it[FAKEDNS_IPV4_POOL] = normalized }
+    }
+    suspend fun setFakeDnsIpv6Pool(cidr: String) {
+        val normalized = requireNotNull(FakeDnsSettings.parseOrNullIpv6Pool(cidr)) { "Invalid FakeDNS IPv6 pool: $cidr" }
+        store.edit { it[FAKEDNS_IPV6_POOL] = normalized }
+    }
     suspend fun setXrayBufferSizeKiB(bufferSizeKiB: Int) {
         require(XrayRuntimeSettings.isValidXrayBufferSizeKiB(bufferSizeKiB))
         store.edit { it[XRAY_BUFFER_SIZE_KIB] = bufferSizeKiB }
@@ -872,6 +898,9 @@ class SettingsRepository(
             map["dns_servers"]?.let { prefs[DNS_SERVERS] = it }
             map["domestic_dns_servers"]?.let { prefs[DOMESTIC_DNS_SERVERS] = it }
             map["prefer_profile_dns"]?.toBooleanStrictOrNull()?.let { prefs[PREFER_PROFILE_DNS] = it }
+            map["sniffing_mode"]?.let { prefs[SNIFFING_MODE] = SniffingMode.fromValue(it).persistedValue }
+            map["fakedns_ipv4_pool"]?.let { prefs[FAKEDNS_IPV4_POOL] = FakeDnsSettings.normalizeIpv4Pool(it) }
+            map["fakedns_ipv6_pool"]?.let { prefs[FAKEDNS_IPV6_POOL] = FakeDnsSettings.normalizeIpv6Pool(it) }
             map["fwmark"]?.let { prefs[FWMARK] = it.toIntOrNull() ?: 255 }
             map["route_table"]?.let { prefs[ROUTE_TABLE] = it.toIntOrNull() ?: 100 }
             map["xray_buffer_size_kib"]

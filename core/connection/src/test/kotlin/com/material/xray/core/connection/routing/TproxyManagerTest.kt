@@ -1266,6 +1266,48 @@ class TproxyManagerTest {
         assertFalse(command.contains("0:0:0:0:0:0:0:1/128"))
     }
 
+    @Test
+    fun `dnsProxyActive leaves netd port 53 unmarked and carves FakeDNS pools from LAN bypass`() {
+        val state = TproxyManager.createRuntimeState(
+            routeTable = 300,
+            groups = listOf(Long.MAX_VALUE to "tproxy-in-default"),
+            ports = listOf(48_321),
+            allowIpv6 = true,
+            tetherUpstreamInterface = "wlan0",
+            bypassLan = true,
+            localAddresses = listOf("127.0.0.1/32", "192.168.43.1/32"),
+            dnsProxyActive = true,
+            fakeDnsIpv4Pool = "100.64.0.0/16",
+            fakeDnsIpv6Pool = "fc00::/18",
+        )
+        val trafficPlan = TproxyTrafficPlan(
+            runtimeState = state,
+            groups = listOf(TproxyTrafficGroup(state.groups[0], emptySet(), isBase = true)),
+            bypassUids = setOf(APP_UID, 10_020),
+            routeProfileIds = setOf(0),
+        )
+
+        val activation = TproxyManager.activationCommand(trafficPlan, APP_UID)
+        assertFalse(activation.contains("-A MXOA278b -p udp --dport 53 -j MARK"))
+        assertFalse(activation.contains("-A MXOA278b -p tcp --dport 53 -j MARK"))
+        assertTrue(activation.contains("-A MXOA278b -m owner --uid-owner 10000-99999 -p udp --dport 53 -j MARK"))
+        assertTrue(activation.contains("-A MXOA278b -m owner --uid-owner 10000-99999 -p tcp --dport 53 -j MARK"))
+        assertFalse(activation.contains("-d 100.64.0.0/10 -m mark !"))
+        assertTrue(activation.contains("-d 100.65.0.0/16 -m mark !"))
+        assertFalse(activation.contains("-d fc00::/7 -m mark !"))
+        assertTrue(activation.contains("-d fc00:4000::/18 -m mark !"))
+        assertTrue(activation.contains("-d fd00::/8 -m mark !"))
+        assertFalse(activation.contains("-A MXP278bA -d fc00::/7 -j RETURN"))
+        assertTrue(activation.contains("-A MXP278bA -d fc00:4000::/18 -j RETURN"))
+
+        val verify = TproxyManager.verifyCommand(state, APP_UID)
+        assertFalse(verify.contains("has_v4 '-A MXOA278b -p udp -m udp --dport 53"))
+        assertTrue(verify.contains("has_v4_fragment '-m udp --dport 53 -j MARK --set-xmark"))
+        assertTrue(verify.contains("has_v6_fragment '-m udp --dport 53 -j MARK --set-xmark"))
+        assertEquals(0, shProcess(activation, syntaxOnly = true).start().waitFor())
+        assertEquals(0, shProcess(verify, syntaxOnly = true).start().waitFor())
+    }
+
     private fun plan(
         allowIpv6: Boolean = false,
         tetherUpstreamInterface: String? = null,

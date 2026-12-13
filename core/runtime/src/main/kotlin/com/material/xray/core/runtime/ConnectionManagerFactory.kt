@@ -257,6 +257,13 @@ class ConnectionManagerFactory(
             coreSocketAccess = coreSocketAccess,
             withLogDrain = withLogDrain,
         )
+        val rootDnsProxy = RootDnsProxySupervisor(
+            context = context,
+            shell = shell,
+            xrayBinary = xrayBinary,
+            log = log,
+            ioDispatcher = ioDispatcher,
+        )
         val userProcess = UserXrayProcessSupervisor(
             environment = runtimeEnvironment,
             xrayBinary = xrayBinary,
@@ -296,6 +303,7 @@ class ConnectionManagerFactory(
                 elapsedRealtime = environment::elapsedRealtime,
                 onProgressStarted = stateCoordinator::beginConnectionProgress,
                 onProgressFinished = stateCoordinator::endConnectionProgress,
+                rootDnsProxy = rootDnsProxy,
             ),
             apiClientFactory = XrayConnectionApiClientFactory(AndroidLocalSockets(), LogcatAppLogger()),
             xrayRoutingUpdater = XrayCliRoutingUpdater(
@@ -305,6 +313,7 @@ class ConnectionManagerFactory(
             prepareCertificateBundle = {
                 rootCertificateBundle.prepare(File(environment.binDir, XRAY_CERTIFICATE_BUNDLE_FILE))
             },
+            rootDnsProxy = rootDnsProxy,
             startTelemetrySpan = telemetryReporter::startConnectionStep,
             recordTelemetryStepFailure = telemetryReporter::recordConnectionStepFailure,
         )

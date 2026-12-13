@@ -81,6 +81,7 @@ import com.material.xray.core.model.PingMethod
 import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SessionTrafficMetrics
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.XrayRuntimeSettings
 import com.material.xray.core.model.primaryBalancerTag
 import com.material.xray.core.model.proxyOutboundCount
@@ -97,6 +98,7 @@ import com.material.xray.core.runtime.StartupDiagnosticsLogger
 import com.material.xray.core.runtime.XRAY_LOG_FILE_NAME
 import com.material.xray.core.runtime.XrayLogStreamer
 import com.material.xray.core.runtime.appStateFile
+import com.material.xray.core.runtime.appXrayBinary
 import com.material.xray.core.telemetry.ConnectionOutcome
 import com.material.xray.core.telemetry.ConnectionTelemetryStep
 import com.material.xray.core.telemetry.CoreRecoveryCause
@@ -107,6 +109,7 @@ import com.material.xray.core.ui.R
 import com.material.xray.core.ui.format.rateUnit
 import com.material.xray.core.ui.format.sizeUnit
 import com.material.xray.core.xray.ActiveConfigOverrideStore
+import com.material.xray.core.xray.ConfigGenerator
 import com.material.xray.core.xray.TproxyCompatibility
 import com.material.xray.core.xray.TunInterfaceDetector
 import com.material.xray.core.xray.XrayState
@@ -880,15 +883,7 @@ class XrayService(
             logBuffer.append(LogSource.APP, "TPROXY IPv6 is unavailable; using IPv4-only TPROXY")
         }
         sessionAllowIpv6 = effectiveRuntimeSettings.allowIpv6
-        val rootlessNetworkPlan = if (effectiveRuntimeSettings.useRootService || !effectiveRuntimeSettings.deviceTunnel) {
-            null
-        } else {
-            planRootlessVpnNetwork(
-                allowIpv6 = effectiveRuntimeSettings.allowIpv6,
-                bypassLan = effectiveRuntimeSettings.bypassLan,
-                supportsExcludeRoutes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
-            )
-        }
+        val rootlessNetworkPlan = buildRootlessNetworkPlan(config, effectiveRuntimeSettings)
         connectionManager.connect(
             server = config,
             runtimeSettings = effectiveRuntimeSettings,
@@ -900,6 +895,30 @@ class XrayService(
             preparation = preparation,
         )
         return finishConnectAttempt(effectiveRuntimeSettings.useRootService)
+    }
+
+    private suspend fun buildRootlessNetworkPlan(
+        config: ServerConfig,
+        settings: XrayRuntimeSettings,
+    ): RootlessVpnNetworkPlan? {
+        if (settings.useRootService || !settings.deviceTunnel) return null
+        val useRootlessFakeDns = settings.sniffingMode == SniffingMode.FakeDns &&
+            !ConfigGenerator().usesProfileDns(config, settings.preferProfileDns) &&
+            withContext(ioDispatcher) { appXrayBinary(this@XrayService).readOverrideConfig() } == null
+        val fakeDnsPools = if (useRootlessFakeDns) {
+            buildList {
+                add(settings.fakeDnsIpv4Pool)
+                if (settings.allowIpv6) add(settings.fakeDnsIpv6Pool)
+            }
+        } else {
+            emptyList()
+        }
+        return planRootlessVpnNetwork(
+            allowIpv6 = settings.allowIpv6,
+            bypassLan = settings.bypassLan,
+            supportsExcludeRoutes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            fakeDnsPools = fakeDnsPools,
+        )
     }
 
     private fun finishConnectAttempt(useRootService: Boolean): ConnectionAttemptOutcome = when (connectionStateCoordinator.state.value) {

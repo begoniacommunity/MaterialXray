@@ -10,6 +10,7 @@ import com.material.xray.core.model.ConnectionState
 import com.material.xray.core.model.OtherVpnMode
 import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.ServerConfig
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.XrayRuntimeSettings
 import com.material.xray.core.telemetry.ConnectionTelemetryStep
 import com.material.xray.core.xray.ConfigGenerator
@@ -31,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 @Suppress("LargeClass")
 class ConnectionManager(
-    configGenerator: ConfigGenerator,
+    private val configGenerator: ConfigGenerator,
     private val stateCoordinator: ConnectionStateCoordinator,
     private val log: LogBuffer,
     dependencies: ConnectionManagerDependencies,
@@ -52,6 +53,7 @@ class ConnectionManager(
     private val appRoutingPlanner = dependencies.routingPlanBuilder
     private val activeRouting = dependencies.activeRouting
     private val prepareCertificateBundle = dependencies.prepareCertificateBundle
+    private val rootDnsProxy = dependencies.rootDnsProxy
     private val stepExecutor = ConnectionStepExecutor(
         elapsedRealtime = environment::elapsedRealtime,
         log = { message -> log.append(LogSource.APP, message) },
@@ -95,6 +97,7 @@ class ConnectionManager(
         stepExecutor = stepExecutor,
         isProcessAlive = ::isProcessAlive,
         isRootProcessAlive = processSupervisor::isAlive,
+        rootDnsProxy = rootDnsProxy,
     )
 
     @Volatile private var runtimeState: XrayRuntimeState = XrayRuntimeState.Inactive
@@ -171,13 +174,70 @@ class ConnectionManager(
                     )
                 },
             )
+            val dnsProxySetup = prepareRootDnsProxy(
+                managesSystemRouting = managesSystemRouting,
+                server = xrayServer,
+                runtimeSettings = effectiveRuntimeSettings,
+                appRoutingPlan = appRoutingPlan,
+            )
+            val resolvedRuntimeSettings = if (dnsProxySetup is RootDnsProxySetup.FallbackToRouteOnly) {
+                effectiveRuntimeSettings.copy(sniffingMode = SniffingMode.RouteOnly)
+            } else {
+                effectiveRuntimeSettings
+            }
+            val dnsProxyActive = dnsProxySetup is RootDnsProxySetup.Started
+            val activeFakeDnsIpv4 = resolvedRuntimeSettings.fakeDnsIpv4Pool.takeIf { dnsProxyActive }
+            val activeFakeDnsIpv6 = resolvedRuntimeSettings.fakeDnsIpv6Pool.takeIf { dnsProxyActive && resolvedRuntimeSettings.allowIpv6 }
             val tproxyPreparation = prepareTproxyPlan(
-                rootBackend,
-                appRoutingPlan,
-                runtimeSettings,
-                physicalRouteResult.route,
+                rootBackend = rootBackend,
+                appRoutingPlan = appRoutingPlan,
+                runtimeSettings = resolvedRuntimeSettings,
+                physicalRoute = physicalRouteResult.route,
+                dnsProxyActive = dnsProxyActive,
+                fakeDnsIpv4Pool = activeFakeDnsIpv4,
+                fakeDnsIpv6Pool = activeFakeDnsIpv6,
             )
             val tproxyPlan = tproxyPreparation.plan
+            val dnsProxy = when (dnsProxySetup) {
+                is RootDnsProxySetup.Started -> {
+                    val excludedPorts = tproxyPlan?.runtimeState?.groups?.map { it.port }?.toSet().orEmpty()
+                    val allocatedPort = rootDnsProxy.allocatePort(excludedPorts)
+                    if (allocatedPort == null) {
+                        log.append(LogSource.APP, "Could not allocate loopback UDP port for root FakeDNS; falling back to route-only sniffing")
+                        rootDnsProxy.stop(dnsProxySetup.pid)
+                        null
+                    } else {
+                        val standDownActive = tproxyPlan?.runtimeState?.standDownRoutes?.any { ':' !in it } == true
+                        ActiveRootDnsProxy(
+                            pid = dnsProxySetup.pid,
+                            port = allocatedPort,
+                            activePolicy = dnsProxySetup.inactivePolicy.copy(
+                                active = !standDownActive,
+                                port = allocatedPort,
+                            ),
+                        )
+                    }
+                }
+                else -> null
+            }
+            val finalRuntimeSettings = if (dnsProxyActive && dnsProxy == null) {
+                resolvedRuntimeSettings.copy(sniffingMode = SniffingMode.RouteOnly)
+            } else {
+                resolvedRuntimeSettings
+            }
+            val finalTproxyPlan = if (dnsProxyActive && dnsProxy == null && tproxyPlan != null) {
+                prepareTproxyPlan(
+                    rootBackend = rootBackend,
+                    appRoutingPlan = appRoutingPlan,
+                    runtimeSettings = finalRuntimeSettings,
+                    physicalRoute = physicalRouteResult.route,
+                    dnsProxyActive = false,
+                    fakeDnsIpv4Pool = null,
+                    fakeDnsIpv6Pool = null,
+                ).plan
+            } else {
+                tproxyPlan
+            }
             if (hasConfiguredAppRouting(appRoutingPlan)) {
                 logAppRoutingPlan(appRoutingPlan)
             }
@@ -195,26 +255,28 @@ class ConnectionManager(
             val setup = ConnectionSetup(
                 serverName = server.name,
                 tunName = tunName,
-                runtimeSettings = runtimeSettings,
+                runtimeSettings = finalRuntimeSettings,
                 managesSystemRouting = managesSystemRouting,
                 rootBackend = rootBackend,
                 appRoutingPlan = appRoutingPlan,
                 physicalRoute = physicalRouteResult.route,
                 xrayApiEndpoint = xrayApiEndpoint,
-                tproxyPlan = tproxyPlan,
+                tproxyPlan = finalTproxyPlan,
+                dnsProxy = dnsProxy,
             )
             if (!prepareTproxyInterception(setup)) return
 
             val generatedConfig = configWriter.write(
-                xrayServer,
-                effectiveRuntimeSettings,
-                managesSystemRouting,
-                rootBackend,
-                appRoutingPlan,
-                physicalRouteResult.route,
-                xrayApiEndpoint,
-                tproxyPlan,
-                syntheticDnsAddress,
+                xrayServer = xrayServer,
+                runtimeSettings = finalRuntimeSettings,
+                managesSystemRouting = managesSystemRouting,
+                rootBackend = rootBackend,
+                appRoutingPlan = appRoutingPlan,
+                physicalRoute = physicalRouteResult.route,
+                xrayApiEndpoint = xrayApiEndpoint,
+                tproxyPlan = finalTproxyPlan,
+                syntheticDnsAddress = syntheticDnsAddress,
+                dnsProxyPort = dnsProxy?.port,
             )
             val vpnInterface = if (managesSystemRouting || !runtimeSettings.deviceTunnel) {
                 null
@@ -373,11 +435,51 @@ class ConnectionManager(
         return tunName
     }
 
+    private suspend fun prepareRootDnsProxy(
+        managesSystemRouting: Boolean,
+        server: ServerConfig,
+        runtimeSettings: XrayRuntimeSettings,
+        appRoutingPlan: AppRoutingPlan,
+    ): RootDnsProxySetup {
+        if (!managesSystemRouting || !runtimeSettings.deviceTunnel || runtimeSettings.sniffingMode != SniffingMode.FakeDns) {
+            return RootDnsProxySetup.NotRequested
+        }
+        if (configGenerator.usesProfileDns(server, runtimeSettings.preferProfileDns)) {
+            return RootDnsProxySetup.NotRequested
+        }
+        if (xrayBinary.readOverrideConfig() != null) {
+            return RootDnsProxySetup.NotRequested
+        }
+        if (!rootDnsProxy.ensureAccess()) {
+            log.append(LogSource.APP, "Root FakeDNS unavailable (SELinux or helper denied); falling back to route-only sniffing")
+            return RootDnsProxySetup.FallbackToRouteOnly
+        }
+        val inactivePolicy = RootDnsProxyPolicy(
+            active = false,
+            port = 0,
+            ipv6 = runtimeSettings.allowIpv6,
+            appUid = environment.appUid,
+            otherVpnNetId = environment.otherVpnDns()?.netId ?: 0,
+            profileIds = appRoutingPlan.routeProfileIds,
+            bypassUids = runtimeBypassUids(appRoutingPlan.directUids),
+        )
+        val pid = rootDnsProxy.start(inactivePolicy)
+        if (pid <= 0) {
+            log.append(LogSource.APP, "Could not start root dnsproxyd proxy; falling back to route-only sniffing")
+            return RootDnsProxySetup.FallbackToRouteOnly
+        }
+        log.append(LogSource.APP, "Root dnsproxyd proxy ready (PID $pid)")
+        return RootDnsProxySetup.Started(pid = pid, inactivePolicy = inactivePolicy)
+    }
+
     private suspend fun prepareTproxyPlan(
         rootBackend: RootConnectionBackend,
         appRoutingPlan: AppRoutingPlan,
         runtimeSettings: XrayRuntimeSettings,
         physicalRoute: TunManager.PhysicalRoute?,
+        dnsProxyActive: Boolean,
+        fakeDnsIpv4Pool: String?,
+        fakeDnsIpv6Pool: String?,
     ): TproxyPlanPreparation {
         if (rootBackend != RootConnectionBackend.Tproxy) return TproxyPlanPreparation(null)
         return TproxyPlanPreparation(
@@ -389,7 +491,10 @@ class ConnectionManager(
                 bypassLan = runtimeSettings.bypassLan,
                 otherVpnMode = runtimeSettings.otherVpnMode,
                 otherVpnRoutes = environment.otherVpnRoutes(),
-                rejectSystemIpv6Dns = !environment.hasIpv6OnlyNetworkDns(),
+                rejectSystemIpv6Dns = !dnsProxyActive && !environment.hasIpv6OnlyNetworkDns(),
+                dnsProxyActive = dnsProxyActive,
+                fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                fakeDnsIpv6Pool = fakeDnsIpv6Pool,
             ),
         )
     }
@@ -674,6 +779,8 @@ class ConnectionManager(
                 tproxy = setup.tproxyPlan?.runtimeState,
                 transitionGuard = transitionGuard,
                 ipv6Enabled = setup.runtimeSettings.allowIpv6,
+                dnsProxyPid = setup.dnsProxy?.pid,
+                dnsProxyPort = setup.dnsProxy?.port,
             ),
         )
     }
@@ -753,6 +860,7 @@ class ConnectionManager(
                     tproxyRouting.syncOtherVpnRules(tproxyPlan.runtimeState)
                 }
                 if (!ensureProcessAliveAfterSetup(pid)) return@coroutineScope false
+                if (!activateRootDnsProxy(setup)) return@coroutineScope false
                 tproxyPlan.runtimeState.otherVpnRoutes.takeIf { it.isNotEmpty() }?.let { routes ->
                     log.append(LogSource.APP, "Left to the other VPN: ${routes.joinToString()}")
                 }
@@ -785,6 +893,8 @@ class ConnectionManager(
                     tunnelTetheredClients = settings.tunnelTetheredClients,
                     bypassLan = settings.bypassLan,
                     appRoutingPlan = setup.appRoutingPlan,
+                    fakeDnsIpv4Pool = settings.fakeDnsIpv4Pool.takeIf { setup.dnsProxy != null },
+                    fakeDnsIpv6Pool = settings.fakeDnsIpv6Pool.takeIf { setup.dnsProxy != null && settings.allowIpv6 },
                 )
             if (!routingReady) {
                 apiReadiness.cancel()
@@ -792,8 +902,23 @@ class ConnectionManager(
             }
             finishXrayApiReadiness(apiReadiness.await()) &&
                 ensureProcessAliveAfterSetup(pid) &&
+                activateRootDnsProxy(setup) &&
                 finishTransitionGuard()
         }
+    }
+
+    private suspend fun activateRootDnsProxy(setup: ConnectionSetup): Boolean {
+        val dnsProxy = setup.dnsProxy ?: return true
+        val activated = rootDnsProxy.updatePolicy(dnsProxy.pid, dnsProxy.activePolicy)
+        if (!activated) {
+            fail(environment.describe(ConnectionError.ApplyIpRouting("Could not activate root dnsproxyd proxy")))
+            return false
+        }
+        log.append(
+            LogSource.APP,
+            "Root FakeDNS active via dnsproxyd proxy (port=${dnsProxy.port}, active=${dnsProxy.activePolicy.active})",
+        )
+        return true
     }
 
     private suspend fun finishTransitionGuard(): Boolean {
@@ -854,6 +979,8 @@ class ConnectionManager(
         tunnelTetheredClients: Boolean,
         bypassLan: Boolean,
         appRoutingPlan: AppRoutingPlan,
+        fakeDnsIpv4Pool: String? = null,
+        fakeDnsIpv6Pool: String? = null,
     ): Boolean {
         if (!managesSystemRouting) return true
 
@@ -883,6 +1010,8 @@ class ConnectionManager(
                         tunnelTetheredClients = tunnelTetheredClients,
                         bypassLan = bypassLan,
                         cleanExistingState = !rootRoutingKnownCleanForConnect,
+                        fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                        fakeDnsIpv6Pool = fakeDnsIpv6Pool,
                     )
                 },
             ),
@@ -971,6 +1100,7 @@ class ConnectionManager(
         val physicalRoute: TunManager.PhysicalRoute?,
         val xrayApiEndpoint: XrayApiEndpoint,
         val tproxyPlan: TproxyTrafficPlan?,
+        val dnsProxy: ActiveRootDnsProxy? = null,
     ) {
         val fwmark: Int get() = runtimeSettings.fwmark
         val routeTable: Int get() = runtimeSettings.routeTable
@@ -1029,6 +1159,7 @@ class ConnectionManager(
         runtimeSettings: XrayRuntimeSettings,
     ): Boolean {
         if (runtimeSettings.rootConnectionBackend != RootConnectionBackend.Tproxy) {
+            val dnsProxyActive = stateStore.read()?.dnsProxyPid != null
             return activeRouting.applyAppRoutingChanges(
                 connectedState = connectedState,
                 tunName = connectedState.tunName,
@@ -1037,6 +1168,8 @@ class ConnectionManager(
                 allowIpv6 = runtimeSettings.allowIpv6,
                 tunnelTetheredClients = runtimeSettings.tunnelTetheredClients,
                 bypassLan = runtimeSettings.bypassLan,
+                fakeDnsIpv4Pool = runtimeSettings.fakeDnsIpv4Pool.takeIf { dnsProxyActive },
+                fakeDnsIpv6Pool = runtimeSettings.fakeDnsIpv6Pool.takeIf { dnsProxyActive && runtimeSettings.allowIpv6 },
             )
         }
         return tproxyRouting.applyAppRoutingChanges(connectedState, runtimeSettings)
@@ -1077,6 +1210,11 @@ class ConnectionManager(
 
     suspend fun isRootTrafficAvailable(tunAvailable: Boolean): Boolean {
         val state = stateStore.read() ?: return false
+        val dnsProxyPid = state.dnsProxyPid
+        if (dnsProxyPid != null && !rootDnsProxy.isHealthy(dnsProxyPid)) {
+            log.append(LogSource.APP, "Root dnsproxyd proxy (PID $dnsProxyPid) is no longer healthy")
+            return false
+        }
         val tproxyState = state.tproxy
         return if (state.rootConnectionBackend == RootConnectionBackend.Tproxy && tproxyState != null) {
             tproxyRouting.isHealthy(tproxyState)
@@ -1358,6 +1496,11 @@ class ConnectionManager(
             ConnectionProgress.VerifyingRuntime,
             isSuccessful = { it },
             action = {
+                val dnsProxyPid = state.dnsProxyPid
+                if (dnsProxyPid != null && !rootDnsProxy.isHealthy(dnsProxyPid)) {
+                    log.append(LogSource.APP, "Restored root dnsproxyd proxy (PID $dnsProxyPid) is no longer healthy")
+                    return@ConnectionStep false
+                }
                 val tproxyState = state.tproxy
                 if (state.rootConnectionBackend == RootConnectionBackend.Tproxy && tproxyState != null) {
                     tproxyRouting.verify(tproxyState)
@@ -1459,6 +1602,18 @@ private sealed interface XrayRuntimeState {
 }
 
 private data class TproxyPlanPreparation(val plan: TproxyTrafficPlan?)
+
+private data class ActiveRootDnsProxy(
+    val pid: Int,
+    val port: Int,
+    val activePolicy: RootDnsProxyPolicy,
+)
+
+private sealed interface RootDnsProxySetup {
+    data object NotRequested : RootDnsProxySetup
+    data object FallbackToRouteOnly : RootDnsProxySetup
+    data class Started(val pid: Int, val inactivePolicy: RootDnsProxyPolicy) : RootDnsProxySetup
+}
 
 private fun effectiveRootBackend(
     managesSystemRouting: Boolean,

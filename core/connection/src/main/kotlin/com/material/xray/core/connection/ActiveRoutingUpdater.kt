@@ -34,6 +34,8 @@ interface ActiveRoutingController {
         allowIpv6: Boolean,
         tunnelTetheredClients: Boolean,
         bypassLan: Boolean,
+        fakeDnsIpv4Pool: String? = null,
+        fakeDnsIpv6Pool: String? = null,
     ): Boolean
 
     suspend fun updatePhysicalBypassRoute(
@@ -74,6 +76,8 @@ interface TunRoutingGateway {
         tunnelTetheredClients: Boolean,
         bypassLan: Boolean,
         cleanExistingState: Boolean = true,
+        fakeDnsIpv4Pool: String? = null,
+        fakeDnsIpv6Pool: String? = null,
     ): TunManager.RoutingResult
 
     suspend fun replacePhysicalBypassRoute(
@@ -134,6 +138,8 @@ class TunManagerRoutingGateway(
         tunnelTetheredClients: Boolean,
         bypassLan: Boolean,
         cleanExistingState: Boolean,
+        fakeDnsIpv4Pool: String?,
+        fakeDnsIpv6Pool: String?,
     ): TunManager.RoutingResult = tunManager.applyRouting(
         tunName = tunName,
         fwmark = fwmark,
@@ -148,6 +154,8 @@ class TunManagerRoutingGateway(
         tunnelTetheredClients = tunnelTetheredClients,
         bypassLan = bypassLan,
         cleanExistingState = cleanExistingState,
+        fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+        fakeDnsIpv6Pool = fakeDnsIpv6Pool,
     )
 
     override suspend fun replacePhysicalBypassRoute(
@@ -166,6 +174,7 @@ class ActiveRoutingUpdater(
     private val elapsedRealtime: () -> Long,
     onProgressStarted: (ConnectionProgress) -> Long = { 0L },
     onProgressFinished: (Long) -> Unit = {},
+    private val rootDnsProxy: RootDnsProxyController = NoOpRootDnsProxyController,
 ) : ActiveRoutingController {
     private val stepExecutor = ConnectionStepExecutor(
         elapsedRealtime = elapsedRealtime,
@@ -182,6 +191,8 @@ class ActiveRoutingUpdater(
         allowIpv6: Boolean,
         tunnelTetheredClients: Boolean,
         bypassLan: Boolean,
+        fakeDnsIpv4Pool: String?,
+        fakeDnsIpv6Pool: String?,
     ): Boolean {
         val startedAt = elapsedRealtime()
         val persistedState = stateStore.read()
@@ -266,6 +277,8 @@ class ActiveRoutingUpdater(
                         routeProfileIds = appRoutingPlan.routeProfileIds,
                         tunnelTetheredClients = tunnelTetheredClients,
                         bypassLan = bypassLan,
+                        fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                        fakeDnsIpv6Pool = fakeDnsIpv6Pool,
                     )
                 },
             ),
@@ -273,6 +286,27 @@ class ActiveRoutingUpdater(
         if (!routingResult.success) {
             log.append(LogSource.APP, "Fast app routing update skipped: ${routingResult.error ?: "unknown routing error"}")
             return false
+        }
+
+        val dnsProxyPid = persistedState.dnsProxyPid
+        val dnsProxyPort = persistedState.dnsProxyPort
+        if (dnsProxyPid != null && dnsProxyPort != null) {
+            val updatedDns = rootDnsProxy.updatePolicy(
+                pid = dnsProxyPid,
+                policy = RootDnsProxyPolicy(
+                    active = true,
+                    port = dnsProxyPort,
+                    ipv6 = allowIpv6,
+                    appUid = appUidProvider(),
+                    otherVpnNetId = 0,
+                    profileIds = appRoutingPlan.routeProfileIds,
+                    bypassUids = runtimeBypassUids(appRoutingPlan.directUids),
+                ),
+            )
+            if (!updatedDns) {
+                log.append(LogSource.APP, "Fast app routing update skipped: could not update root dnsproxyd policy")
+                return false
+            }
         }
 
         stateStore.write(

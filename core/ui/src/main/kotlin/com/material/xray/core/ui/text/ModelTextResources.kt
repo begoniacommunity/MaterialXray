@@ -11,6 +11,7 @@ import com.material.xray.core.model.OtherVpnMode
 import com.material.xray.core.model.PingMethod
 import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.SubscriptionUserAgentMode
 import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
@@ -244,4 +245,20 @@ val DnsPreset.descriptionResource: Int
         DnsPreset.AdGuard -> R.string.dns_preset_adguard_description
         DnsPreset.Yandex -> R.string.dns_preset_yandex_description
         DnsPreset.Custom -> R.string.dns_preset_custom_description
+    }
+
+@get:StringRes
+val SniffingMode.labelResource: Int
+    get() = when (this) {
+        SniffingMode.FakeDns -> R.string.sniffing_mode_fakedns_label
+        SniffingMode.Override -> R.string.sniffing_mode_override_label
+        SniffingMode.RouteOnly -> R.string.sniffing_mode_route_only_label
+    }
+
+@get:StringRes
+val SniffingMode.descriptionResource: Int
+    get() = when (this) {
+        SniffingMode.FakeDns -> R.string.sniffing_mode_fakedns_description
+        SniffingMode.Override -> R.string.sniffing_mode_override_description
+        SniffingMode.RouteOnly -> R.string.sniffing_mode_route_only_description
     }

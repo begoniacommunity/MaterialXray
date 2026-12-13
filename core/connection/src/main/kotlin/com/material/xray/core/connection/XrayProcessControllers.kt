@@ -58,5 +58,6 @@ interface XrayProcessBinary {
     val binaryPath: String?
     val userCommand: List<String>?
     val rootLauncherPath: String?
+    val dnsProxyLauncherPath: String? get() = null
     fun configPath(): String
 }

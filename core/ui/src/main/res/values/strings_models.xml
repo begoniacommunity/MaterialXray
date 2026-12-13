@@ -89,4 +89,11 @@
     <string name="dns_preset_yandex_description">77.88.8.8. Close to Russian networks.</string>
     <string name="dns_preset_custom_label">Custom</string>
     <string name="dns_preset_custom_description">Enter resolver addresses yourself.</string>
+
+    <string name="sniffing_mode_fakedns_label" translatable="false">FakeDNS</string>
+    <string name="sniffing_mode_fakedns_description">Returns instant synthetic IPs for proxied names and resolves them on the proxy server. Fastest; falls back to Route only in root mode if system DNS cannot be proxied.</string>
+    <string name="sniffing_mode_override_label">Override</string>
+    <string name="sniffing_mode_override_description">Looks up real IPs first, then replaces the destination with the sniffed domain so the proxy server resolves it.</string>
+    <string name="sniffing_mode_route_only_label">Route only</string>
+    <string name="sniffing_mode_route_only_description">Uses sniffed domains only for routing rules and keeps the resolved IP address.</string>
 </resources>

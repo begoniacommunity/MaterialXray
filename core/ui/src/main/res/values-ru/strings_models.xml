@@ -76,4 +76,10 @@
     <string name="dns_preset_yandex_description">77.88.8.8. Близко к российским сетям.</string>
     <string name="dns_preset_custom_label">Свои</string>
     <string name="dns_preset_custom_description">Ввести адреса серверов вручную.</string>
+
+    <string name="sniffing_mode_fakedns_description">Мгновенно выдаёт синтетические IP для проксируемых доменов и разрешает их на прокси-сервере. Самый быстрый режим; в root-режиме переходит в «Только для маршрутизации», если системный DNS нельзя перехватить.</string>
+    <string name="sniffing_mode_override_label">Подменять адрес</string>
+    <string name="sniffing_mode_override_description">Сначала получает реальный IP, затем подменяет адрес назначения распознанным доменом, чтобы его разрешал прокси-сервер.</string>
+    <string name="sniffing_mode_route_only_label">Только для маршрутизации</string>
+    <string name="sniffing_mode_route_only_description">Использует распознанный домен только для правил маршрутизации и оставляет исходный IP-адрес.</string>
 </resources>

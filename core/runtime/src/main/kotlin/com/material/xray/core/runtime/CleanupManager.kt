@@ -24,6 +24,7 @@ class CleanupManager(
     private val apiFirewall = XrayApiFirewall(shell)
     private val appUid = context.applicationInfo.uid
     private val configPath = context.filesDir.resolve("config.json").absolutePath
+    private val dnsProxyLauncherPath = appXrayBinary(context).dnsProxyLauncherPath
     private val cleanMarker = File(context.filesDir, CLEAN_MARKER_FILE_NAME)
 
     fun recordKnownCleanState(): Boolean = runCatching {
@@ -47,6 +48,7 @@ class CleanupManager(
     }
 
     private fun cleanupStages(state: XrayState?, fallbackTunName: String, preserveTproxyGuard: Boolean): List<CleanupStage> = buildList {
+        add(CleanupStage("DNS proxy", dnsProxyCleanupCommand(dnsProxyLauncherPath, state?.dnsProxyPid)))
         add(CleanupStage("processes", ownedProcessStopCommand(configPath, appUid, state?.xrayPid)))
         add(CleanupStage("API firewall", apiFirewall.removeCommand(appUid)))
         add(CleanupStage("legacy nftables", nftablesRemovalCommand()))

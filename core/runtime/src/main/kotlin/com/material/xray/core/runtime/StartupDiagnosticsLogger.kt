@@ -83,6 +83,9 @@ class StartupDiagnosticsLogger(
             xrayLogLevel = runtimeSettings.logLevel.value,
             dnsServers = runtimeSettings.dnsServers,
             domesticDnsServers = runtimeSettings.domesticDnsServers,
+            sniffingMode = runtimeSettings.sniffingMode.persistedValue,
+            fakeDnsIpv4Pool = runtimeSettings.fakeDnsIpv4Pool,
+            fakeDnsIpv6Pool = runtimeSettings.fakeDnsIpv6Pool,
             routingDomainStrategy = runtimeSettings.routingDomainStrategy,
             routingDomainMatcher = runtimeSettings.routingDomainMatcher,
             routingFallbackOutbound = runtimeSettings.routingFallbackOutbound?.tag,
@@ -134,6 +137,9 @@ internal data class StartupDiagnosticSnapshot(
     val xrayLogLevel: String,
     val dnsServers: String,
     val domesticDnsServers: String,
+    val sniffingMode: String = "fakedns",
+    val fakeDnsIpv4Pool: String = "198.18.0.0/15",
+    val fakeDnsIpv6Pool: String = "fc00::/18",
     val routingDomainStrategy: String,
     val routingDomainMatcher: String?,
     val routingFallbackOutbound: String?,
@@ -159,7 +165,8 @@ internal fun formatStartupDiagnostics(snapshot: StartupDiagnosticSnapshot): List
         "Xray settings: tun=${tunName.diagnosticValue()}, mtu=$tunMtu, buffer=$xrayBufferSizeKiB KiB, " +
             "gomaxprocs=${if (xrayGoMaxProcs > 0) xrayGoMaxProcs else "auto"}, memoryRestart=$memoryRestartThresholdMiB MiB, outbound=${defaultOutbound.diagnosticValue()}, " +
             "logLevel=${xrayLogLevel.diagnosticValue()}",
-        "DNS settings: primary=${dnsServers.diagnosticValue()}, domestic=${domesticDnsServers.diagnosticValue()}",
+        "DNS settings: primary=${dnsServers.diagnosticValue()}, domestic=${domesticDnsServers.diagnosticValue()}, " +
+            "sniffing=${sniffingMode.diagnosticValue()}, fakeDns=${fakeDnsIpv4Pool.diagnosticValue()},${fakeDnsIpv6Pool.diagnosticValue()}",
         "Routing settings: strategy=${routingDomainStrategy.diagnosticValue()}, " +
             "matcher=${routingDomainMatcher.diagnosticValue()}, fallback=${routingFallbackOutbound.diagnosticValue()}, " +
             "rules=$enabledRoutingRuleCount/$routingRuleCount enabled",

@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.material.xray.core.data.repository.SettingsSnapshot
 import com.material.xray.core.model.DnsPreset
+import com.material.xray.core.model.FakeDnsSettings
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.dnsPresetFor
 import com.material.xray.core.model.isEncryptedDnsValue
 import com.material.xray.core.ui.R
@@ -125,6 +127,17 @@ fun DnsSettingsScreen(
                 )
             }
 
+            item(key = "sniffing") {
+                SniffingSection(
+                    mode = settings.sniffingMode,
+                    showAdvancedOptions = settings.showAdvancedOptions,
+                    ipv4Pool = settings.fakeDnsIpv4Pool,
+                    ipv6Pool = settings.fakeDnsIpv6Pool,
+                    onModeChange = viewModel::setSniffingMode,
+                    onPoolsSave = viewModel::setFakeDnsPools,
+                )
+            }
+
             item(key = "primary") {
                 DnsResolverSection(
                     title = stringResource(R.string.settings_dns_primary_title),
@@ -147,6 +160,124 @@ fun DnsSettingsScreen(
                     emptyDescription = stringResource(R.string.dns_preset_system_description),
                     onServersChange = viewModel::setDomesticDnsServers,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SniffingSection(
+    mode: SniffingMode,
+    showAdvancedOptions: Boolean,
+    ipv4Pool: String,
+    ipv6Pool: String,
+    onModeChange: (SniffingMode) -> Unit,
+    onPoolsSave: (ipv4Pool: String, ipv6Pool: String) -> Unit,
+) {
+    val ipv4Draft = rememberSaveable(ipv4Pool, saver = TextFieldState.Saver) { TextFieldState(ipv4Pool) }
+    val ipv6Draft = rememberSaveable(ipv6Pool, saver = TextFieldState.Saver) { TextFieldState(ipv6Pool) }
+    val showPools = showAdvancedOptions && mode == SniffingMode.FakeDns
+    val shownIpv4Draft = rememberOptionValue(showPools, ipv4Draft)
+    val shownIpv6Draft = rememberOptionValue(showPools, ipv6Draft)
+    val shownIpv4 = rememberOptionValue(showPools, ipv4Pool)
+    val shownIpv6 = rememberOptionValue(showPools, ipv6Pool)
+    val parsedIpv4 = FakeDnsSettings.parseOrNullIpv4Pool(shownIpv4Draft.text.toString())
+    val parsedIpv6 = FakeDnsSettings.parseOrNullIpv6Pool(shownIpv6Draft.text.toString())
+    val hasChanges = (parsedIpv4 != null && parsedIpv4 != shownIpv4) ||
+        (parsedIpv6 != null && parsedIpv6 != shownIpv6) ||
+        (parsedIpv4 == null) ||
+        (parsedIpv6 == null)
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp - SettingsItemSpacing),
+    ) {
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_dns_sniffing_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = stringResource(R.string.settings_dns_sniffing_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(Modifier.height(SettingsFieldSpacing))
+        ReadOnlyDropdownField(
+            label = stringResource(R.string.settings_dns_sniffing_label),
+            selectedText = stringResource(mode.labelResource),
+            supportingText = stringResource(mode.descriptionResource),
+            options = SniffingMode.entries.map { option ->
+                DropdownOption(
+                    value = option,
+                    label = stringResource(option.labelResource),
+                    description = stringResource(option.descriptionResource),
+                )
+            },
+            onSelected = onModeChange,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+
+        AnimatedOptionContent(visible = showPools) {
+            Spacer(Modifier.height(SettingsFieldSpacing))
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(SettingsFieldSpacing),
+            ) {
+                OutlinedTextField(
+                    state = shownIpv4Draft,
+                    label = { Text(stringResource(R.string.settings_dns_fakedns_ipv4_pool_label)) },
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    isError = parsedIpv4 == null,
+                    modifier = Modifier.fillMaxWidth(),
+                    supportingText = {
+                        Text(
+                            if (parsedIpv4 == null) {
+                                stringResource(R.string.settings_dns_fakedns_ipv4_pool_error)
+                            } else {
+                                stringResource(
+                                    R.string.settings_dns_fakedns_ipv4_pool_supporting_text,
+                                    FakeDnsSettings.DEFAULT_IPV4_POOL,
+                                )
+                            },
+                        )
+                    },
+                )
+                OutlinedTextField(
+                    state = shownIpv6Draft,
+                    label = { Text(stringResource(R.string.settings_dns_fakedns_ipv6_pool_label)) },
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    isError = parsedIpv6 == null,
+                    modifier = Modifier.fillMaxWidth(),
+                    supportingText = {
+                        Text(
+                            if (parsedIpv6 == null) {
+                                stringResource(R.string.settings_dns_fakedns_ipv6_pool_error)
+                            } else {
+                                stringResource(
+                                    R.string.settings_dns_fakedns_ipv6_pool_supporting_text,
+                                    FakeDnsSettings.DEFAULT_IPV6_POOL,
+                                )
+                            },
+                        )
+                    },
+                )
+                AnimatedOptionContent(visible = hasChanges) {
+                    Button(
+                        onClick = { onPoolsSave(shownIpv4Draft.text.toString(), shownIpv6Draft.text.toString()) },
+                        enabled = showPools && parsedIpv4 != null && parsedIpv6 != null,
+                    ) {
+                        Text(stringResource(R.string.settings_save))
+                    }
+                }
             }
         }
     }

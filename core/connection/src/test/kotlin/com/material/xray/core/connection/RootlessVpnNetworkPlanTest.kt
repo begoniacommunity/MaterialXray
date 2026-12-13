@@ -183,6 +183,37 @@ class RootlessVpnNetworkPlanTest {
         }
     }
 
+    @Test
+    fun `FakeDNS pools are carved out of LAN exclusions on both API 33+ and pre-API 33`() {
+        val pools = listOf("100.64.0.0/16", "fc00::/18")
+        val api33 = planRootlessVpnNetwork(
+            allowIpv6 = true,
+            bypassLan = true,
+            supportsExcludeRoutes = true,
+            fakeDnsPools = pools,
+        )
+        val excludedCidrs = api33.excludedRoutes.map(::toCidr)
+        assertFalse("FakeDNS IPv4 pool must not be excluded", excludedCidrs.matchesIpv4("100.64.1.2"))
+        assertTrue("Non-overlapping CGNAT remains excluded", excludedCidrs.matchesIpv4("100.65.1.2"))
+        assertFalse("FakeDNS IPv6 pool must not be excluded", excludedCidrs.matchesIpv6("fc00::42"))
+        assertTrue("Non-overlapping ULA remains excluded", excludedCidrs.matchesIpv6("fd10:10:14::1"))
+        assertNoLoopbackPrefixes(api33)
+
+        val preApi33 = planRootlessVpnNetwork(
+            allowIpv6 = true,
+            bypassLan = true,
+            supportsExcludeRoutes = false,
+            fakeDnsPools = pools,
+        )
+        val routedCidrs = preApi33.routes.map(::toCidr)
+        assertTrue("FakeDNS IPv4 pool must be routed into VPN", routedCidrs.matchesIpv4("100.64.1.2"))
+        assertFalse("Non-overlapping CGNAT stays bypassed", routedCidrs.matchesIpv4("100.65.1.2"))
+        assertTrue("FakeDNS IPv6 pool must be routed into VPN", routedCidrs.matchesIpv6("fc00::42"))
+        assertFalse("Non-overlapping ULA stays bypassed", routedCidrs.matchesIpv6("fd10:10:14::1"))
+        assertNoLoopbackPrefixes(preApi33)
+        assertNoOverlappingRoutes(preApi33.routes)
+    }
+
     private fun assertNoLoopbackPrefixes(plan: RootlessVpnNetworkPlan) {
         (plan.routes + plan.excludedRoutes).forEach { prefix ->
             assertFalse(

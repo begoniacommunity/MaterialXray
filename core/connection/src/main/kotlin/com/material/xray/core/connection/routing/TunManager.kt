@@ -205,6 +205,8 @@ class TunManager internal constructor(
         tunnelTetheredClients: Boolean = false,
         bypassLan: Boolean = true,
         cleanExistingState: Boolean = true,
+        fakeDnsIpv4Pool: String? = null,
+        fakeDnsIpv6Pool: String? = null,
     ): RoutingResult {
         val managedAppTables = appRouteTables(routeTable, managedAppRouteCount)
             .plus(appTunRoutes.map { it.routeTable })
@@ -292,7 +294,15 @@ class TunManager internal constructor(
 
         if (tunnelTetheredClients) {
             val addresses = LocalAddresses.read(allowIpv6, executeCommand)
-            val tetherCommand = tetherSetupCommand(tunName, physicalRoute.dev, allowIpv6, bypassLan, addresses)
+            val tetherCommand = tetherSetupCommand(
+                tunName = tunName,
+                upstreamInterface = physicalRoute.dev,
+                allowIpv6 = allowIpv6,
+                bypassLan = bypassLan,
+                localAddresses = addresses,
+                fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                fakeDnsIpv6Pool = fakeDnsIpv6Pool,
+            )
             val tetherResult = executeCommand(tetherCommand)
             if (!tetherResult.isSuccess) return tetherResult.toRoutingError("tether routing setup")
             localAddressTracker.markInstalled(addresses, allowIpv6)
@@ -422,11 +432,15 @@ class TunManager internal constructor(
         allowIpv6: Boolean,
         bypassLan: Boolean,
         localAddresses: List<String>,
+        fakeDnsIpv4Pool: String? = null,
+        fakeDnsIpv6Pool: String? = null,
     ): String {
         val tun = shellQuote(tunName)
         val upstream = shellQuote(upstreamInterface)
-        val ipv4BypassCidrs = IPV4_ALWAYS_BYPASS_CIDRS + IPV4_LAN_CIDRS.takeIf { bypassLan }.orEmpty()
-        val ipv6BypassCidrs = IPV6_ALWAYS_BYPASS_CIDRS + IPV6_LAN_CIDRS.takeIf { bypassLan }.orEmpty()
+        val ipv4Lan = subtractCidrs(IPV4_LAN_CIDRS.takeIf { bypassLan }.orEmpty(), listOfNotNull(fakeDnsIpv4Pool))
+        val ipv6Lan = subtractCidrs(IPV6_LAN_CIDRS.takeIf { bypassLan }.orEmpty(), listOfNotNull(fakeDnsIpv6Pool.takeIf { allowIpv6 }))
+        val ipv4BypassCidrs = IPV4_ALWAYS_BYPASS_CIDRS + ipv4Lan
+        val ipv6BypassCidrs = IPV6_ALWAYS_BYPASS_CIDRS + ipv6Lan
         return buildList {
             add("echo 0 > ${shellQuote("/proc/sys/net/ipv4/conf/$tunName/rp_filter")} 2>/dev/null || true")
             addAll(tetherMangleSetup(IPV4, tun, upstream, ipv4BypassCidrs, localAddresses))
@@ -706,7 +720,7 @@ class TunManager internal constructor(
         private const val TETHER_DNS_CHAIN = "MXTD"
         private const val TETHER_FORWARD_CHAIN = "MXTF"
         private const val TETHER_INPUT_CHAIN = "MXTI"
-        private const val TETHER_DNS_IPV4 = "198.18.0.1"
+        private const val TETHER_DNS_IPV4 = "198.51.100.1"
         private const val TETHER_DNS_IPV6 = "2001:db8::1"
         private const val TUN_WAIT_TIMEOUT_EXIT_CODE = 124
         private const val TUN_PROCESS_EXIT_CODE = 125

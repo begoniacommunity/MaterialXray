@@ -26,6 +26,7 @@ internal class ActiveTproxyRouting(
     private val stepExecutor: ConnectionStepExecutor,
     private val isProcessAlive: suspend (pid: Int) -> Boolean,
     private val isRootProcessAlive: suspend (pid: Int) -> Boolean,
+    private val rootDnsProxy: RootDnsProxyController = NoOpRootDnsProxyController,
 ) {
     private val tetherIngress = TetherIngressController(gateway, log)
 
@@ -99,12 +100,15 @@ internal class ActiveTproxyRouting(
         } else {
             tproxyState.followingOtherVpn(environment.otherVpnRoutes())
         }
-        val next = if (withVpnRoutes.ipv6Enabled) {
+        val next = if (withVpnRoutes.ipv6Enabled || withVpnRoutes.dnsProxyActive) {
             withVpnRoutes
         } else {
             withVpnRoutes.copy(rejectSystemIpv6Dns = !environment.hasIpv6OnlyNetworkDns())
         }
-        if (next == tproxyState) return
+        if (next == tproxyState) {
+            syncDnsProxyPolicy(persistedState, tproxyState, runtimeSettings)
+            return
+        }
         if (!updateOutput(connectedState, runtimeSettings, persistedState, next)) {
             log.append(LogSource.APP, "Could not follow the other VPN's routes")
             return
@@ -226,13 +230,67 @@ internal class ActiveTproxyRouting(
             return false
         }
         val nextSlot = if (tproxyState.outputChainSlot == "a") "b" else "a"
+        val updatedTproxy = tproxyState.copy(outputChainSlot = nextSlot)
+        val dnsProxyPid = persistedState.dnsProxyPid
+        val dnsProxyPort = persistedState.dnsProxyPort
+        if (dnsProxyPid != null && dnsProxyPort != null) {
+            val updatedDns = rootDnsProxy.updatePolicy(
+                pid = dnsProxyPid,
+                policy = RootDnsProxyPolicy(
+                    active = updatedTproxy.standDownRoutes.none { ':' !in it },
+                    port = dnsProxyPort,
+                    ipv6 = updatedTproxy.ipv6Enabled,
+                    appUid = environment.appUid,
+                    otherVpnNetId = environment.otherVpnDns()?.netId ?: 0,
+                    profileIds = appRoutingPlan.routeProfileIds,
+                    bypassUids = plan.bypassUids,
+                ),
+            )
+            if (!updatedDns) {
+                log.append(LogSource.APP, "Could not update root dnsproxyd policy during TPROXY update")
+                return false
+            }
+        }
         stateStore.write(
             persistedState.copy(
-                tproxy = tproxyState.copy(outputChainSlot = nextSlot),
+                tproxy = updatedTproxy,
                 ipRulesApplied = true,
             ),
         )
         return true
+    }
+
+    private suspend fun syncDnsProxyPolicy(
+        persistedState: XrayState,
+        tproxyState: TproxyRuntimeState,
+        runtimeSettings: XrayRuntimeSettings,
+    ) {
+        val dnsProxyPid = persistedState.dnsProxyPid ?: return
+        val dnsProxyPort = persistedState.dnsProxyPort ?: return
+        val appRoutingPlan = appRoutingPlanner.build(
+            baseRouteTable = runtimeSettings.routeTable,
+            includeProxyRoutes = false,
+            includeTunRoutes = true,
+            includeDefaultSelectedRoute = !runtimeSettings.usesProxyAsRoutingDefault(),
+            allowIpv6 = runtimeSettings.allowIpv6,
+        )
+        val bypassUids = if (environment.appUid > 0) {
+            appRoutingPlan.directUids + environment.appUid
+        } else {
+            appRoutingPlan.directUids
+        }
+        rootDnsProxy.updatePolicy(
+            pid = dnsProxyPid,
+            policy = RootDnsProxyPolicy(
+                active = tproxyState.standDownRoutes.none { ':' !in it },
+                port = dnsProxyPort,
+                ipv6 = tproxyState.ipv6Enabled,
+                appUid = environment.appUid,
+                otherVpnNetId = environment.otherVpnDns()?.netId ?: 0,
+                profileIds = appRoutingPlan.routeProfileIds,
+                bypassUids = bypassUids,
+            ),
+        )
     }
 }
 

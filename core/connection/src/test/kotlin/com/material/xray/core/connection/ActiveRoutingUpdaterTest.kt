@@ -211,6 +211,8 @@ class ActiveRoutingUpdaterTest {
             tunnelTetheredClients: Boolean,
             bypassLan: Boolean,
             cleanExistingState: Boolean,
+            fakeDnsIpv4Pool: String?,
+            fakeDnsIpv6Pool: String?,
         ): TunManager.RoutingResult {
             applyRoutingCalls += 1
             lastAllowIpv6 = allowIpv6

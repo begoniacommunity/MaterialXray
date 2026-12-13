@@ -25,6 +25,11 @@ internal data class Cidr(val address: ByteArray, val prefixLength: Int) {
 
     override fun toString(): String = "${InetAddress.getByAddress(address).hostAddress}/$prefixLength"
 
+    fun toCanonicalString(): String {
+        val host = if (isIpv6) formatCompressedIpv6(address) else requireNotNull(InetAddress.getByAddress(address).hostAddress)
+        return "$host/$prefixLength"
+    }
+
     override fun equals(other: Any?): Boolean = other is Cidr && prefixLength == other.prefixLength && address.contentEquals(other.address)
 
     override fun hashCode(): Int = 31 * address.contentHashCode() + prefixLength
@@ -138,4 +143,62 @@ internal data class MirroredVpnRule(val firstUid: Int, val lastUid: Int, val tab
             MirroredVpnRule(first.toIntOrNull() ?: return@mapNotNull null, last.toIntOrNull() ?: return@mapNotNull null, table)
         }.toSet()
     }
+}
+
+internal fun subtractCidr(candidate: Cidr, exclusion: Cidr): List<Cidr> = when {
+    candidate.isIpv6 != exclusion.isIpv6 -> listOf(candidate)
+    exclusion.contains(candidate) -> emptyList()
+    !candidate.contains(exclusion) -> listOf(candidate)
+    else -> {
+        val (lower, upper) = splitCidr(candidate)
+        subtractCidr(lower, exclusion) + subtractCidr(upper, exclusion)
+    }
+}
+
+internal fun subtractCidrs(baseCidrs: List<String>, excludedCidrs: List<String>): List<String> {
+    val exclusions = excludedCidrs.mapNotNull(Cidr::parse)
+    if (exclusions.isEmpty()) return baseCidrs
+    return baseCidrs.flatMap { rawBase ->
+        val base = Cidr.parse(rawBase) ?: return@flatMap listOf(rawBase)
+        if (exclusions.none { it.isIpv6 == base.isIpv6 && (base.contains(it) || it.contains(base)) }) {
+            return@flatMap listOf(rawBase)
+        }
+        exclusions.fold(listOf(base)) { remaining, exclusion ->
+            remaining.flatMap { candidate -> subtractCidr(candidate, exclusion) }
+        }.map(Cidr::toCanonicalString)
+    }
+}
+
+private fun splitCidr(cidr: Cidr): Pair<Cidr, Cidr> {
+    val nextPrefixLength = cidr.prefixLength + 1
+    val upperBytes = cidr.address.copyOf()
+    val byteIndex = cidr.prefixLength / Byte.SIZE_BITS
+    val bitMask = 1 shl (Byte.SIZE_BITS - 1 - cidr.prefixLength % Byte.SIZE_BITS)
+    upperBytes[byteIndex] = (upperBytes[byteIndex].toInt() or bitMask).toByte()
+    return Cidr(cidr.address.copyOf(), nextPrefixLength) to Cidr(upperBytes, nextPrefixLength)
+}
+
+private fun formatCompressedIpv6(bytes: ByteArray): String {
+    val hextets = IntArray(8) { index ->
+        ((bytes[index * 2].toInt() and 0xff) shl 8) or (bytes[index * 2 + 1].toInt() and 0xff)
+    }
+    var bestStart = -1
+    var bestLen = 0
+    var runStart = -1
+    for (index in hextets.indices) {
+        if (hextets[index] == 0) {
+            if (runStart < 0) runStart = index
+            val len = index - runStart + 1
+            if (len > bestLen) {
+                bestStart = runStart
+                bestLen = len
+            }
+        } else {
+            runStart = -1
+        }
+    }
+    if (bestLen < 2) return hextets.joinToString(":") { it.toString(16) }
+    val head = (0 until bestStart).joinToString(":") { hextets[it].toString(16) }
+    val tail = (bestStart + bestLen until 8).joinToString(":") { hextets[it].toString(16) }
+    return "$head::$tail"
 }

@@ -1,8 +1,10 @@
 package com.material.xray.core.xray
 
+import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.ProfileRoutingOverrideEngine
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.ServerConfig
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.SubscriptionRouting
 import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
@@ -44,10 +46,25 @@ class ConfigGenerator {
         inbounds: List<XrayInbound>? = null,
         otherVpnDns: OtherVpnDns? = null,
         systemDnsServers: List<String> = emptyList(),
+        sniffingMode: SniffingMode = SniffingMode.RouteOnly,
+        fakeDnsIpv4Pool: String = FakeDnsSettings.DEFAULT_IPV4_POOL,
+        fakeDnsIpv6Pool: String = FakeDnsSettings.DEFAULT_IPV6_POOL,
     ): String {
         val effectiveInbounds = inbounds ?: listOf(XrayInbound.Tun(tunName, TUN_INBOUND_TAG, tunMtu))
-        val (probeInbounds, trafficInbounds) = effectiveInbounds.partition { it.tag == XRAY_LATENCY_PROBE_INBOUND_TAG }
+        val probeInbounds = effectiveInbounds.filter { it.tag == XRAY_LATENCY_PROBE_INBOUND_TAG }
+        val dnsProxyInbounds = effectiveInbounds.filterIsInstance<XrayInbound.DnsProxy>()
+        val trafficInbounds = effectiveInbounds.filter {
+            it.tag != XRAY_LATENCY_PROBE_INBOUND_TAG && it !is XrayInbound.DnsProxy
+        }
         val dataInboundTags = trafficInbounds.map { it.tag }
+        val dnsProxyInboundTags = dnsProxyInbounds.map { it.tag }
+        val hasTunnelInbound = trafficInbounds.any { it is XrayInbound.Tun || it is XrayInbound.Tproxy }
+        val effectiveSniffingMode = if (sniffingMode == SniffingMode.FakeDns && !hasTunnelInbound) {
+            SniffingMode.Override
+        } else {
+            sniffingMode
+        }
+        val fakeDnsEnabled = effectiveSniffingMode == SniffingMode.FakeDns
         val bootstrapDnsHosts = bootstrapDnsHosts(server, appProxyRoutes)
         if (server.rawConfigJson.isNotBlank()) {
             return injectTunIntoRawConfig(
@@ -77,19 +94,38 @@ class ConfigGenerator {
                 xrayBufferSizeKiB = xrayBufferSizeKiB,
                 tunMtu = tunMtu,
                 // A raw config has no single `proxy` outbound for the probe to pin.
-                inbounds = trafficInbounds,
+                inbounds = trafficInbounds + dnsProxyInbounds,
                 otherVpnDns = otherVpnDns,
                 systemDnsServers = systemDnsServers,
+                sniffingMode = sniffingMode,
+                fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                fakeDnsIpv6Pool = fakeDnsIpv6Pool,
             )
         }
 
         val config = buildJsonObject {
             put("log", buildLogConfig(logLevel))
-            put("dns", buildDns(dnsServers, domesticDnsServers, bootstrapDnsHosts, routingRules, bypassLan, allowIpv6, otherVpnDns, systemDnsServers))
+            if (fakeDnsEnabled) {
+                put("fakedns", buildFakeDns(fakeDnsIpv4Pool, fakeDnsIpv6Pool, allowIpv6))
+            }
+            put(
+                "dns",
+                buildDns(
+                    servers = dnsServers,
+                    domesticServers = domesticDnsServers,
+                    bootstrapHosts = bootstrapDnsHosts,
+                    routingRules = routingRules,
+                    bypassLan = bypassLan,
+                    allowIpv6 = allowIpv6,
+                    otherVpnDns = otherVpnDns,
+                    systemDnsServers = systemDnsServers,
+                    fakeDnsEnabled = fakeDnsEnabled,
+                ),
+            )
             put(
                 "inbounds",
                 buildJsonArray {
-                    effectiveInbounds.forEach { add(it.toJson()) }
+                    effectiveInbounds.forEach { add(it.toJson(effectiveSniffingMode)) }
                 },
             )
             put(
@@ -126,6 +162,8 @@ class ConfigGenerator {
                     dataInboundTags = dataInboundTags,
                     otherVpnDns = otherVpnDns,
                     systemDnsServers = systemDnsServers,
+                    fakeDnsEnabled = fakeDnsEnabled,
+                    dnsProxyInboundTags = dnsProxyInboundTags,
                 ).withLatencyProbeRoute(probeInbounds.map { it.tag }),
             )
         }
@@ -158,6 +196,9 @@ class ConfigGenerator {
         inbounds: List<XrayInbound>? = null,
         otherVpnDns: OtherVpnDns? = null,
         systemDnsServers: List<String> = emptyList(),
+        sniffingMode: SniffingMode = SniffingMode.RouteOnly,
+        fakeDnsIpv4Pool: String = FakeDnsSettings.DEFAULT_IPV4_POOL,
+        fakeDnsIpv6Pool: String = FakeDnsSettings.DEFAULT_IPV6_POOL,
     ): String = RawConfigTunInjector(json).inject(
         rawJson = rawJson,
         tunName = tunName,
@@ -183,6 +224,9 @@ class ConfigGenerator {
         inbounds = inbounds,
         otherVpnDns = otherVpnDns,
         systemDnsServers = systemDnsServers,
+        sniffingMode = sniffingMode,
+        fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+        fakeDnsIpv6Pool = fakeDnsIpv6Pool,
     )
 
     /**
@@ -207,12 +251,18 @@ class ConfigGenerator {
         inbounds: List<XrayInbound>? = null,
         outboundMark: Int? = null,
         clearOutboundInterfaces: Boolean = false,
+        sniffingMode: SniffingMode = SniffingMode.RouteOnly,
     ): String? {
         val original = runCatching { json.parseToJsonElement(configJson) as? JsonObject }.getOrNull() ?: return null
         val effectiveInbounds = inbounds ?: listOf(XrayInbound.Tun(tunName, TUN_INBOUND_TAG, tunMtu))
+        val effectiveSniffingMode = when {
+            original["fakedns"] != null -> SniffingMode.FakeDns
+            sniffingMode == SniffingMode.FakeDns -> SniffingMode.RouteOnly
+            else -> sniffingMode
+        }
 
         val patched = original.toMutableMap()
-        patched["inbounds"] = buildJsonArray { effectiveInbounds.forEach { add(it.toJson()) } }
+        patched["inbounds"] = buildJsonArray { effectiveInbounds.forEach { add(it.toJson(effectiveSniffingMode)) } }
         if (outboundMark != null || clearOutboundInterfaces) {
             (original["outbounds"] as? JsonArray)?.let { outbounds ->
                 patched["outbounds"] = patchSockoptRouting(

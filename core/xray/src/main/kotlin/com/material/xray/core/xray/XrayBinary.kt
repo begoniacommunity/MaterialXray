@@ -23,6 +23,7 @@ class XrayBinary(
     val userCommand: List<String>?
         get() = cores.selectedExecutable()?.let(::xrayUserCommand) ?: bundledPath?.let(::listOf)
     val rootLauncherPath: String? get() = nativeExecutablePath(ROOT_LAUNCHER_LIBRARY_NAME)
+    val dnsProxyLauncherPath: String? get() = nativeExecutablePath(DNS_PROXY_LAUNCHER_LIBRARY_NAME)
     private val bundledPath: String? get() = nativeExecutablePath(XRAY_EXECUTABLE_NAME)
 
     fun ensureAvailable(): Boolean {
@@ -81,6 +82,7 @@ class XrayBinary(
 
     private companion object {
         private const val ROOT_LAUNCHER_LIBRARY_NAME = "libxrayroot.so"
+        private const val DNS_PROXY_LAUNCHER_LIBRARY_NAME = "libmxraydns.so"
         private const val LEGACY_CERTIFICATE_BUNDLE_NAME = "xray-ca-certificates.pem"
     }
 }

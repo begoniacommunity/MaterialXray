@@ -1,7 +1,9 @@
 package com.material.xray.core.xray
 
+import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.NON_PROXY_OUTBOUND_PROTOCOLS
 import com.material.xray.core.model.RoutingRule
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.SubscriptionRouting
 import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
@@ -43,6 +45,9 @@ internal class RawConfigTunInjector(
         inbounds: List<XrayInbound>? = null,
         otherVpnDns: OtherVpnDns? = null,
         systemDnsServers: List<String> = emptyList(),
+        sniffingMode: SniffingMode = SniffingMode.RouteOnly,
+        fakeDnsIpv4Pool: String = FakeDnsSettings.DEFAULT_IPV4_POOL,
+        fakeDnsIpv6Pool: String = FakeDnsSettings.DEFAULT_IPV6_POOL,
     ): String {
         val original = Json.parseToJsonElement(rawJson).jsonObject.toMutableMap()
         val profileDns = (original["dns"] as? JsonObject)?.takeIf { preferProfileDns }
@@ -50,7 +55,19 @@ internal class RawConfigTunInjector(
         // The profile's own resolvers are left as written.
         val managedOtherVpnDns = otherVpnDns.takeIf { profileDns == null }
         val effectiveInbounds = inbounds ?: listOf(XrayInbound.Tun(tunName, TUN_INBOUND_TAG, tunMtu))
-        original["inbounds"] = JsonArray(effectiveInbounds.map(XrayInbound::toJson))
+        val dnsProxyInbounds = effectiveInbounds.filterIsInstance<XrayInbound.DnsProxy>()
+        val trafficInbounds = effectiveInbounds.filter { it !is XrayInbound.DnsProxy }
+        val dataInboundTags = trafficInbounds.map { it.tag }
+        val dnsProxyInboundTags = dnsProxyInbounds.map { it.tag }
+        val hasTunnelInbound = trafficInbounds.any { it is XrayInbound.Tun || it is XrayInbound.Tproxy }
+        val effectiveSniffingMode = when {
+            sniffingMode != SniffingMode.FakeDns -> sniffingMode
+            profileDns != null -> SniffingMode.RouteOnly
+            !hasTunnelInbound -> SniffingMode.Override
+            else -> SniffingMode.FakeDns
+        }
+        val fakeDnsEnabled = effectiveSniffingMode == SniffingMode.FakeDns
+        original["inbounds"] = JsonArray(effectiveInbounds.map { it.toJson(effectiveSniffingMode) })
 
         val normalizedOutbounds = normalizeOutbounds(
             original["outbounds"] as? JsonArray,
@@ -89,15 +106,21 @@ internal class RawConfigTunInjector(
             ) + listOfNotNull(managedOtherVpnDns?.let { buildOtherVpnOutbound(it, allowIpv6) }) + unmanagedOutbounds,
         )
         original["log"] = buildLogConfig(logLevel)
+        if (fakeDnsEnabled) {
+            original["fakedns"] = buildFakeDns(fakeDnsIpv4Pool, fakeDnsIpv6Pool, allowIpv6)
+        } else if (profileDns == null) {
+            original.remove("fakedns")
+        }
         original["dns"] = profileDns ?: buildDns(
-            dnsServers,
-            domesticDnsServers,
-            bootstrapDnsHosts,
-            routingRules,
-            bypassLan,
-            allowIpv6,
-            managedOtherVpnDns,
-            systemDnsServers,
+            servers = dnsServers,
+            domesticServers = domesticDnsServers,
+            bootstrapHosts = bootstrapDnsHosts,
+            routingRules = routingRules,
+            bypassLan = bypassLan,
+            allowIpv6 = allowIpv6,
+            otherVpnDns = managedOtherVpnDns,
+            systemDnsServers = systemDnsServers,
+            fakeDnsEnabled = fakeDnsEnabled,
         )
         original["api"] = buildStatsApi(
             endpoint = xrayApiEndpoint,
@@ -105,6 +128,7 @@ internal class RawConfigTunInjector(
         )
         original["stats"] = buildStatsConfig()
         original["policy"] = buildStatsPolicy(xrayBufferSizeKiB)
+        val hasRawNonLanIpRules = rawRouting.hasNonLanIpRules()
         original["routing"] = mergeRouting(
             generated = buildRouting(
                 routingRules = routingRules,
@@ -123,19 +147,24 @@ internal class RawConfigTunInjector(
                 domainMatcher = routingDomainMatcher,
                 defaultRouteTarget = defaultRouteTarget,
                 allowIpv6 = allowIpv6,
-                dataInboundTags = effectiveInbounds.map { it.tag },
+                dataInboundTags = dataInboundTags,
                 manageDns = profileDns == null,
                 otherVpnDns = managedOtherVpnDns,
                 systemDnsServers = systemDnsServers,
+                fakeDnsEnabled = fakeDnsEnabled,
+                dnsProxyInboundTags = dnsProxyInboundTags,
+                hasRawNonLanIpRules = hasRawNonLanIpRules,
             ),
             raw = rawRouting,
-            dataInboundTags = effectiveInbounds.map { it.tag },
+            dataInboundTags = dataInboundTags,
             useProfileDns = profileDns != null,
             appProxyRoutes = appProxyRoutes,
             proxyOutboundTag = proxyOutboundTag,
             defaultRouteTarget = defaultRouteTarget,
             routingRules = routingRules,
             profileRoutingInsertIndex = profileRoutingInsertIndex,
+            fakeDnsEnabled = fakeDnsEnabled,
+            hasRawNonLanIpRules = hasRawNonLanIpRules,
         )
 
         return json.encodeToString(JsonObject.serializer(), JsonObject(original))
@@ -151,6 +180,8 @@ internal class RawConfigTunInjector(
         defaultRouteTarget: XrayRouteTarget,
         routingRules: List<RoutingRule>,
         profileRoutingInsertIndex: Int,
+        fakeDnsEnabled: Boolean,
+        hasRawNonLanIpRules: Boolean,
     ): JsonObject {
         // Keep MX app rules from capturing the profile resolver's own requests. DNS interception
         // still feeds Xray's DNS outbound, including the synthetic resolver used by Android VPN.
@@ -203,6 +234,21 @@ internal class RawConfigTunInjector(
         return JsonObject(
             generated.toMutableMap().apply {
                 if (raw != null) putAll(raw)
+                if (fakeDnsEnabled) {
+                    val mergedStrategy = (get("domainStrategy") as? JsonPrimitive)?.contentOrNull
+                        ?: SubscriptionRouting.DEFAULT_DOMAIN_STRATEGY
+                    put(
+                        "domainStrategy",
+                        JsonPrimitive(
+                            effectiveRoutingDomainStrategy(
+                                domainStrategy = mergedStrategy,
+                                fakeDnsEnabled = true,
+                                routingRules = routingRules,
+                                hasRawNonLanIpRules = hasRawNonLanIpRules,
+                            ),
+                        ),
+                    )
+                }
                 put("rules", JsonArray(generatedRules.take(insertIndex) + profileRules.map { it.first } + generatedRules.drop(insertIndex).dropLast(fallbackCount) + fallbackRules.map { it.first } + generatedRules.takeLast(fallbackCount)))
             },
         )
@@ -253,6 +299,20 @@ internal class RawConfigTunInjector(
         add(OTHER_VPN_OUTBOUND_TAG)
         appProxyRoutes.filter { it.outboundTag != "proxy" }.forEach { add(it.outboundTag) }
     }
+
+    private fun JsonObject?.hasNonLanIpRules(): Boolean = (this?.get("rules") as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
+        ?.any { rule ->
+            val ips = when (val ipField = rule["ip"]) {
+                is JsonArray -> ipField.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                is JsonPrimitive -> listOfNotNull(ipField.contentOrNull)
+                else -> emptyList()
+            }
+            ips.any { ip ->
+                val trimmed = ip.trim()
+                trimmed.isNotEmpty() && !trimmed.equals("geoip:private", ignoreCase = true)
+            }
+        } == true
 
     private fun JsonObject?.defaultTcpRouteTarget(): XrayRouteTarget? = (this?.get("rules") as? JsonArray)
         ?.mapNotNull { it as? JsonObject }

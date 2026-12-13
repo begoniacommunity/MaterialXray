@@ -4,7 +4,9 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.material.xray.core.model.BackupData
+import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.NotificationField
+import com.material.xray.core.model.SniffingMode
 import java.io.File
 import java.lang.reflect.Modifier
 import kotlinx.coroutines.flow.first
@@ -153,6 +155,24 @@ class SettingsBackupRoundTripTest {
         assertEquals(true, repository.geositeUpdateChecksEnabled.first())
     }
 
+    @Test
+    fun `sniffing mode and FakeDNS pools survive backup restore and populate runtime snapshot`() = runBlocking {
+        repository.setSniffingMode(SniffingMode.Override)
+        repository.setFakeDnsIpv4Pool("100.64.0.0/16")
+        repository.setFakeDnsIpv6Pool("fd00:f000::/48")
+        val backup = repository.getAllAsMap()
+
+        repository.setSniffingMode(SniffingMode.RouteOnly)
+        repository.setFakeDnsIpv4Pool(FakeDnsSettings.DEFAULT_IPV4_POOL)
+        repository.setFakeDnsIpv6Pool(FakeDnsSettings.DEFAULT_IPV6_POOL)
+        repository.restoreFromMap(backup, sourceBackupVersion = BackupData.CURRENT_VERSION)
+
+        val runtime = repository.runtimeSettingsSnapshot()
+        assertEquals(SniffingMode.Override, runtime.sniffingMode)
+        assertEquals("100.64.0.0/16", runtime.fakeDnsIpv4Pool)
+        assertEquals("fd00:f000::/48", runtime.fakeDnsIpv6Pool)
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun MutablePreferences.putSample(key: Preferences.Key<*>) {
         val sample = requireNotNull(SAMPLES[key.name]) {
@@ -171,6 +191,9 @@ class SettingsBackupRoundTripTest {
             "dns_servers" to "9.9.9.9",
             "domestic_dns_servers" to "8.8.8.8",
             "prefer_profile_dns" to false,
+            "sniffing_mode" to "override",
+            "fakedns_ipv4_pool" to "100.64.0.0/16",
+            "fakedns_ipv6_pool" to "fd00:f000::/48",
             "fwmark" to 77,
             "route_table" to 77,
             "xray_buffer_size_kib" to 1024,

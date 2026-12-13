@@ -30,6 +30,15 @@
         <string name="settings_dns_encrypted_ipv4_only">IPv4 only: %1$s does not name its IPv6 addresses in its certificate.</string>
     <string name="settings_dns_custom_label">Resolver addresses</string>
     <string name="settings_dns_custom_supporting_text">Comma-separated, tried in order. An IP address, or a URL like https://dns.quad9.net/dns-query.</string>
+    <string name="settings_dns_sniffing_title">Traffic sniffing</string>
+    <string name="settings_dns_sniffing_description">Controls how Xray identifies hostnames and whether proxied lookups use synthetic FakeDNS addresses.</string>
+    <string name="settings_dns_sniffing_label">Sniffing mode</string>
+    <string name="settings_dns_fakedns_ipv4_pool_label">FakeDNS IPv4 pool</string>
+    <string name="settings_dns_fakedns_ipv4_pool_supporting_text">CIDR range (/8–/24). Leave empty for default (%1$s).</string>
+    <string name="settings_dns_fakedns_ipv4_pool_error">Enter a valid non-reserved IPv4 CIDR (/8–/24).</string>
+    <string name="settings_dns_fakedns_ipv6_pool_label">FakeDNS IPv6 pool</string>
+    <string name="settings_dns_fakedns_ipv6_pool_supporting_text">CIDR range (/16–/112). Leave empty for default (%1$s).</string>
+    <string name="settings_dns_fakedns_ipv6_pool_error">Enter a valid non-reserved IPv6 CIDR (/16–/112).</string>
     <string name="settings_sort_outbounds_by_latency_title">Sort subscription servers by latency</string>
     <string name="settings_sort_outbounds_by_latency_description">List reachable servers from fastest to slowest and unavailable servers last</string>
     <string name="settings_xray_log_level_label">Xray Log Level</string>

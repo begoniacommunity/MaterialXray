@@ -25,6 +25,7 @@ import com.material.xray.core.model.SERVER_EXTRA_WIREGUARD_PUBLIC_KEY
 import com.material.xray.core.model.SERVER_EXTRA_WIREGUARD_RESERVED
 import com.material.xray.core.model.SERVER_EXTRA_XHTTP_EXTRA
 import com.material.xray.core.model.ServerConfig
+import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
 import com.material.xray.core.model.normalizedXrayTransportType
@@ -46,6 +47,7 @@ internal fun buildTunInbound(
     tunName: String,
     tag: String,
     mtu: Int = XrayRuntimeSettings.DEFAULT_TUN_MTU,
+    sniffingMode: SniffingMode = SniffingMode.RouteOnly,
 ) = buildJsonObject {
     put("port", 0)
     put("protocol", "tun")
@@ -56,7 +58,7 @@ internal fun buildTunInbound(
             put("MTU", mtu)
         },
     )
-    put("sniffing", routeOnlySniffing())
+    put("sniffing", buildSniffing(sniffingMode))
     put("tag", tag)
 }
 
@@ -65,6 +67,7 @@ internal fun buildTproxyInbound(
     tag: String,
     allowIpv6: Boolean,
     acceptNonLoopback: Boolean = false,
+    sniffingMode: SniffingMode = SniffingMode.RouteOnly,
 ) = buildJsonObject {
     require(port in 1..65_535) { "Invalid TPROXY port: $port" }
     put(
@@ -86,7 +89,7 @@ internal fun buildTproxyInbound(
             put("followRedirect", true)
         },
     )
-    put("sniffing", routeOnlySniffing())
+    put("sniffing", buildSniffing(sniffingMode))
     put(
         "streamSettings",
         buildJsonObject {
@@ -108,6 +111,7 @@ internal fun buildMixedInbound(
     username: String,
     password: String,
     tag: String,
+    sniffingMode: SniffingMode = SniffingMode.RouteOnly,
 ) = buildJsonObject {
     require(port in 1..65_535) { "Invalid proxy port: $port" }
     put("listen", listen)
@@ -131,19 +135,24 @@ internal fun buildMixedInbound(
             put("udp", true)
         },
     )
-    put("sniffing", routeOnlySniffing())
+    put("sniffing", buildSniffing(sniffingMode))
     put("tag", tag)
 }
 
-private fun routeOnlySniffing() = buildJsonObject {
+private fun buildSniffing(mode: SniffingMode) = buildJsonObject {
     put("enabled", true)
-    put("routeOnly", true)
+    if (mode == SniffingMode.RouteOnly) {
+        put("routeOnly", true)
+    }
     put(
         "destOverride",
         buildJsonArray {
             add("http")
             add("tls")
             add("quic")
+            if (mode == SniffingMode.FakeDns) {
+                add("fakedns")
+            }
         },
     )
 }

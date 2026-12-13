@@ -42,12 +42,16 @@ On the **Local proxy server** page:
 
 ## DNS
 
-Xray answers every port-53 query itself, so names routed through the proxy are never looked up on the network you're on.
+Xray answers proxied DNS queries itself, so names routed through the proxy are never looked up on the network you're on.
 
-- **Proxied domains**: the resolver for every name except LAN hosts and direct rules. With root and **Transparent proxy**, that includes names that *Not proxied* apps look up: Android resolves them on the apps' behalf, so they can't be told apart.
-- **Direct domains**: the resolver for LAN hosts and direct rules. These queries leave over your normal connection. The default, **System**, uses the resolver of the network you're on. In rootless mode it goes through Android, so it also follows your Private DNS setting. In root mode it asks the network's resolvers directly and reconnects when they change.
+- **Prefer profile DNS**: when a JSON profile defines its own DNS, use it (FakeDNS is disabled while profile DNS is in use). A subscription can decide this for its own servers with [`mxray-use-dns-from-json`](/docs/providers/response-headers/#mxray-use-dns-from-json); switching it then changes the choice for that subscription only.
+- **Traffic sniffing**: controls how Xray identifies domains and handles DNS for proxied traffic:
+  - **FakeDNS** (default): returns instant synthetic IPs (`198.18.0.0/15` and `fc00::/18` by default) for proxied names and lets the proxy server resolve the real IP, avoiding a round-trip DNS lookup on the phone. When no IP-based routing rules other than **Bypass LAN** are enabled, Xray automatically uses `AsIs` domain strategy so FakeDNS stays zero-latency. In root mode (both Transparent proxy and TUN), a per-UID `/dev/socket/dnsproxyd` proxy serves FakeDNS only to proxied apps so *Not proxied* apps and Material Xray itself keep using Android's real resolver; if SELinux or bind-mount access is unavailable, it falls back automatically to **Route only**. Under **Show advanced options**, you can customize the **FakeDNS IPv4 pool** and **FakeDNS IPv6 pool** CIDR ranges.
+  - **Override**: looks up real IPs first, then overrides the destination with the sniffed domain name so the proxy server resolves it.
+  - **Route only**: uses sniffed domain names only for routing rules and connects to the resolved IP address.
+- **Proxied domains**: the resolver for every name except LAN hosts and direct rules (used by Xray for real lookups and as the fallback when FakeDNS is off). With root, **Transparent proxy**, and FakeDNS off (**Override** or **Route only**), that includes names that *Not proxied* apps look up because Android resolves them on the apps' behalf.
+- **Direct domains**: the resolver for LAN hosts and direct rules. These queries leave over your normal connection and always return real IP addresses even when **FakeDNS** is enabled. The default, **System**, uses the resolver of the network you're on. In rootless mode it goes through Android, so it also follows your Private DNS setting. In root mode it asks the network's resolvers directly and reconnects when they change.
 - **Encrypt queries**: use encrypted DNS.
-- **Prefer profile DNS**: when a JSON profile defines its own DNS, use it. A subscription can decide this for its own servers with [`mxray-use-dns-from-json`](/docs/providers/response-headers/#mxray-use-dns-from-json); switching it then changes the choice for that subscription only.
 
 Resolvers are comma-separated and tried in order. Each one is an IP address or a DoH URL like `https://dns.quad9.net/dns-query`.
 
