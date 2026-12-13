@@ -23,6 +23,4 @@ dependencies {
     implementation(libs.compose.compiler.gradle.plugin)
     implementation(libs.ksp.gradle.plugin)
     implementation(libs.koin.compiler.gradle.plugin)
-    implementation(libs.detekt.gradle.plugin)
-    implementation(libs.ktlint.gradle.plugin)
 }

@@ -25,7 +25,7 @@ sentry = "8.63.0"
 sentry-gradle = "6.26.0"
 desugar-jdk-libs = "2.1.5"
 detekt = "2.0.0-alpha.6"
-ktlint-gradle = "14.2.0"
+ktlint = "1.5.0"
 # The androidx.sqlite line Room 2.8.x is built against.
 sqlite = "2.6.2"
 
@@ -99,8 +99,8 @@ kotlin-serialization-gradle-plugin = { group = "org.jetbrains.kotlin", name = "k
 compose-compiler-gradle-plugin = { group = "org.jetbrains.kotlin", name = "compose-compiler-gradle-plugin", version.ref = "kotlin" }
 ksp-gradle-plugin = { group = "com.google.devtools.ksp", name = "symbol-processing-gradle-plugin", version.ref = "ksp" }
 koin-compiler-gradle-plugin = { group = "io.insert-koin", name = "koin-compiler-gradle-plugin", version.ref = "koin-compiler" }
-detekt-gradle-plugin = { group = "dev.detekt", name = "detekt-gradle-plugin", version.ref = "detekt" }
-ktlint-gradle-plugin = { group = "org.jlleitschuh.gradle", name = "ktlint-gradle", version.ref = "ktlint-gradle" }
+detekt-cli = { group = "dev.detekt", name = "detekt-cli", version.ref = "detekt" }
+ktlint-cli = { group = "com.pinterest.ktlint", name = "ktlint-cli", version.ref = "ktlint" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -110,5 +110,3 @@ compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "
 koin-compiler = { id = "io.insert-koin.compiler.plugin", version.ref = "koin-compiler" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }
 sentry-android = { id = "io.sentry.android.gradle", version.ref = "sentry-gradle" }
-detekt = { id = "dev.detekt", version.ref = "detekt" }
-ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-gradle" }

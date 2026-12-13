@@ -16,8 +16,8 @@ kotlin {
     }
 }
 
+configureKotlinWarnings()
 configureKoin()
-configureQuality()
 configureUnitTests()
 
 dependencies {

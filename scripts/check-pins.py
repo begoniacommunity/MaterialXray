@@ -46,8 +46,8 @@ HELD = {"sqlite": "follows Room's androidx.sqlite line"}
 REGENERATE = [
     "./gradlew", "--continue", "--refresh-dependencies", "--write-verification-metadata", "sha256",
     "test", ":app:assembleDebug",
-    ":app:assembleRelease", "-x", "validateReleaseTelemetry", "detektMain", "detektTest",
-    "-x", "detektRelease", ":app:lintDebug", "ktlintCheck", "detekt",
+    ":app:assembleRelease", "-x", "validateReleaseTelemetry",
+    ":app:lintDebug", "ktlintCheck", "detekt",
     ":core:android:assembleDebugAndroidTest",
 ]
 PROTOC_PLATFORMS = ["linux-aarch_64", "osx-x86_64", "osx-aarch_64", "windows-x86_64"]

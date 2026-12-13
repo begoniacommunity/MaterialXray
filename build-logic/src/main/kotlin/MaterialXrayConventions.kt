@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.CommonExtension
-import dev.detekt.gradle.Detekt
-import dev.detekt.gradle.extensions.DetektExtension
+import com.android.build.api.variant.AndroidComponentsExtension
+import com.android.build.api.variant.DeviceTestBuilder
+import com.android.build.api.variant.HasDeviceTestsBuilder
 import java.io.File
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
@@ -12,8 +13,7 @@ import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.withType
-import org.jlleitschuh.gradle.ktlint.KtlintExtension
-import org.jlleitschuh.gradle.ktlint.reporter.ReporterType
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
 /** The bytecode level every module targets: AGP's default, which `:app` has always compiled to. */
 internal val JAVA_VERSION = JavaVersion.VERSION_11
@@ -46,6 +46,13 @@ internal fun Project.configureAndroidCommon() {
     }
     dependencies.add("coreLibraryDesugaring", libs.lib("desugar-jdk-libs-nio"))
     alignAndroidXVersions()
+    if (!layout.projectDirectory.dir("src/androidTest").asFile.isDirectory) {
+        extensions.configure<AndroidComponentsExtension<*, *, *>>("androidComponents") {
+            beforeVariants { variantBuilder ->
+                (variantBuilder as? HasDeviceTestsBuilder)?.deviceTests?.get(DeviceTestBuilder.ANDROID_TEST_TYPE)?.enable = false
+            }
+        }
+    }
 }
 
 /** Use the app's pinned AndroidX family versions in every compile, runtime and lint classpath. */
@@ -65,40 +72,12 @@ private fun Project.alignAndroidXVersions() {
     }
 }
 
-/** detekt and ktlint, configured from the root `config/detekt/detekt.yml` and `.editorconfig`. */
-internal fun Project.configureQuality() {
-    pluginManager.apply("dev.detekt")
-    pluginManager.apply("org.jlleitschuh.gradle.ktlint")
-
-    extensions.configure<DetektExtension> {
-        buildUponDefaultConfig.set(true)
-        config.setFrom(rootProject.files("config/detekt/detekt.yml"))
-        basePath.set(rootDir)
-    }
-
-    tasks.withType<Detekt>().configureEach {
-        exclude { element -> element.file.invariantSeparatorsPath.contains("/generated/") }
-    }
-
-    extensions.configure<KtlintExtension> {
-        ignoreFailures.set(false)
-        reporters {
-            reporter(ReporterType.PLAIN)
-            reporter(ReporterType.HTML)
+/** Enable Kotlin's built-in extra compiler checkers (`-Wextra`) during compilation. */
+internal fun Project.configureKotlinWarnings() {
+    tasks.withType<KotlinCompilationTask<*>>().configureEach {
+        compilerOptions {
+            extraWarnings.set(true)
         }
-        filter {
-            // KSP (Room) and protobuf/grpc write Kotlin/Java into build/generated;
-            // those are attached to the source sets, so exclude them from linting.
-            exclude { element -> element.file.invariantSeparatorsPath.contains("/generated/") }
-        }
-    }
-
-    // Formatting is a source mutation, so it does not belong on the path that compiles the sources:
-    // rewriting a file mid-build invalidates the up-to-date checks of everything downstream, and it
-    // races an editor that has the same file open. The prek hook formats on commit, and `check`
-    // still enforces it here.
-    tasks.named("check") {
-        dependsOn("ktlintFormat")
     }
 }
 

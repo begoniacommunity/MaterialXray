@@ -3,6 +3,6 @@ plugins {
 }
 
 configureAndroidCommon()
+configureKotlinWarnings()
 configureKoin()
-configureQuality()
 configureUnitTests()

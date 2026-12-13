@@ -12,9 +12,14 @@ ksp {
     arg("room.schemaLocation", roomSchemaDirectory.asFile.path)
 }
 
-// KSP adds Room's generated implementations to the main source set; only hand-written code is analysed.
-tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
-    exclude { it.file.path.contains("/build/generated/") }
+// Room's KSP-generated *_Impl.kt files trigger redundant visibility and var-could-be-val extra warnings.
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.addAll(
+            "-Xwarning-level=REDUNDANT_VISIBILITY_MODIFIER:disabled",
+            "-Xwarning-level=CAN_BE_VAL:disabled",
+        )
+    }
 }
 
 tasks.withType<Test>().configureEach {
