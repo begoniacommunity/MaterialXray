@@ -21,6 +21,7 @@ import com.material.xray.core.model.ProfileRoutingOverrideEngine
 import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleCatalog
+import com.material.xray.core.model.RoutingRulePreset
 import com.material.xray.core.model.RoutingRuleScope
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SubscriptionRouting
@@ -100,13 +101,20 @@ class RoutingViewModel(
         val config = runCatching { serverRepository.parseConfig(entity) }.getOrNull() ?: return@combine null
         SelectedRoutingServer(entity.id, entity.subscriptionId, config)
     }.flowOn(defaultDispatcher)
-    internal val profileRouting: StateFlow<ProfileRouting?> = selectedServerConfig
+    private val profileRoutingSource = selectedServerConfig
         .map { selected ->
             val current = selected ?: return@map null
             ProfileRoutingInspector.inspect(current.config)?.copy(serverId = current.serverId)
         }
         .flowOn(defaultDispatcher)
+    internal val profileRouting: StateFlow<ProfileRouting?> = profileRoutingSource
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    internal val rulesLoaded: StateFlow<Boolean> = combine(
+        settingsRepository.customRoutingRules,
+        settingsRepository.subscriptionRoutingRules,
+        profileRoutingSource,
+    ) { _, _, _ -> true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     private val selectedProviderRouting: StateFlow<ProviderRoutingAvailability?> = combine(
         settingsRepository.lastServerId,
         serverRepository.observeAll(),
@@ -227,9 +235,16 @@ class RoutingViewModel(
         }
     }
 
-    fun resetRulesToDefaults() {
+    fun applyPreset(preset: RoutingRulePreset) {
         mutateRouting {
-            settingsRepository.setCustomRouting(SubscriptionRouting(RoutingRuleCatalog.defaults()))
+            val addedCount = settingsRepository.appendRoutingRulesIfAbsent(RoutingRuleCatalog.rulesFor(preset))
+            if (addedCount > 0) routingChangeManager.markPendingChanges()
+        }
+    }
+
+    fun clearCustomRules() {
+        mutateRouting {
+            settingsRepository.setCustomRouting(SubscriptionRouting(emptyList()))
             routingChangeManager.markPendingChanges()
         }
     }

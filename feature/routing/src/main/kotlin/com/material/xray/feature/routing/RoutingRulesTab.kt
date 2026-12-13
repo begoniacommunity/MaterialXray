@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,6 +89,7 @@ private data class RuleRow(val scope: RoutingRuleScope, val rule: RoutingRule? =
 @Composable
 internal fun RoutingRulesTab(
     searchQuery: TextFieldState,
+    rulesLoaded: Boolean,
     scopeOrder: List<RoutingRuleScope>,
     customRules: List<RoutingRule>,
     subscriptionRules: List<RoutingRule>,
@@ -178,12 +180,14 @@ internal fun RoutingRulesTab(
                 contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = contentBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (providerManaged) item(key = "providerRoutingBanner") { ProviderManagedBanner(customRules.isNotEmpty(), providerName) }
-                if (providerGeoDataNotice != null) {
-                    item(key = "providerGeoDataBanner") { ProviderGeoDataBanner(providerGeoDataNotice, actions.onProviderGeoDataNoticeClick) }
-                } else if (missingProfileGeoDataNotice != null) {
-                    item(key = "missingProfileGeoDataBanner") { MissingProfileGeoDataBanner(missingProfileGeoDataNotice) }
-                }
+                routingTopBanners(
+                    providerManaged = providerManaged,
+                    hasCustomRules = customRules.isNotEmpty(),
+                    providerName = providerName,
+                    providerGeoDataNotice = providerGeoDataNotice,
+                    missingProfileGeoDataNotice = missingProfileGeoDataNotice,
+                    onProviderGeoDataNoticeClick = actions.onProviderGeoDataNoticeClick,
+                )
                 visibleScopes.forEach { scope ->
                     val headerKey = scope.headerKey()
                     item(key = headerKey, contentType = "routingScopeHeader") {
@@ -217,13 +221,49 @@ internal fun RoutingRulesTab(
                         )
                     }
                 }
-                if (query.isNotBlank() && visibleScopes.isEmpty()) {
-                    item(key = "noMatchingRules") {
-                        Text(stringResource(R.string.routing_no_matching_rules), modifier = Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                routingEmptyOrNoMatch(
+                    hasVisibleScopes = visibleScopes.isNotEmpty(),
+                    rulesLoaded = rulesLoaded,
+                    query = query,
+                    actions = actions,
+                )
             }
         }
+    }
+}
+
+private fun LazyListScope.routingTopBanners(
+    providerManaged: Boolean,
+    hasCustomRules: Boolean,
+    providerName: String?,
+    providerGeoDataNotice: ProviderGeoDataNotice?,
+    missingProfileGeoDataNotice: MissingProfileGeoDataNotice?,
+    onProviderGeoDataNoticeClick: () -> Unit,
+) {
+    if (providerManaged) item(key = "providerRoutingBanner") { ProviderManagedBanner(hasCustomRules, providerName) }
+    if (providerGeoDataNotice != null) {
+        item(key = "providerGeoDataBanner") { ProviderGeoDataBanner(providerGeoDataNotice, onProviderGeoDataNoticeClick) }
+    } else if (missingProfileGeoDataNotice != null) {
+        item(key = "missingProfileGeoDataBanner") { MissingProfileGeoDataBanner(missingProfileGeoDataNotice) }
+    }
+}
+
+private fun LazyListScope.routingEmptyOrNoMatch(
+    hasVisibleScopes: Boolean,
+    rulesLoaded: Boolean,
+    query: String,
+    actions: RoutingRuleActions,
+) {
+    if (hasVisibleScopes) return
+    if (query.isNotBlank()) {
+        item(key = "noMatchingRules") {
+            Text(stringResource(R.string.routing_no_matching_rules), modifier = Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else if (rulesLoaded) {
+        emptyRoutingRulesContent(
+            onApplyPreset = actions.onApplyPreset,
+            onAddRule = actions.onAddRule,
+        )
     }
 }
 
@@ -366,7 +406,7 @@ private fun RoutingRuleScope.titleResource(): Int = when (this) {
     RoutingRuleScope.Profile -> R.string.routing_scope_profile_specific
 }
 
-private fun routingRuleShape(index: Int, lastIndex: Int) = RoundedCornerShape(
+internal fun routingRuleShape(index: Int, lastIndex: Int) = RoundedCornerShape(
     topStart = if (index == 0) 20.dp else 4.dp,
     topEnd = if (index == 0) 20.dp else 4.dp,
     bottomStart = if (index == lastIndex) 20.dp else 4.dp,

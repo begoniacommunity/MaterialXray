@@ -21,15 +21,15 @@ Reordering subscription rules or categories switches **Routing policy** to manua
 
 **Reset** next to **Server-specific** or **Subscription rules** restores that category's original rules, on/off states and order. A server reset removes your local routing overrides for that server but keeps edits to its configuration; a subscription reset restores the rules the subscription supplied. Custom rules, category order and manual routing policy are kept.
 
-## Built-in rules
+## Presets
 
-A fresh install includes:
+A fresh install starts with no custom rules, so all traffic follows your default outbound (while DNS and LAN service rules still apply). The empty screen — and **Apply preset** in the menu — offers regional presets for **Russia**, **China** and **Iran**. Each preset appends the rules that aren't already present:
 
-- **Bypass Russian domains and IPs** (on): `.ru`, `.su`, `.рф`, `geosite:category-ru` and `geoip:ru` go to `direct`.
+- **Regional bypass** (on): routes local domains and IPs to `direct` — `.ru`, `.su`, `.рф`, `geosite:category-ru` and `geoip:ru` for Russia; `.cn`, `geosite:cn` and `geoip:cn` for China; `.ir`, `.ایران`, `geosite:category-ir` and `geoip:ir` for Iran.
+- **Block QUIC** (on): connections Xray sniffs as QUIC go to `block`, so apps fall back to TCP. TCP through the proxy usually costs the phone less CPU than QUIC over UDP.
 - **Block ads** (off): `geosite:category-ads-all` goes to `block`.
-- **Block QUIC** (off): connections Xray sniffs as QUIC go to `block`, so apps fall back to TCP. TCP through the proxy usually costs the phone less CPU than QUIC over UDP.
 
-Toggle them, edit them, or use **Reset to default** from the menu.
+Toggle or edit any rule after applying a preset, or use **Clear custom rules** from the menu to start fresh.
 
 ## Writing a rule
 

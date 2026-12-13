@@ -80,6 +80,7 @@ import com.material.xray.core.data.parser.ProfileRoutingTarget
 import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleCatalog
+import com.material.xray.core.model.RoutingRulePreset
 import com.material.xray.core.model.RoutingRuleScope
 import com.material.xray.core.ui.R
 import com.material.xray.core.ui.adaptive.TwoPaneMinWidth
@@ -111,9 +112,10 @@ private enum class RoutingTab(@StringRes val titleResource: Int) {
 
 private sealed interface RoutingRuleAction {
     data object Add : RoutingRuleAction
+    data object OpenPresets : RoutingRuleAction
     data object EnableAll : RoutingRuleAction
     data object DisableAll : RoutingRuleAction
-    data object ResetToDefault : RoutingRuleAction
+    data object ClearCustomRules : RoutingRuleAction
     data class Edit(val rule: RoutingRule) : RoutingRuleAction
     data class Toggle(val rule: RoutingRule, val enabled: Boolean) : RoutingRuleAction
     data class Delete(val ruleIds: Set<String>) : RoutingRuleAction
@@ -125,7 +127,7 @@ private sealed interface ProviderRoutingRuleAction {
     data class ToggleSubscription(val rule: RoutingRule, val enabled: Boolean) : ProviderRoutingRuleAction
 }
 
-private val defaultRoutingRulesById = RoutingRuleCatalog.defaults().associateBy(RoutingRule::id)
+private val presetRoutingRulesById = RoutingRuleCatalog.presetRulesById()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,6 +139,7 @@ fun RoutingScreen(
     viewModel: RoutingViewModel = koinViewModel(),
 ) {
     val rules by viewModel.rules.collectAsStateWithLifecycle()
+    val rulesLoaded by viewModel.rulesLoaded.collectAsStateWithLifecycle()
     val scopeOrder by viewModel.scopeOrder.collectAsStateWithLifecycle()
     val subscriptionRules by viewModel.subscriptionRules.collectAsStateWithLifecycle()
     val subscriptionSourceId by viewModel.subscriptionRoutingSourceId.collectAsStateWithLifecycle()
@@ -162,7 +165,8 @@ fun RoutingScreen(
     var previousTab by remember { mutableIntStateOf(pagerState.currentPage) }
     var selectedRuleIds by remember { mutableStateOf(emptySet<String>()) }
     var pendingProviderAction by remember { mutableStateOf<ProviderRoutingRuleAction?>(null) }
-    var confirmResetToDefault by remember { mutableStateOf(false) }
+    var showPresetsDialog by remember { mutableStateOf(false) }
+    var confirmClearCustomRules by remember { mutableStateOf(false) }
     var resetTarget by remember { mutableStateOf<RoutingResetTarget?>(null) }
     var rulesToRemove by remember { mutableStateOf<Set<String>?>(null) }
     val selectionMode by remember { derivedStateOf { selectedRuleIds.isNotEmpty() } }
@@ -204,11 +208,13 @@ fun RoutingScreen(
                 )
             }
 
+            RoutingRuleAction.OpenPresets -> showPresetsDialog = true
+
             RoutingRuleAction.EnableAll -> viewModel.setAllRulesEnabled(true)
 
             RoutingRuleAction.DisableAll -> viewModel.setAllRulesEnabled(false)
 
-            RoutingRuleAction.ResetToDefault -> confirmResetToDefault = true
+            RoutingRuleAction.ClearCustomRules -> confirmClearCustomRules = true
 
             is RoutingRuleAction.Edit -> onEditRule(EditableRoutingRule(rule = action.rule, isNew = false))
 
@@ -258,6 +264,7 @@ fun RoutingScreen(
         RoutingRulesTab(
             contentBottomPadding = bottomPadding,
             searchQuery = rulesSearchQuery,
+            rulesLoaded = rulesLoaded,
             scopeOrder = scopeOrder,
             customRules = rules,
             subscriptionRules = subscriptionRules,
@@ -325,6 +332,8 @@ fun RoutingScreen(
                 onScopeReset = { scope ->
                     resetTarget = routingResetTarget(scope, profileRouting?.serverId, subscriptionSourceId)
                 },
+                onApplyPreset = viewModel::applyPreset,
+                onAddRule = { applyRuleAction(RoutingRuleAction.Add) },
             ),
         )
     }
@@ -374,23 +383,31 @@ fun RoutingScreen(
         },
     )
 
-    if (confirmResetToDefault) {
+    RoutingPresetsDialog(
+        visible = showPresetsDialog,
+        existingRules = rules,
+        onDismiss = { showPresetsDialog = false },
+        onApplyPreset = viewModel::applyPreset,
+    )
+
+    if (confirmClearCustomRules) {
         AppAlertDialog(
-            onDismissRequest = { confirmResetToDefault = false },
-            title = { Text(stringResource(R.string.routing_reset_to_default_title)) },
-            text = { Text(stringResource(R.string.routing_reset_to_default_description)) },
+            icon = { Icon(painterResource(R.drawable.delete_24px), contentDescription = null) },
+            onDismissRequest = { confirmClearCustomRules = false },
+            title = { Text(stringResource(R.string.routing_clear_custom_rules_title)) },
+            text = { Text(stringResource(R.string.routing_clear_custom_rules_description)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.resetRulesToDefaults()
-                        confirmResetToDefault = false
+                        viewModel.clearCustomRules()
+                        confirmClearCustomRules = false
                     },
                 ) {
-                    Text(stringResource(R.string.routing_ok))
+                    Text(stringResource(R.string.routing_clear_custom_rules_confirm), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmResetToDefault = false }) {
+                TextButton(onClick = { confirmClearCustomRules = false }) {
                     Text(stringResource(R.string.routing_cancel))
                 }
             },
@@ -776,6 +793,13 @@ private fun ruleToolbarActions(
         ToolbarAction("addRule", R.drawable.ic_add_24, stringResource(R.string.routing_add_rule), onClick = { onRuleAction(RoutingRuleAction.Add) }),
         ToolbarAction("rulesMenu", R.drawable.more_horiz_24px, stringResource(R.string.routing_rules_menu), menu = { close ->
             DropdownMenuItem(
+                text = { Text(stringResource(R.string.routing_apply_preset)) },
+                onClick = {
+                    close()
+                    onRuleAction(RoutingRuleAction.OpenPresets)
+                },
+            )
+            DropdownMenuItem(
                 text = { Text(stringResource(R.string.routing_enable_all)) },
                 enabled = rules.any { !it.enabled },
                 onClick = {
@@ -792,10 +816,11 @@ private fun ruleToolbarActions(
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.routing_reset_to_default)) },
+                text = { Text(stringResource(R.string.routing_clear_custom_rules)) },
+                enabled = rules.isNotEmpty(),
                 onClick = {
                     close()
-                    onRuleAction(RoutingRuleAction.ResetToDefault)
+                    onRuleAction(RoutingRuleAction.ClearCustomRules)
                 },
             )
         }),
@@ -915,6 +940,8 @@ internal data class RoutingRuleActions(
     val onProfileRulesReordered: (List<ProfileRoutingRule>) -> Unit,
     val onScopesReordered: (List<RoutingRuleScope>) -> Unit,
     val onScopeReset: (RoutingRuleScope) -> Unit,
+    val onApplyPreset: (RoutingRulePreset) -> Unit,
+    val onAddRule: () -> Unit,
 )
 
 @Composable
@@ -1059,13 +1086,20 @@ internal fun ProfileRoutingTarget.displayText(): String = when (this) {
 
 @Composable
 internal fun routingRuleDisplayName(rule: RoutingRule): String {
-    if (rule.name != defaultRoutingRulesById[rule.id]?.name) return rule.name
-    return when (rule.id) {
-        "ru-direct" -> stringResource(R.string.routing_default_rule_ru_name)
-        "block-ads" -> stringResource(R.string.routing_default_rule_block_ads_name)
-        "block-quic" -> stringResource(R.string.routing_default_rule_block_quic_name)
+    val baseId = presetRuleBaseId(rule.id) ?: return rule.name
+    if (rule.name != presetRoutingRulesById[baseId]?.name) return rule.name
+    return when (baseId) {
+        RoutingRuleCatalog.RULE_ID_RU_DIRECT -> stringResource(R.string.routing_default_rule_ru_name)
+        RoutingRuleCatalog.RULE_ID_CN_DIRECT -> stringResource(R.string.routing_preset_rule_cn_name)
+        RoutingRuleCatalog.RULE_ID_IR_DIRECT -> stringResource(R.string.routing_preset_rule_ir_name)
+        RoutingRuleCatalog.RULE_ID_BLOCK_ADS -> stringResource(R.string.routing_default_rule_block_ads_name)
+        RoutingRuleCatalog.RULE_ID_BLOCK_QUIC -> stringResource(R.string.routing_default_rule_block_quic_name)
         else -> rule.name
     }
+}
+
+internal fun presetRuleBaseId(ruleId: String): String? = presetRoutingRulesById.keys.firstOrNull { base ->
+    ruleId == base || (ruleId.startsWith("$base-") && ruleId.substring(base.length + 1).toIntOrNull() != null)
 }
 
 private fun Set<String>.toggle(id: String): Set<String> = if (id in this) this - id else this + id

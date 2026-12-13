@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.koin.core.annotation.Singleton
 
@@ -167,6 +166,8 @@ class SettingsRepository(
         val ROUTING_RULES = stringPreferencesKey("routing_rules")
         val ROUTING_SCOPE_ORDER = stringPreferencesKey("routing_scope_order")
         val ROUTING_RULES_VERSION = intPreferencesKey("routing_rules_version")
+
+        /** Legacy keys retired at revision 14; kept so older backups restore and migrate. */
         val ROUTING_RULE_STATES = stringPreferencesKey("routing_rule_states")
         val DELETED_DEFAULT_ROUTING_RULE_IDS = stringSetPreferencesKey("deleted_default_routing_rule_ids")
         val ROUTING_DOMAIN_STRATEGY = stringPreferencesKey("routing_domain_strategy")
@@ -202,7 +203,7 @@ class SettingsRepository(
         val DIAGNOSTICS_NOTICE_SHOWN = booleanPreferencesKey("diagnostics_notice_shown")
         val DIAGNOSTICS_ENABLED = booleanPreferencesKey("diagnostics_enabled")
         private val LEGACY_GEO_DATA_BASE_URL = stringPreferencesKey("geo_data_base_url")
-        private const val CURRENT_ROUTING_RULES_VERSION = 2
+        internal const val CURRENT_ROUTING_RULES_VERSION = 2
 
         const val DEFAULT_GEOIP_URL = GeoDataDefaults.GEOIP_URL
         const val DEFAULT_GEOSITE_URL = GeoDataDefaults.GEOSITE_URL
@@ -318,8 +319,6 @@ class SettingsRepository(
         decodeRoutingRules(
             rulesEncoded = prefs[ROUTING_RULES],
             rulesVersion = prefs[ROUTING_RULES_VERSION],
-            statesEncoded = prefs[ROUTING_RULE_STATES],
-            deletedDefaultRuleIds = prefs[DELETED_DEFAULT_ROUTING_RULE_IDS].orEmpty(),
         )
     }
     val subscriptionRoutingRules: Flow<List<RoutingRule>> = store.data.map { prefs ->
@@ -775,43 +774,47 @@ class SettingsRepository(
         val updatedRules = decodeRoutingRules(
             rulesEncoded = prefs[ROUTING_RULES],
             rulesVersion = prefs[ROUTING_RULES_VERSION],
-            statesEncoded = prefs[ROUTING_RULE_STATES],
-            deletedDefaultRuleIds = prefs[DELETED_DEFAULT_ROUTING_RULE_IDS].orEmpty(),
         ).map { existing ->
             if (existing.id == rule.id) rule else existing
         }
         prefs[ROUTING_RULES] = encodeRoutingRules(updatedRules)
         prefs[ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
-        prefs[DELETED_DEFAULT_ROUTING_RULE_IDS] = deletedDefaultRuleIds(updatedRules)
-        prefs.remove(ROUTING_RULE_STATES)
     }
     suspend fun setRoutingRules(rules: List<RoutingRule>) = store.edit { prefs ->
         prefs[ROUTING_RULES] = encodeRoutingRules(rules)
         prefs[ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
-        prefs[DELETED_DEFAULT_ROUTING_RULE_IDS] = deletedDefaultRuleIds(rules)
-        prefs.remove(ROUTING_RULE_STATES)
     }
 
     /** Appends [rule] unless its id is already saved, so a repeated save cannot store a duplicate. */
     suspend fun addRoutingRule(rule: RoutingRule) = store.edit { prefs ->
-        val current = decodeRoutingRules(prefs[ROUTING_RULES], prefs[ROUTING_RULES_VERSION], prefs[ROUTING_RULE_STATES], prefs[DELETED_DEFAULT_ROUTING_RULE_IDS].orEmpty())
+        val current = decodeRoutingRules(prefs[ROUTING_RULES], prefs[ROUTING_RULES_VERSION])
         if (current.any { it.id == rule.id }) return@edit
         val updatedRules = current + rule
         prefs[ROUTING_RULES] = encodeRoutingRules(updatedRules)
         prefs[ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
-        prefs[DELETED_DEFAULT_ROUTING_RULE_IDS] = deletedDefaultRuleIds(updatedRules)
-        prefs.remove(ROUTING_RULE_STATES)
+    }
+
+    /** Appends each rule in [rules] that has no equivalent custom rule yet; returns how many were added. */
+    suspend fun appendRoutingRulesIfAbsent(rules: List<RoutingRule>): Int {
+        var addedCount = 0
+        store.edit { prefs ->
+            val current = decodeRoutingRules(prefs[ROUTING_RULES], prefs[ROUTING_RULES_VERSION])
+            val merged = RoutingRuleCatalog.appendMissingRules(current, rules)
+            addedCount = merged.size - current.size
+            if (addedCount == 0) return@edit
+            prefs[ROUTING_RULES] = encodeRoutingRules(merged)
+            prefs[ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
+        }
+        return addedCount
     }
 
     suspend fun reorderRoutingRules(scope: RoutingRuleScope, ids: List<String>) = store.edit { prefs ->
         when (scope) {
             RoutingRuleScope.Custom -> {
-                val current = decodeRoutingRules(prefs[ROUTING_RULES], prefs[ROUTING_RULES_VERSION], prefs[ROUTING_RULE_STATES], prefs[DELETED_DEFAULT_ROUTING_RULE_IDS].orEmpty())
+                val current = decodeRoutingRules(prefs[ROUTING_RULES], prefs[ROUTING_RULES_VERSION])
                 val ordered = current.reorderedBy(ids, RoutingRule::id)
                 prefs[ROUTING_RULES] = encodeRoutingRules(ordered)
                 prefs[ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
-                prefs[DELETED_DEFAULT_ROUTING_RULE_IDS] = deletedDefaultRuleIds(ordered)
-                prefs.remove(ROUTING_RULE_STATES)
             }
 
             RoutingRuleScope.Subscription -> {
@@ -834,8 +837,6 @@ class SettingsRepository(
         val normalized = routing.normalized()
         prefs[ROUTING_RULES] = encodeRoutingRules(normalized.rules)
         prefs[ROUTING_RULES_VERSION] = CURRENT_ROUTING_RULES_VERSION
-        prefs[DELETED_DEFAULT_ROUTING_RULE_IDS] = deletedDefaultRuleIds(normalized.rules)
-        prefs.remove(ROUTING_RULE_STATES)
         prefs[ROUTING_DOMAIN_STRATEGY] = normalized.domainStrategy
         normalized.domainMatcher?.let { prefs[ROUTING_DOMAIN_MATCHER] = it }
             ?: prefs.remove(ROUTING_DOMAIN_MATCHER)
@@ -1071,6 +1072,7 @@ class SettingsRepository(
             applySettingsDefaultChanges(
                 preferences = prefs,
                 sourceRevision = settingsDefaultsRevisionFromBackup(map, sourceBackupVersion),
+                isFreshStore = map.isEmpty(),
             )
         }
     }
@@ -1091,35 +1093,17 @@ class SettingsRepository(
         .distinct()
         .joinToString(",") { it.name }
 
-    private fun decodeRoutingRuleStates(encoded: String?): Map<String, Boolean> = runCatching {
-        if (encoded.isNullOrBlank()) {
-            emptyMap()
-        } else {
-            json.decodeFromString(kotlinx.serialization.builtins.MapSerializer(String.serializer(), Boolean.serializer()), encoded)
-        }
-    }.getOrDefault(emptyMap())
-
     private fun decodeRoutingRules(
         rulesEncoded: String?,
         rulesVersion: Int?,
-        statesEncoded: String?,
-        deletedDefaultRuleIds: Set<String>,
     ): List<RoutingRule> {
-        val savedRules = runCatching {
-            if (rulesEncoded.isNullOrBlank() || rulesVersion != CURRENT_ROUTING_RULES_VERSION) {
-                null
-            } else {
-                json.decodeFromString(ListSerializer(RoutingRule.serializer()), rulesEncoded)
-            }
-        }.getOrNull()
-
-        if (savedRules != null) {
-            // Older releases could save a new rule twice, and the routing list crashes on repeated ids.
-            return RoutingRuleCatalog.mergeWithDefaults(savedRules.distinctBy { it.id }, deletedDefaultRuleIds)
+        if (rulesEncoded.isNullOrBlank() || rulesVersion != CURRENT_ROUTING_RULES_VERSION) {
+            return emptyList()
         }
-
-        val stateOverrides = decodeRoutingRuleStates(statesEncoded)
-        return defaultRoutingRules(stateOverrides, deletedDefaultRuleIds)
+        return runCatching {
+            // Older releases could save a new rule twice, and the routing list crashes on repeated ids.
+            json.decodeFromString(ListSerializer(RoutingRule.serializer()), rulesEncoded).distinctBy { it.id }
+        }.getOrDefault(emptyList())
     }
 
     private fun encodeRoutingRules(rules: List<RoutingRule>): String = json.encodeToString(ListSerializer(RoutingRule.serializer()), rules)
@@ -1131,11 +1115,6 @@ class SettingsRepository(
             json.decodeFromString(ListSerializer(RoutingRule.serializer()), rulesEncoded)
         }
     }.getOrDefault(emptyList())
-
-    private fun deletedDefaultRuleIds(rules: List<RoutingRule>): Set<String> {
-        val presentRuleIds = rules.mapTo(mutableSetOf()) { it.id }
-        return RoutingRuleCatalog.defaultIds().filterNotTo(mutableSetOf()) { it in presentRuleIds }
-    }
 }
 
 /**
@@ -1145,10 +1124,3 @@ class SettingsRepository(
  * clears it; the level no longer depends on advanced options at all.
  */
 internal fun resolveXrayLogLevel(current: String?, legacySaved: String?): XrayLogLevel = XrayLogLevel.fromValue(legacySaved ?: current)
-
-internal fun defaultRoutingRules(
-    stateOverrides: Map<String, Boolean>,
-    deletedDefaultRuleIds: Set<String>,
-): List<RoutingRule> = RoutingRuleCatalog.defaults()
-    .filterNot { it.id in deletedDefaultRuleIds }
-    .map { rule -> rule.copy(enabled = stateOverrides[rule.id] ?: rule.enabled) }

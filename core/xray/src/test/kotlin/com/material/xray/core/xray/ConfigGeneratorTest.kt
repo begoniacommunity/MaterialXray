@@ -4,6 +4,7 @@ import com.material.xray.core.model.LocalProxySettings
 import com.material.xray.core.model.ProfileRoutingOverride
 import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.RoutingRuleCatalog
+import com.material.xray.core.model.RoutingRulePreset
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
@@ -201,7 +202,7 @@ class ConfigGeneratorTest {
         val probe = XrayInbound.PrivateHttp("/data/mxray-probe.sock", XRAY_LATENCY_PROBE_INBOUND_TAG)
         val config = generator.generate(
             vlessReality,
-            routingRules = RoutingRuleCatalog.defaults(),
+            routingRules = RoutingRuleCatalog.rulesFor(RoutingRulePreset.Russia),
             inbounds = listOf(XrayInbound.Tun("tun0", "tun-in"), probe),
         )
         val json = Json.parseToJsonElement(config).jsonObject
@@ -566,7 +567,7 @@ class ConfigGeneratorTest {
             vlessReality,
             dnsServers = "1.1.1.1",
             domesticDnsServers = "77.88.8.8,77.88.8.1",
-            routingRules = RoutingRuleCatalog.defaults(),
+            routingRules = RoutingRuleCatalog.rulesFor(RoutingRulePreset.Russia),
         )
         val json = Json.parseToJsonElement(config).jsonObject
 
@@ -589,8 +590,8 @@ class ConfigGeneratorTest {
     }
 
     @Test
-    fun `includes enabled built in routing rules`() {
-        val routingRules = RoutingRuleCatalog.defaults()
+    fun `includes enabled preset routing rules`() {
+        val routingRules = RoutingRuleCatalog.rulesFor(RoutingRulePreset.Russia)
         val config = generator.generate(vlessReality, routingRules = routingRules)
         val json = Json.parseToJsonElement(config).jsonObject
         val rules = json["routing"]!!.jsonObject["rules"]!!.jsonArray
@@ -605,6 +606,11 @@ class ConfigGeneratorTest {
                 domain.jsonPrimitive.content == "geosite:private"
             } == true
         }
+        val quicRule = rules.firstOrNull {
+            it.jsonObject["protocol"]?.jsonArray?.any { protocol ->
+                protocol.jsonPrimitive.content == "quic"
+            } == true
+        }
         val adsRule = rules.firstOrNull {
             it.jsonObject["domain"]?.jsonArray?.any { domain ->
                 domain.jsonPrimitive.content == "geosite:category-ads-all"
@@ -617,6 +623,7 @@ class ConfigGeneratorTest {
 
         assertNotNull("Should include enabled LAN IP direct rule", lanIpRule)
         assertNotNull("Should include enabled LAN domain direct rule", lanDomainRule)
+        assertNotNull("Block QUIC should be enabled in regional presets", quicRule)
         assertNull("Block Ads should be disabled by default", adsRule)
         assertNull("Default Proxy preset should not be emitted", defaultProxyRule)
     }
@@ -680,7 +687,7 @@ class ConfigGeneratorTest {
         val config = generator.generate(
             vlessReality,
             defaultOutbound = XrayOutbound.Direct,
-            routingRules = RoutingRuleCatalog.defaults(),
+            routingRules = RoutingRuleCatalog.rulesFor(RoutingRulePreset.Russia),
             appProxyRoutes = listOf(
                 AppProxyRoute(
                     inboundTag = "app-in-default-selected",
@@ -715,7 +722,7 @@ class ConfigGeneratorTest {
     fun `always proxied app route precedes regular routing rules`() {
         val config = generator.generate(
             vlessReality,
-            routingRules = RoutingRuleCatalog.defaults(),
+            routingRules = RoutingRuleCatalog.rulesFor(RoutingRulePreset.Russia),
             appProxyRoutes = listOf(
                 AppProxyRoute(
                     inboundTag = "app-in-always-proxied",
@@ -747,7 +754,7 @@ class ConfigGeneratorTest {
         val appServer = vlessReality.copy(name = "Specific", address = "5.6.7.8")
         val config = generator.generate(
             vlessReality,
-            routingRules = RoutingRuleCatalog.defaults(),
+            routingRules = RoutingRuleCatalog.rulesFor(RoutingRulePreset.Russia),
             appProxyRoutes = listOf(
                 AppProxyRoute(
                     inboundTag = "app-in-42",

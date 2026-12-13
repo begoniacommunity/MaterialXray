@@ -1,5 +1,6 @@
 package com.material.xray.core.model
 
+import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -96,7 +97,100 @@ private fun List<String>.cleanRoutingEntries(): List<String> = map(String::trim)
 
 private fun List<String>.asRoutingJsonArray(): JsonArray = buildJsonArray { forEach { add(JsonPrimitive(it)) } }
 
+/**
+ * Reports whether two rules produce the same Xray matching criteria and target outbound, ignoring
+ * display metadata ([RoutingRule.id], [RoutingRule.name]) and [RoutingRule.enabled].
+ */
+fun RoutingRule.isEquivalentTo(other: RoutingRule): Boolean = canonicalClauses() == other.canonicalClauses()
+
+private data class CanonicalRoutingClause(
+    val outboundTag: String,
+    val domains: Set<String>,
+    val ips: Set<String>,
+    val port: String?,
+    val protocols: Set<String>,
+    val geoData: RoutingGeoData?,
+)
+
+private fun RoutingRule.canonicalClauses(): Set<CanonicalRoutingClause> {
+    val normalizedOutbound = outboundTag.trim()
+    val normalizedDomains = domains.mapNotNull(::normalizeDomainEntry).toSet()
+    val normalizedIps = ips.map { it.trim().lowercase(Locale.ROOT) }.filter(String::isNotEmpty).toSet()
+    val normalizedPort = normalizePort(port)
+    val normalizedProtocols = protocols.map { it.trim().lowercase(Locale.ROOT) }.filter(String::isNotEmpty).toSet()
+    val normalizedGeoData = geoData.normalized()
+    if (operator == RoutingRuleOperator.AND) {
+        return setOf(
+            CanonicalRoutingClause(
+                outboundTag = normalizedOutbound,
+                domains = normalizedDomains,
+                ips = normalizedIps,
+                port = normalizedPort,
+                protocols = normalizedProtocols,
+                geoData = normalizedGeoData,
+            ),
+        )
+    }
+    val clauses = buildSet {
+        if (normalizedDomains.isNotEmpty()) {
+            add(CanonicalRoutingClause(normalizedOutbound, normalizedDomains, emptySet(), null, emptySet(), normalizedGeoData))
+        }
+        if (normalizedIps.isNotEmpty()) {
+            add(CanonicalRoutingClause(normalizedOutbound, emptySet(), normalizedIps, null, emptySet(), normalizedGeoData))
+        }
+        if (normalizedPort != null) {
+            add(CanonicalRoutingClause(normalizedOutbound, emptySet(), emptySet(), normalizedPort, emptySet(), normalizedGeoData))
+        }
+        if (normalizedProtocols.isNotEmpty()) {
+            add(CanonicalRoutingClause(normalizedOutbound, emptySet(), emptySet(), null, normalizedProtocols, normalizedGeoData))
+        }
+    }
+    return clauses.ifEmpty {
+        setOf(CanonicalRoutingClause(normalizedOutbound, emptySet(), emptySet(), null, emptySet(), normalizedGeoData))
+    }
+}
+
+private fun normalizeDomainEntry(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    return if (trimmed.startsWith("regexp:", ignoreCase = true)) {
+        "regexp:${trimmed.substring("regexp:".length)}"
+    } else {
+        trimmed.lowercase(Locale.ROOT)
+    }
+}
+
+private fun normalizePort(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    return trimmed
+        .split(',')
+        .mapNotNull { token -> token.replace(" ", "").takeIf(String::isNotEmpty) }
+        .distinct()
+        .sorted()
+        .joinToString(",")
+        .takeIf(String::isNotEmpty)
+}
+
+private fun RoutingGeoData?.normalized(): RoutingGeoData? {
+    val geoip = this?.geoipUrl?.trim()?.takeIf(String::isNotEmpty)
+    val geosite = this?.geositeUrl?.trim()?.takeIf(String::isNotEmpty)
+    return if (geoip == null && geosite == null) null else RoutingGeoData(geoip, geosite)
+}
+
+enum class RoutingRulePreset(val id: String) {
+    Russia("russia"),
+    China("china"),
+    Iran("iran"),
+}
+
 object RoutingRuleCatalog {
+    const val RULE_ID_RU_DIRECT = "ru-direct"
+    const val RULE_ID_CN_DIRECT = "cn-direct"
+    const val RULE_ID_IR_DIRECT = "ir-direct"
+    const val RULE_ID_BLOCK_QUIC = "block-quic"
+    const val RULE_ID_BLOCK_ADS = "block-ads"
+
     private val ruDirectDomains = listOf(
         "domain:ru",
         "domain:su",
@@ -105,34 +199,108 @@ object RoutingRuleCatalog {
     )
     private val ruDirectIps = listOf("geoip:ru")
 
-    fun defaults(): List<RoutingRule> = listOf(
-        RoutingRule(
-            id = "ru-direct",
-            name = "Bypass Russian domains and IPs",
-            outboundTag = "direct",
-            domains = ruDirectDomains,
-            ips = ruDirectIps,
-            operator = RoutingRuleOperator.OR,
-        ),
-        RoutingRule(
-            id = "block-ads",
-            name = "Block ads",
-            outboundTag = "block",
-            domains = listOf("geosite:category-ads-all"),
-            enabled = false,
-        ),
-        RoutingRule(
-            id = "block-quic",
-            name = "Block QUIC",
-            outboundTag = "block",
-            protocols = listOf("quic"),
-            enabled = false,
-        ),
+    private val cnDirectDomains = listOf(
+        "domain:cn",
+        "geosite:cn",
+    )
+    private val cnDirectIps = listOf("geoip:cn")
+
+    private val irDirectDomains = listOf(
+        "domain:ir",
+        "domain:xn--mgba3a4f16a",
+        "geosite:category-ir",
+    )
+    private val irDirectIps = listOf("geoip:ir")
+
+    private fun ruDirectRule(): RoutingRule = RoutingRule(
+        id = RULE_ID_RU_DIRECT,
+        name = "Bypass Russian domains and IPs",
+        outboundTag = "direct",
+        domains = ruDirectDomains,
+        ips = ruDirectIps,
+        operator = RoutingRuleOperator.OR,
     )
 
-    fun defaultIds(): Set<String> = defaults().mapTo(mutableSetOf()) { it.id }
+    private fun cnDirectRule(): RoutingRule = RoutingRule(
+        id = RULE_ID_CN_DIRECT,
+        name = "Bypass Chinese domains and IPs",
+        outboundTag = "direct",
+        domains = cnDirectDomains,
+        ips = cnDirectIps,
+        operator = RoutingRuleOperator.OR,
+    )
 
-    fun mergeWithDefaults(savedRules: List<RoutingRule>, deletedDefaultRuleIds: Set<String> = emptySet()): List<RoutingRule> {
+    private fun irDirectRule(): RoutingRule = RoutingRule(
+        id = RULE_ID_IR_DIRECT,
+        name = "Bypass Iranian domains and IPs",
+        outboundTag = "direct",
+        domains = irDirectDomains,
+        ips = irDirectIps,
+        operator = RoutingRuleOperator.OR,
+    )
+
+    private fun blockQuicRule(enabled: Boolean): RoutingRule = RoutingRule(
+        id = RULE_ID_BLOCK_QUIC,
+        name = "Block QUIC",
+        outboundTag = "block",
+        protocols = listOf("quic"),
+        enabled = enabled,
+    )
+
+    private fun blockAdsRule(): RoutingRule = RoutingRule(
+        id = RULE_ID_BLOCK_ADS,
+        name = "Block ads",
+        outboundTag = "block",
+        domains = listOf("geosite:category-ads-all"),
+        enabled = false,
+    )
+
+    fun rulesFor(preset: RoutingRulePreset): List<RoutingRule> = listOf(
+        when (preset) {
+            RoutingRulePreset.Russia -> ruDirectRule()
+            RoutingRulePreset.China -> cnDirectRule()
+            RoutingRulePreset.Iran -> irDirectRule()
+        },
+        blockQuicRule(enabled = true),
+        blockAdsRule(),
+    )
+
+    fun presetRulesById(): Map<String, RoutingRule> = listOf(
+        ruDirectRule(),
+        cnDirectRule(),
+        irDirectRule(),
+        blockQuicRule(enabled = true),
+        blockAdsRule(),
+    ).associateBy(RoutingRule::id)
+
+    fun missingRulesFor(preset: RoutingRulePreset, existing: List<RoutingRule>): List<RoutingRule> = rulesFor(preset)
+        .filterNot { candidate -> existing.any { it.isEquivalentTo(candidate) } }
+
+    fun appendMissingRules(existing: List<RoutingRule>, candidates: List<RoutingRule>): List<RoutingRule> {
+        val result = existing.toMutableList()
+        val usedIds = existing.mapTo(mutableSetOf()) { it.id }
+        for (candidate in candidates) {
+            if (result.any { it.isEquivalentTo(candidate) }) continue
+            val uniqueId = allocateUniqueId(candidate.id, usedIds)
+            usedIds += uniqueId
+            result += if (uniqueId == candidate.id) candidate else candidate.copy(id = uniqueId)
+        }
+        return result
+    }
+
+    /**
+     * The rules older versions shipped on fresh installs. Used only by settings migration to
+     * preserve existing installs that upgrade from before presets replaced shipped defaults.
+     */
+    fun legacyDefaults(): List<RoutingRule> = listOf(
+        ruDirectRule(),
+        blockAdsRule(),
+        blockQuicRule(enabled = false),
+    )
+
+    fun legacyDefaultIds(): Set<String> = legacyDefaults().mapTo(mutableSetOf()) { it.id }
+
+    fun mergeLegacyDefaults(savedRules: List<RoutingRule>, deletedDefaultRuleIds: Set<String> = emptySet()): List<RoutingRule> {
         val normalizedRules = savedRules.map { rule ->
             if (rule.isUntouchedLegacyRuDirect()) {
                 rule.copy(domains = ruDirectDomains, ips = ruDirectIps)
@@ -145,12 +313,12 @@ object RoutingRuleCatalog {
                 rule.id == "lan-domain-direct"
         }
         val existingIds = normalizedRules.mapTo(mutableSetOf()) { it.id }
-        val missingDefaultRules = defaults().filterNot { it.id in existingIds || it.id in deletedDefaultRuleIds }
+        val missingDefaultRules = legacyDefaults().filterNot { it.id in existingIds || it.id in deletedDefaultRuleIds }
         if (missingDefaultRules.isEmpty()) return normalizedRules
         return normalizedRules + missingDefaultRules
     }
 
-    private fun RoutingRule.isUntouchedLegacyRuDirect(): Boolean = id == "ru-direct" &&
+    private fun RoutingRule.isUntouchedLegacyRuDirect(): Boolean = id == RULE_ID_RU_DIRECT &&
         name == "Bypass Russian domains and IPs" &&
         outboundTag == "direct" &&
         ips == ruDirectIps &&
@@ -158,4 +326,11 @@ object RoutingRuleCatalog {
             listOf("domain:ru"),
             listOf("domain:ru", "geosite:ru"),
         )
+
+    private fun allocateUniqueId(baseId: String, usedIds: Set<String>): String {
+        if (baseId !in usedIds) return baseId
+        var suffix = 2
+        while ("$baseId-$suffix" in usedIds) suffix++
+        return "$baseId-$suffix"
+    }
 }

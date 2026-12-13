@@ -10,15 +10,20 @@ import com.material.xray.core.model.BackupData
 import com.material.xray.core.model.DnsPreset
 import com.material.xray.core.model.Ipv6Mode
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.model.canonicalDnsServers
 import com.material.xray.core.xray.GeoDataDefaults
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 internal val SETTINGS_DEFAULTS_REVISION = intPreferencesKey("__settings_defaults_revision")
 
 private interface SettingDefaultChange {
     val revision: Int
-    fun apply(preferences: MutablePreferences)
+    fun apply(preferences: MutablePreferences, isFreshStore: Boolean = false)
 }
 
 private fun <T> settingDefaultChange(
@@ -28,7 +33,7 @@ private fun <T> settingDefaultChange(
 ): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         if (preferences[key] == previousDefault) preferences.remove(key)
     }
 }
@@ -39,7 +44,7 @@ private fun <T> removedSettingChange(
 ): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         preferences.remove(key)
     }
 }
@@ -57,6 +62,7 @@ internal class SettingsDefaultMigration : DataMigration<Preferences> {
             applySettingsDefaultChanges(
                 preferences = this,
                 sourceRevision = currentData[SETTINGS_DEFAULTS_REVISION] ?: 0,
+                isFreshStore = currentData.asMap().isEmpty(),
             )
         }
 
@@ -66,13 +72,14 @@ internal class SettingsDefaultMigration : DataMigration<Preferences> {
 internal fun applySettingsDefaultChanges(
     preferences: MutablePreferences,
     sourceRevision: Int,
+    isFreshStore: Boolean = false,
 ) {
     validateSettingsDefaultsRevision(sourceRevision)
     SETTINGS_DEFAULT_CHANGES
         .asSequence()
         .filter { it.revision > sourceRevision && it.revision <= CURRENT_SETTINGS_DEFAULTS_REVISION }
         .sortedBy { it.revision }
-        .forEach { it.apply(preferences) }
+        .forEach { it.apply(preferences, isFreshStore) }
     preferences[SETTINGS_DEFAULTS_REVISION] = CURRENT_SETTINGS_DEFAULTS_REVISION
 }
 
@@ -96,7 +103,7 @@ private fun validateSettingsDefaultsRevision(sourceRevision: Int) {
     }
 }
 
-internal const val CURRENT_SETTINGS_DEFAULTS_REVISION = 13
+internal const val CURRENT_SETTINGS_DEFAULTS_REVISION = 14
 private const val PREVIOUS_XRAY_BUFFER_SIZE_KIB = 512
 private const val PREVIOUS_TUN_NAME = "xray0"
 private const val PREVIOUS_DNS_SERVERS = "1.1.1.1,1.0.0.1"
@@ -124,7 +131,7 @@ private val SETTINGS_DEFAULT_CHANGES = listOf(
     object : SettingDefaultChange {
         override val revision = 5
 
-        override fun apply(preferences: MutablePreferences) {
+        override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
             val storedServers = preferences[SettingsRepository.DNS_SERVERS]
             if (storedServers == PREVIOUS_DNS_SERVERS || storedServers == PREVIOUS_IPV6_DNS_SERVERS) {
                 preferences.remove(SettingsRepository.DNS_SERVERS)
@@ -161,13 +168,14 @@ private val SETTINGS_DEFAULT_CHANGES = listOf(
         key = SettingsRepository.GEOSITE_URL,
         previousDefault = GeoDataDefaults.PREVIOUS_V2FLY_GEOSITE_URL,
     ),
+    materializeLegacyDefaultRoutingRules(revision = 14),
 )
 
 /** The IPv6 switch became a mode. Only an explicit off stays off; everyone else gets Auto, the new default. */
 private fun ipv6ModeChange(revision: Int): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         if (preferences[SettingsRepository.LEGACY_ALLOW_IPV6] == false) {
             preferences[SettingsRepository.IPV6_MODE] = Ipv6Mode.Off.persistedValue
         }
@@ -178,7 +186,7 @@ private fun ipv6ModeChange(revision: Int): SettingDefaultChange = object : Setti
 private fun providerRoutingSeparationChange(revision: Int): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         if (
             RoutingPolicyControl.fromValue(preferences[SettingsRepository.ROUTING_POLICY_CONTROL]) !=
             RoutingPolicyControl.SubscriptionProvider
@@ -197,7 +205,7 @@ private fun providerRoutingSeparationChange(revision: Int): SettingDefaultChange
 private fun missingCustomRoutingRepair(revision: Int): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         val providerControlled =
             RoutingPolicyControl.fromValue(preferences[SettingsRepository.ROUTING_POLICY_CONTROL]) ==
                 RoutingPolicyControl.SubscriptionProvider
@@ -206,7 +214,7 @@ private fun missingCustomRoutingRepair(revision: Int): SettingDefaultChange = ob
                 preferences[SettingsRepository.ROUTING_RULES_VERSION] == null &&
                 preferences[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS] == null
         if (providerControlled && customRoutingAbsent) {
-            preferences[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS] = RoutingRuleCatalog.defaultIds()
+            preferences[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS] = RoutingRuleCatalog.legacyDefaultIds()
         }
     }
 }
@@ -219,7 +227,7 @@ private fun missingCustomRoutingRepair(revision: Int): SettingDefaultChange = ob
 private fun staleProviderRoutingCleanup(revision: Int): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         if (
             RoutingPolicyControl.fromValue(preferences[SettingsRepository.ROUTING_POLICY_CONTROL]) ==
             RoutingPolicyControl.SubscriptionProvider
@@ -233,6 +241,67 @@ private fun staleProviderRoutingCleanup(revision: Int): SettingDefaultChange = o
         preferences.remove(SettingsRepository.PROVIDER_ROUTING_FALLBACK_OUTBOUND)
     }
 }
+
+/**
+ * Fresh installs no longer ship built-in default routing rules; presets are chosen explicitly.
+ * Upgrading installs (and older backups) materialize whatever legacy defaults were previously
+ * effective so existing routing behavior does not change silently, then retire the legacy keys.
+ */
+private fun materializeLegacyDefaultRoutingRules(revision: Int): SettingDefaultChange = object : SettingDefaultChange {
+    override val revision = revision
+
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
+        val deletedDefaultIds = preferences[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS].orEmpty()
+        val statesEncoded = preferences[SettingsRepository.ROUTING_RULE_STATES]
+        preferences.remove(SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS)
+        preferences.remove(SettingsRepository.ROUTING_RULE_STATES)
+        if (isFreshStore) return
+
+        val rulesEncoded = preferences[SettingsRepository.ROUTING_RULES]
+        val rulesVersion = preferences[SettingsRepository.ROUTING_RULES_VERSION]
+        val savedRules = rulesEncoded
+            ?.takeIf { it.isNotBlank() && rulesVersion == SettingsRepository.CURRENT_ROUTING_RULES_VERSION }
+            ?.let(::decodeLegacyRoutingRulesOrNull)
+        if (savedRules != null) {
+            val merged = RoutingRuleCatalog.mergeLegacyDefaults(savedRules.distinctBy { it.id }, deletedDefaultIds)
+            preferences[SettingsRepository.ROUTING_RULES] = encodeLegacyRoutingRules(merged)
+            return
+        }
+
+        val stateOverrides = decodeLegacyRoutingRuleStates(statesEncoded)
+        val materialized = legacyDefaultRoutingRules(stateOverrides, deletedDefaultIds)
+        if (materialized.isNotEmpty()) {
+            preferences[SettingsRepository.ROUTING_RULES] = encodeLegacyRoutingRules(materialized)
+            preferences[SettingsRepository.ROUTING_RULES_VERSION] = SettingsRepository.CURRENT_ROUTING_RULES_VERSION
+        } else {
+            preferences.remove(SettingsRepository.ROUTING_RULES)
+            preferences.remove(SettingsRepository.ROUTING_RULES_VERSION)
+        }
+    }
+}
+
+private val legacyRoutingJson = Json { ignoreUnknownKeys = true }
+
+private fun decodeLegacyRoutingRulesOrNull(encoded: String): List<RoutingRule>? = runCatching {
+    legacyRoutingJson.decodeFromString(ListSerializer(RoutingRule.serializer()), encoded)
+}.getOrNull()
+
+private fun encodeLegacyRoutingRules(rules: List<RoutingRule>): String = legacyRoutingJson.encodeToString(ListSerializer(RoutingRule.serializer()), rules)
+
+private fun decodeLegacyRoutingRuleStates(encoded: String?): Map<String, Boolean> = runCatching {
+    if (encoded.isNullOrBlank()) {
+        emptyMap()
+    } else {
+        legacyRoutingJson.decodeFromString(MapSerializer(String.serializer(), Boolean.serializer()), encoded)
+    }
+}.getOrDefault(emptyMap())
+
+internal fun legacyDefaultRoutingRules(
+    stateOverrides: Map<String, Boolean>,
+    deletedDefaultRuleIds: Set<String>,
+): List<RoutingRule> = RoutingRuleCatalog.legacyDefaults()
+    .filterNot { it.id in deletedDefaultRuleIds }
+    .map { rule -> rule.copy(enabled = stateOverrides[rule.id] ?: rule.enabled) }
 
 private fun <T> MutablePreferences.move(from: Preferences.Key<T>, to: Preferences.Key<T>) {
     this[from]?.let { this[to] = it }
@@ -254,7 +323,7 @@ private fun <T> MutablePreferences.move(from: Preferences.Key<T>, to: Preference
 private fun dnsPresetCanonicalisationChange(revision: Int): SettingDefaultChange = object : SettingDefaultChange {
     override val revision = revision
 
-    override fun apply(preferences: MutablePreferences) {
+    override fun apply(preferences: MutablePreferences, isFreshStore: Boolean) {
         preferences.canonicaliseDnsSetting(SettingsRepository.DNS_SERVERS)
         preferences.canonicaliseDnsSetting(SettingsRepository.DOMESTIC_DNS_SERVERS)
     }

@@ -1,11 +1,16 @@
 package com.material.xray.core.data.repository
 
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.material.xray.core.model.DnsPreset
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.model.RoutingRule
+import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.xray.GeoDataDefaults
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsDefaultMigrationTest {
+    private val json = Json { ignoreUnknownKeys = true }
+
     @Test
     fun `known previous default is removed so current default can apply`() = runTest {
         val preferences = mutablePreferencesOf(SettingsRepository.XRAY_BUFFER_SIZE_KIB to 512)
@@ -224,10 +231,13 @@ class SettingsDefaultMigrationTest {
         assertEquals("IPIfNonMatch", migrated[SettingsRepository.PROVIDER_ROUTING_DOMAIN_STRATEGY])
         assertEquals("mph", migrated[SettingsRepository.PROVIDER_ROUTING_DOMAIN_MATCHER])
         assertEquals("direct", migrated[SettingsRepository.PROVIDER_ROUTING_FALLBACK_OUTBOUND])
-        assertNull(migrated[SettingsRepository.ROUTING_RULES])
-        assertNull(migrated[SettingsRepository.ROUTING_RULES_VERSION])
+        assertEquals(2, migrated[SettingsRepository.ROUTING_RULES_VERSION])
+        assertEquals(
+            listOf("ru-direct", "block-quic"),
+            decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!).map(RoutingRule::id),
+        )
         assertNull(migrated[SettingsRepository.ROUTING_RULE_STATES])
-        assertEquals(setOf("block-ads"), migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
     }
 
     @Test
@@ -242,24 +252,24 @@ class SettingsDefaultMigrationTest {
         val migrated = SettingsDefaultMigration().migrate(preferences)
 
         assertEquals("provider-rules", migrated[SettingsRepository.PROVIDER_ROUTING_RULES])
-        assertEquals(
-            setOf("ru-direct", "block-ads", "block-quic"),
-            migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS],
-        )
+        assertNull(migrated[SettingsRepository.ROUTING_RULES])
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
     }
 
     @Test
     fun `user controlled routing remains in custom storage`() = runTest {
+        val customRule = RoutingRule(id = "custom-1", name = "Work", outboundTag = "direct", domains = listOf("domain:work.example"))
         val preferences = mutablePreferencesOf(
             SETTINGS_DEFAULTS_REVISION to 6,
             SettingsRepository.ROUTING_POLICY_CONTROL to RoutingPolicyControl.User.value,
-            SettingsRepository.ROUTING_RULES to "custom-rules",
+            SettingsRepository.ROUTING_RULES to encodeRules(listOf(customRule)),
             SettingsRepository.ROUTING_RULES_VERSION to 2,
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to RoutingRuleCatalog.legacyDefaultIds(),
         )
 
         val migrated = SettingsDefaultMigration().migrate(preferences)
 
-        assertEquals("custom-rules", migrated[SettingsRepository.ROUTING_RULES])
+        assertEquals(listOf(customRule), decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!))
         assertEquals(2, migrated[SettingsRepository.ROUTING_RULES_VERSION])
         assertNull(migrated[SettingsRepository.PROVIDER_ROUTING_RULES])
     }
@@ -274,33 +284,37 @@ class SettingsDefaultMigrationTest {
 
         val migrated = SettingsDefaultMigration().migrate(preferences)
 
-        assertEquals(
-            setOf("ru-direct", "block-ads", "block-quic"),
-            migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS],
-        )
+        assertNull(migrated[SettingsRepository.ROUTING_RULES])
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
         assertEquals(CURRENT_SETTINGS_DEFAULTS_REVISION, migrated[SETTINGS_DEFAULTS_REVISION])
     }
 
     @Test
     fun `revision seven repair preserves existing custom routing state`() = runTest {
+        val customRule = RoutingRule(id = "custom-1", name = "Work", outboundTag = "direct", domains = listOf("domain:work.example"))
         val preferences = mutablePreferencesOf(
             SETTINGS_DEFAULTS_REVISION to 7,
             SettingsRepository.ROUTING_POLICY_CONTROL to RoutingPolicyControl.SubscriptionProvider.value,
-            SettingsRepository.ROUTING_RULES to "custom-rules",
+            SettingsRepository.ROUTING_RULES to encodeRules(listOf(customRule)),
+            SettingsRepository.ROUTING_RULES_VERSION to 2,
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to RoutingRuleCatalog.legacyDefaultIds(),
         )
 
         val migrated = SettingsDefaultMigration().migrate(preferences)
 
-        assertEquals("custom-rules", migrated[SettingsRepository.ROUTING_RULES])
+        assertEquals(listOf(customRule), decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!))
         assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
     }
 
     @Test
     fun `manual routing drops the provider rules it left unused`() = runTest {
+        val customRule = RoutingRule(id = "custom-1", name = "Work", outboundTag = "direct", domains = listOf("domain:work.example"))
         val preferences = mutablePreferencesOf(
             SETTINGS_DEFAULTS_REVISION to 8,
             SettingsRepository.ROUTING_POLICY_CONTROL to RoutingPolicyControl.User.value,
-            SettingsRepository.ROUTING_RULES to "custom-rules",
+            SettingsRepository.ROUTING_RULES to encodeRules(listOf(customRule)),
+            SettingsRepository.ROUTING_RULES_VERSION to 2,
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to RoutingRuleCatalog.legacyDefaultIds(),
             SettingsRepository.PROVIDER_ROUTING_RULES to "provider-rules",
             SettingsRepository.PROVIDER_ROUTING_RULES_VERSION to 2,
             SettingsRepository.PROVIDER_ROUTING_DOMAIN_STRATEGY to "IPIfNonMatch",
@@ -308,7 +322,7 @@ class SettingsDefaultMigrationTest {
 
         val migrated = SettingsDefaultMigration().migrate(preferences)
 
-        assertEquals("custom-rules", migrated[SettingsRepository.ROUTING_RULES])
+        assertEquals(listOf(customRule), decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!))
         assertNull(migrated[SettingsRepository.PROVIDER_ROUTING_RULES])
         assertNull(migrated[SettingsRepository.PROVIDER_ROUTING_RULES_VERSION])
         assertNull(migrated[SettingsRepository.PROVIDER_ROUTING_DOMAIN_STRATEGY])
@@ -397,4 +411,103 @@ class SettingsDefaultMigrationTest {
         assertEquals(customGeoip, migrated[SettingsRepository.GEOIP_URL])
         assertEquals(customGeosite, migrated[SettingsRepository.GEOSITE_URL])
     }
+
+    @Test
+    fun `fresh store starts without materialized legacy routing rules`() = runTest {
+        val migrated = SettingsDefaultMigration().migrate(emptyPreferences())
+
+        assertNull(migrated[SettingsRepository.ROUTING_RULES])
+        assertNull(migrated[SettingsRepository.ROUTING_RULES_VERSION])
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+        assertEquals(CURRENT_SETTINGS_DEFAULTS_REVISION, migrated[SETTINGS_DEFAULTS_REVISION])
+    }
+
+    @Test
+    fun `upgrading install without saved custom rules materializes legacy defaults`() = runTest {
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 13,
+            SettingsRepository.ROUTING_POLICY_CONTROL to RoutingPolicyControl.User.value,
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+
+        assertEquals(RoutingRuleCatalog.legacyDefaults(), decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!))
+        assertEquals(SettingsRepository.CURRENT_ROUTING_RULES_VERSION, migrated[SettingsRepository.ROUTING_RULES_VERSION])
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+        assertNull(migrated[SettingsRepository.ROUTING_RULE_STATES])
+    }
+
+    @Test
+    fun `upgrading install with legacy rule states and deletions preserves them`() = runTest {
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 13,
+            SettingsRepository.ROUTING_RULE_STATES to """{"block-quic":true}""",
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to setOf("block-ads"),
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+        val rules = decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!)
+
+        assertEquals(listOf("ru-direct", "block-quic"), rules.map(RoutingRule::id))
+        assertTrue(rules.first { it.id == "block-quic" }.enabled)
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+        assertNull(migrated[SettingsRepository.ROUTING_RULE_STATES])
+    }
+
+    @Test
+    fun `upgrading install with saved custom rules preserves deletions and strips retired defaults`() = runTest {
+        val saved = listOf(
+            RoutingRule(id = "default-proxy", name = "Default", outboundTag = "proxy", port = "0-65535"),
+            RoutingRule(id = "custom-1", name = "Work", outboundTag = "direct", domains = listOf("domain:work.example")),
+        )
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 13,
+            SettingsRepository.ROUTING_RULES to Json.encodeToString(ListSerializer(RoutingRule.serializer()), saved),
+            SettingsRepository.ROUTING_RULES_VERSION to SettingsRepository.CURRENT_ROUTING_RULES_VERSION,
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to setOf("ru-direct", "block-ads"),
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+        val rules = decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!)
+
+        assertEquals(listOf("custom-1", "block-quic"), rules.map(RoutingRule::id))
+        assertFalse(rules.first { it.id == "block-quic" }.enabled)
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+    }
+
+    @Test
+    fun `upgrading install with all legacy defaults suppressed stays empty`() = runTest {
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 13,
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to RoutingRuleCatalog.legacyDefaultIds(),
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+
+        assertNull(migrated[SettingsRepository.ROUTING_RULES])
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+    }
+
+    @Test
+    fun `upgrading install with malformed saved rules falls back to legacy defaults`() = runTest {
+        val preferences = mutablePreferencesOf(
+            SETTINGS_DEFAULTS_REVISION to 13,
+            SettingsRepository.ROUTING_RULES to "not-valid-json",
+            SettingsRepository.ROUTING_RULES_VERSION to SettingsRepository.CURRENT_ROUTING_RULES_VERSION,
+            SettingsRepository.ROUTING_RULE_STATES to """{"block-quic":true}""",
+            SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS to setOf("block-ads"),
+        )
+
+        val migrated = SettingsDefaultMigration().migrate(preferences)
+        val rules = decodeRules(migrated[SettingsRepository.ROUTING_RULES]!!)
+
+        assertEquals(listOf("ru-direct", "block-quic"), rules.map(RoutingRule::id))
+        assertTrue(rules.first { it.id == "block-quic" }.enabled)
+        assertNull(migrated[SettingsRepository.DELETED_DEFAULT_ROUTING_RULE_IDS])
+        assertNull(migrated[SettingsRepository.ROUTING_RULE_STATES])
+    }
+
+    private fun encodeRules(rules: List<RoutingRule>): String = json.encodeToString(ListSerializer(RoutingRule.serializer()), rules)
+
+    private fun decodeRules(encoded: String): List<RoutingRule> = json.decodeFromString(ListSerializer(RoutingRule.serializer()), encoded)
 }

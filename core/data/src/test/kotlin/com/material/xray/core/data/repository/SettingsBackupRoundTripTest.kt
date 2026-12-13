@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.edit
 import com.material.xray.core.model.BackupData
 import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.NotificationField
+import com.material.xray.core.model.RoutingRule
+import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.model.SniffingMode
 import java.io.File
 import java.lang.reflect.Modifier
@@ -173,6 +175,24 @@ class SettingsBackupRoundTripTest {
         assertEquals("fd00:f000::/48", runtime.fakeDnsIpv6Pool)
     }
 
+    @Test
+    fun `pre revision 14 backup preserves legacy defaults while current empty backup stays empty`() = runBlocking {
+        repository.restoreFromMap(
+            mapOf(
+                SETTINGS_DEFAULTS_REVISION.name to "13",
+                "routing_policy_control" to "user",
+            ),
+            sourceBackupVersion = BackupData.CURRENT_VERSION,
+        )
+        assertEquals(RoutingRuleCatalog.legacyDefaults(), repository.customRoutingRules.first())
+
+        repository.restoreFromMap(
+            mapOf(SETTINGS_DEFAULTS_REVISION.name to CURRENT_SETTINGS_DEFAULTS_REVISION.toString()),
+            sourceBackupVersion = BackupData.CURRENT_VERSION,
+        )
+        assertEquals(emptyList<RoutingRule>(), repository.customRoutingRules.first())
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun MutablePreferences.putSample(key: Preferences.Key<*>) {
         val sample = requireNotNull(SAMPLES[key.name]) {
@@ -183,7 +203,13 @@ class SettingsBackupRoundTripTest {
 
     private companion object {
         /** Converted into other keys by the import, so they cannot round-trip by name. */
-        val MIGRATED_LEGACY_KEYS = setOf("allow_ipv6", "last_xray_log_level", "geo_data_base_url")
+        val MIGRATED_LEGACY_KEYS = setOf(
+            "allow_ipv6",
+            "last_xray_log_level",
+            "geo_data_base_url",
+            "routing_rule_states",
+            "deleted_default_routing_rule_ids",
+        )
 
         val SAMPLES: Map<String, Any> = mapOf(
             "routing_scope_order" to "profile,subscription,custom",
@@ -234,8 +260,6 @@ class SettingsBackupRoundTripTest {
             "routing_policy_control" to "user",
             "routing_rules" to "[]",
             "routing_rules_version" to 2,
-            "routing_rule_states" to "{}",
-            "deleted_default_routing_rule_ids" to setOf("ads"),
             "routing_domain_strategy" to "AsIs",
             "routing_domain_matcher" to "hybrid",
             "routing_fallback_outbound" to "direct",
