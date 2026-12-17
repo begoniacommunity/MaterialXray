@@ -1,7 +1,6 @@
 package com.material.xray.feature.routing
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -290,10 +289,6 @@ fun RoutingRuleEditorScreen(
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
                         },
-                        border = BorderStroke(
-                            1.dp,
-                            if (checked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
                     ) {
                         Row(
                             modifier = Modifier
