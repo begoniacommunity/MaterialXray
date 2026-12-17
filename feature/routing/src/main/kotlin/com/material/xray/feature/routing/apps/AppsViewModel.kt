@@ -261,12 +261,7 @@ class AppsViewModel(
             }
             .filter { filters.showSystemApps || !it.systemApp }
             .filter { filters.showWorkProfileApps || !it.workProfile }
-            .sortedWith(
-                compareBy<AppItem> { it.listSection.ordinal }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.profileId }
-                    .thenBy { it.packageName },
-            )
+            .sortedWith(AppListComparator)
     }
         // Joining assignments over every installed app and re-sorting is linear in the size of
         // the app list; keep it off the main dispatcher.

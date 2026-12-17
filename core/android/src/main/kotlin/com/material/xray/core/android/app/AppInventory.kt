@@ -207,8 +207,7 @@ class AppInventory(
         val profileUid = uidForProfile(profileId, uid)
         val workProfile = profileId != currentProfileId
         val label = if (includeUiMetadata) {
-            context.packageManager.getUserBadgedLabel(rawLabel, userHandle).toString()
-                .ifBlank { packageName }
+            rawLabel.toString().ifBlank { packageName }
         } else {
             packageName
         }

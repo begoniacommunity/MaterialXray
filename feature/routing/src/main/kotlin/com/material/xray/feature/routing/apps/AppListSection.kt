@@ -11,6 +11,15 @@ internal enum class AppListSection(val titleResource: Int) {
     Default(R.string.apps_route_default_server_title),
 }
 
+internal data class AppListGroupKey(
+    val section: AppListSection,
+    val profileId: Int? = null,
+    val workProfile: Boolean = false,
+) {
+    val itemKey: String
+        get() = if (profileId != null) "section:$section:$profileId" else "section:$section"
+}
+
 internal val AppItem.listSection: AppListSection
     get() = when {
         alwaysProxied -> AppListSection.AlwaysProxied
@@ -20,6 +29,18 @@ internal val AppItem.listSection: AppListSection
         routeKind == AppRouteKind.SERVER -> AppListSection.SpecificServer
         else -> AppListSection.Default
     }
+
+internal fun AppItem.listGroupKey(splitDefaultByProfile: Boolean): AppListGroupKey = if (splitDefaultByProfile && listSection == AppListSection.Default) {
+    AppListGroupKey(section = listSection, profileId = profileId, workProfile = workProfile)
+} else {
+    AppListGroupKey(section = listSection)
+}
+
+internal val AppListComparator: Comparator<AppItem> = compareBy<AppItem> { it.listSection.ordinal }
+    .thenBy { it.workProfile }
+    .thenBy { it.profileId }
+    .thenBy { it.name.lowercase() }
+    .thenBy { it.packageName }
 
 internal fun List<AppItem>.recentlyInstalled(): List<AppItem> = filter { it.firstInstallTime > 0 }
     .sortedWith(compareByDescending<AppItem> { it.firstInstallTime }.thenBy { it.name.lowercase() }.thenBy { it.appKey })

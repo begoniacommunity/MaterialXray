@@ -100,6 +100,9 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
         else -> AppListMode.Results
     }
     val recentApps by viewModel.recentApps.collectAsStateWithLifecycle()
+    val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
+    val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
+    val splitDefaultByProfile = hasWorkProfileApps && showWorkProfileApps
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val appLoadProgress by viewModel.appLoadProgress.collectAsStateWithLifecycle()
     val routingPolicyControl by viewModel.routingPolicyControl.collectAsStateWithLifecycle()
@@ -190,10 +193,19 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                                 )
                             }
                         }
-                        visibleApps.groupBy { if (mode == AppListMode.All) it.listSection else null }.forEach { (section, sectionApps) ->
-                            if (section != null) {
-                                item(key = "section:$section", contentType = "section") {
-                                    AppSectionHeading(stringResource(section.titleResource), Modifier.animateItem())
+                        visibleApps.groupBy { if (mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }.forEach { (group, sectionApps) ->
+                            if (group != null) {
+                                item(key = group.itemKey, contentType = "section") {
+                                    val sectionTitle = stringResource(group.section.titleResource)
+                                    val headingTitle = if (group.profileId != null) {
+                                        val profileName = stringResource(
+                                            if (group.workProfile) R.string.apps_work_profile_label else R.string.apps_personal_profile_label,
+                                        )
+                                        stringResource(R.string.apps_section_with_profile, sectionTitle, profileName, group.profileId)
+                                    } else {
+                                        sectionTitle
+                                    }
+                                    AppSectionHeading(headingTitle, Modifier.animateItem())
                                 }
                             }
                             items(
@@ -225,15 +237,7 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(app.name, style = MaterialTheme.typography.bodyLarge)
                                         Text(
-                                            text = if (app.workProfile) {
-                                                stringResource(
-                                                    R.string.apps_package_with_profile,
-                                                    app.packageName,
-                                                    stringResource(R.string.apps_work_profile_label),
-                                                )
-                                            } else {
-                                                app.packageName
-                                            },
+                                            text = app.packageName,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

@@ -139,7 +139,7 @@
     </plurals>
 
     <string name="apps_search">Search apps</string>
-    <string name="apps_package_with_profile">%1$s &#8226; %2$s</string>
+    <string name="apps_section_with_profile">%1$s &#8226; %2$s (user %3$d)</string>
     <string name="apps_work_profile_label">Work profile</string>
     <string name="apps_personal_profile_label">Personal</string>
     <string name="apps_routing_managed_by_provider">App routing is managed by %1$s</string>
