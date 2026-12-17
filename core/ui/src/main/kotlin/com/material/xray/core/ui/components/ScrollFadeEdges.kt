@@ -31,17 +31,33 @@ fun BoxScope.ScrollFadeEdges(fadeColor: Color = MaterialTheme.colorScheme.surfac
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .height(8.dp)
+            .height(12.dp)
             .graphicsLayer { alpha = topAlpha }
-            .background(Brush.verticalGradient(listOf(fadeColor, fadeColor.copy(alpha = 0f)))),
+            .background(
+                Brush.verticalGradient(
+                    0f to fadeColor,
+                    0.25f to fadeColor.copy(alpha = 0.65f),
+                    0.55f to fadeColor.copy(alpha = 0.24f),
+                    0.8f to fadeColor.copy(alpha = 0.06f),
+                    1f to fadeColor.copy(alpha = 0f),
+                ),
+            ),
     )
     if (bottom) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(12.dp)
-                .background(Brush.verticalGradient(listOf(fadeColor.copy(alpha = 0f), fadeColor))),
+                .height(16.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to fadeColor.copy(alpha = 0f),
+                        0.2f to fadeColor.copy(alpha = 0.06f),
+                        0.45f to fadeColor.copy(alpha = 0.24f),
+                        0.75f to fadeColor.copy(alpha = 0.65f),
+                        1f to fadeColor,
+                    ),
+                ),
         )
     }
 }

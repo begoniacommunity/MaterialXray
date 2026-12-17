@@ -50,7 +50,7 @@ import kotlin.math.abs
 data class FloatingTab(val label: String, @DrawableRes val icon: Int)
 
 /** Space above the selector's outer margin, included in the panel's measured fading area. */
-val FloatingTabFadeHeight = 16.dp
+val FloatingTabFadeHeight = 32.dp
 
 /** FloatingToolbar-style tabs: the selected background and icon grow together with the pager. */
 @Composable
@@ -73,7 +73,12 @@ fun FloatingTabRow(tabs: List<FloatingTab>, pagerState: PagerState, onSelected: 
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to colors.surface.copy(alpha = 0f),
-                    0.6f to colors.surface.copy(alpha = 0.9f),
+                    0.15f to colors.surface.copy(alpha = 0.02f),
+                    0.3f to colors.surface.copy(alpha = 0.09f),
+                    0.45f to colors.surface.copy(alpha = 0.24f),
+                    0.6f to colors.surface.copy(alpha = 0.48f),
+                    0.75f to colors.surface.copy(alpha = 0.74f),
+                    0.88f to colors.surface.copy(alpha = 0.92f),
                     1f to colors.surface,
                     startY = 0f,
                     endY = size.height,
