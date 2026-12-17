@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -2651,11 +2652,16 @@ private fun PingMethodDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(
-                        checked = testBoth,
-                        onCheckedChange = null,
+                    Box(
                         modifier = Modifier.size(20.dp),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Checkbox(
+                            checked = testBoth,
+                            onCheckedChange = null,
+                            modifier = Modifier.wrapContentSize(unbounded = true),
+                        )
+                    }
                     Text(stringResource(R.string.home_test_both_latency_types_title))
                 }
             }
