@@ -211,6 +211,7 @@ import com.material.xray.core.ui.components.rememberUpdateAlarmPermissionRequest
 import com.material.xray.core.ui.components.updateIntervalLabel
 import com.material.xray.core.ui.text.descriptionResource
 import com.material.xray.core.ui.text.labelResource
+import com.material.xray.core.ui.theme.selectedCardContainer
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -2768,7 +2769,7 @@ private fun ServerRow(
                 },
             ),
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.selectedCardContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },

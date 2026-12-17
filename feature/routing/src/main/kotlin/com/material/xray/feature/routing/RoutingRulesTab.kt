@@ -72,6 +72,7 @@ import com.material.xray.core.model.RoutingRuleScope
 import com.material.xray.core.model.reorderedBy
 import com.material.xray.core.ui.R
 import com.material.xray.core.ui.components.rememberLazyListSelectionGesture
+import com.material.xray.core.ui.theme.selectedCardContainer
 import com.material.xray.core.xray.ProviderGeoDataNotice
 
 internal fun routingSelectionKey(scope: RoutingRuleScope, id: String): String = "${scope.value}:$id"
@@ -344,7 +345,7 @@ private fun ProviderManagedBanner(hasCustomRules: Boolean, providerName: String?
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RoutingRuleCard(row: RuleRow, shape: RoundedCornerShape, selected: Boolean, selectionMode: Boolean, drag: RoutingReorderState, modifier: Modifier, actions: RoutingRuleActions) {
-    val containerColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainer, label = "routingRuleContainerColor")
+    val containerColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.selectedCardContainer else MaterialTheme.colorScheme.surfaceContainer, label = "routingRuleContainerColor")
     val profile = row.profile
     val rule = row.rule
     fun click(long: Boolean) {
