@@ -375,7 +375,7 @@ private fun RoutingRuleCard(row: RuleRow, shape: RoundedCornerShape, selected: B
             },
     ) {
         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(profile?.name ?: routingRuleDisplayName(requireNotNull(rule)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(profile?.let { profileRoutingRuleContentText(it) } ?: routingRuleContentText(requireNotNull(rule)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val target = profile?.target?.displayText() ?: rule?.let { stringResource(R.string.routing_rule_target_outbound, it.outboundTag) }
