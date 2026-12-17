@@ -2,11 +2,15 @@ package com.material.xray.feature.home
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -70,32 +74,49 @@ internal fun ConnectionStatsBanner(
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
-            modifier = Modifier.animateContentSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             activeBalancer?.let { BalancerHeader(state = it) }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatCell(
-                        icon = painterResource(R.drawable.bolt_24px),
-                        label = stringResource(
-                            if ((activeBalancer?.servers?.size ?: 0) > 1) R.string.home_stats_average_ping else R.string.home_stats_ping,
-                        ),
-                        value = ping?.let { stringResource(R.string.home_stats_ping_value, it) },
-                        modifier = Modifier.weight(1f),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val cellWidth = minOf(
+                        StatCellWidth,
+                        ((maxWidth - StatCellMinSpacing * 2) / 3).coerceAtLeast(0.dp),
                     )
-                    StatCell(
-                        icon = painterResource(R.drawable.ic_download_triangle),
-                        label = stringResource(R.string.home_stats_download),
-                        value = traffic?.let { formatRate(it.downlinkBps, locale) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatCell(
-                        icon = painterResource(R.drawable.ic_upload_triangle),
-                        label = stringResource(R.string.home_stats_upload),
-                        value = traffic?.let { formatRate(it.uplinkBps, locale) },
-                        modifier = Modifier.weight(1f),
-                    )
+                    val horizontalArrangement = if (maxWidth >= StatCellWidth * 3 + StatCellMinSpacing * 2) {
+                        Arrangement.SpaceEvenly
+                    } else {
+                        Arrangement.spacedBy(StatCellMinSpacing, Alignment.CenterHorizontally)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = horizontalArrangement,
+                    ) {
+                        StatCell(
+                            icon = painterResource(R.drawable.bolt_24px),
+                            label = stringResource(
+                                if ((activeBalancer?.servers?.size ?: 0) > 1) R.string.home_stats_average_ping else R.string.home_stats_ping,
+                            ),
+                            value = ping?.let { stringResource(R.string.home_stats_ping_value, it) },
+                            modifier = Modifier.width(cellWidth),
+                        )
+                        StatCell(
+                            icon = painterResource(R.drawable.ic_download_triangle),
+                            label = stringResource(R.string.home_stats_download),
+                            value = traffic?.let { formatRate(it.downlinkBps, locale) },
+                            modifier = Modifier.width(cellWidth),
+                        )
+                        StatCell(
+                            icon = painterResource(R.drawable.ic_upload_triangle),
+                            label = stringResource(R.string.home_stats_upload),
+                            value = traffic?.let { formatRate(it.uplinkBps, locale) },
+                            modifier = Modifier.width(cellWidth),
+                        )
+                    }
                 }
 
                 SessionTotalsRow(traffic = traffic, locale = locale)
@@ -121,15 +142,22 @@ private fun StatCell(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painter = icon,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // The 24x24 icon viewports carry wide horizontal side-bearings; clip the layout slot
+            // to the glyph width so the visible header centers directly over the value below.
+            Box(
+                modifier = Modifier.size(width = StatIconSlotWidth, height = StatIconSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = icon,
+                    contentDescription = null,
+                    modifier = Modifier.requiredSize(StatIconSize),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -140,6 +168,7 @@ private fun StatCell(
         }
         Text(
             text = reading,
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -201,3 +230,8 @@ private fun formatSize(bytes: Long, locale: Locale): String {
     val scaled = scaleBytes(bytes, locale)
     return stringResource(R.string.value_with_unit, scaled.value, stringResource(scaled.magnitude.sizeUnit()))
 }
+
+private val StatCellWidth = 96.dp
+private val StatCellMinSpacing = 8.dp
+private val StatIconSize = 14.dp
+private val StatIconSlotWidth = 8.dp
