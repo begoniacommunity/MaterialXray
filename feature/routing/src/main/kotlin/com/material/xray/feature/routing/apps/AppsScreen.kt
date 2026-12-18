@@ -1,6 +1,7 @@
 package com.material.xray.feature.routing.apps
 
 import android.content.Context
+import android.util.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +115,7 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
     val density = LocalDensity.current
     val iconSize = 40.dp
     val iconPixelSize = remember(density) { with(density) { iconSize.roundToPx() } }
+    val iconCache = remember(iconPixelSize) { LruCache<String, ImageBitmap>(APP_ICON_CACHE_SIZE) }
     var editingApp by remember { mutableStateOf<AppItem?>(null) }
     val pullToRefreshState = rememberPullToRefreshState()
     val showInitialLoading = isLoadingApps && apps.isEmpty()
@@ -177,6 +180,9 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                     val listState = rememberLazyListState()
                     LaunchedEffect(mode, searchQuery) { listState.scrollToItem(0) }
                     val visibleApps = if (mode == AppListMode.Recent) recentApps else apps
+                    val groupedApps = remember(visibleApps, mode, splitDefaultByProfile) {
+                        visibleApps.groupBy { if (mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }
+                    }
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentBottomPadding)) {
                         if (mode == AppListMode.Recent) {
                             item(key = "recentHeading", contentType = "section") {
@@ -193,7 +199,7 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                                 )
                             }
                         }
-                        visibleApps.groupBy { if (mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }.forEach { (group, sectionApps) ->
+                        groupedApps.forEach { (group, sectionApps) ->
                             if (group != null) {
                                 item(key = group.itemKey, contentType = "section") {
                                     val sectionTitle = stringResource(group.section.titleResource)
@@ -224,10 +230,7 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    val iconBitmap = remember(app.appKey, app.icon, iconPixelSize) {
-                                        app.icon?.toBitmap(iconPixelSize, iconPixelSize)?.asImageBitmap()
-                                    }
-                                    iconBitmap?.let { bitmap ->
+                                    rememberAppIconBitmap(iconCache, app, iconPixelSize)?.let { bitmap ->
                                         Image(
                                             bitmap = bitmap,
                                             contentDescription = null,
@@ -287,6 +290,19 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
             onAppChange = { editingApp = it },
             viewModel = viewModel,
         )
+    }
+}
+
+@Composable
+private fun rememberAppIconBitmap(
+    iconCache: LruCache<String, ImageBitmap>,
+    app: AppItem,
+    iconPixelSize: Int,
+): ImageBitmap? = remember(app.appKey, app.icon, iconPixelSize) {
+    val drawable = app.icon ?: return@remember null
+    val cacheKey = "${app.appKey}:${System.identityHashCode(drawable)}"
+    iconCache.get(cacheKey) ?: drawable.toBitmap(iconPixelSize, iconPixelSize).asImageBitmap().also {
+        iconCache.put(cacheKey, it)
     }
 }
 
@@ -826,3 +842,5 @@ private fun AppRouteText.resolve(context: Context): String = when (this) {
 }
 
 private enum class AppListMode { All, Recent, Results }
+
+private const val APP_ICON_CACHE_SIZE = 96

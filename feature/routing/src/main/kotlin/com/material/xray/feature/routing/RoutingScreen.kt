@@ -64,6 +64,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -73,6 +76,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.material.xray.core.data.parser.ProfileRoutingRule
@@ -95,6 +99,7 @@ import com.material.xray.core.ui.components.SearchTabsPanel
 import com.material.xray.core.ui.components.ToolbarAction
 import com.material.xray.core.ui.components.TooltipIconButton
 import com.material.xray.core.ui.components.searchPanelFraction
+import com.material.xray.core.ui.components.tabScrollAnimationSpec
 import com.material.xray.core.ui.components.tabsPanelState
 import com.material.xray.core.xray.ProviderGeoDataNotice
 import com.material.xray.feature.routing.apps.AppBypassContent
@@ -154,15 +159,12 @@ fun RoutingScreen(
     val appsViewModel = koinViewModel<AppsViewModel>()
     val appsSearchQuery = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     LaunchedEffect(appsSearchQuery) { snapshotFlow { appsSearchQuery.text.toString() }.collect(appsViewModel::setSearchQuery) }
-    val rulesQuery = rulesSearchQuery.text.toString()
-    val ruleResultCount = rules.count { it.matchesSearch(rulesQuery, routingRuleDisplayName(it)) } +
-        subscriptionRules.count { it.matchesSearch(rulesQuery, routingRuleDisplayName(it)) } +
-        profileRouting?.rules.orEmpty().count { it.matchesSearch(rulesQuery) }
+    val ruleResultCount = matchingRuleCount(rulesSearchQuery.text.toString(), rules, subscriptionRules, profileRouting?.rules.orEmpty())
     val apps by appsViewModel.apps.collectAsStateWithLifecycle()
     val search = rememberRoutingSearch(pagerState, rulesSearchQuery, appsSearchQuery, ruleResultCount, apps.size, searchRevision)
 
     val coroutineScope = rememberCoroutineScope()
-    var previousTab by remember { mutableIntStateOf(pagerState.currentPage) }
+    var previousTab by remember { mutableIntStateOf(pagerState.settledPage) }
     var selectedRuleIds by remember { mutableStateOf(emptySet<String>()) }
     var pendingProviderAction by remember { mutableStateOf<ProviderRoutingRuleAction?>(null) }
     var showPresetsDialog by remember { mutableStateOf(false) }
@@ -170,7 +172,6 @@ fun RoutingScreen(
     var resetTarget by remember { mutableStateOf<RoutingResetTarget?>(null) }
     var rulesToRemove by remember { mutableStateOf<Set<String>?>(null) }
     val selectionMode by remember { derivedStateOf { selectedRuleIds.isNotEmpty() } }
-    val selectedTab = pagerState.currentPage
     val newRuleName = stringResource(R.string.routing_new_rule_name)
     var wasSelecting by remember { mutableStateOf(false) }
 
@@ -250,14 +251,16 @@ fun RoutingScreen(
         }
     }
 
-    LaunchedEffect(selectedTab) {
-        if (previousTab != selectedTab) {
-            if (previousTab == RoutingTab.Rules.ordinal) {
-                selectedRuleIds = emptySet()
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { settledTab ->
+            if (previousTab != settledTab) {
+                if (previousTab == RoutingTab.Rules.ordinal) {
+                    selectedRuleIds = emptySet()
+                }
+                viewModel.applyPendingChangesIfNeeded()
             }
-            viewModel.applyPendingChangesIfNeeded()
+            previousTab = settledTab
         }
-        previousTab = selectedTab
     }
 
     val rulesTab: @Composable (Dp) -> Unit = { bottomPadding ->
@@ -351,7 +354,14 @@ fun RoutingScreen(
         showTitleBarLogo = showTitleBarLogo,
         selectedRuleIds = selectedRuleIds,
         onClearSelection = { selectedRuleIds = emptySet() },
-        onSelectTab = { index -> coroutineScope.launch { pagerState.animateScrollToPage(index) } },
+        onSelectTab = { index ->
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(
+                    page = index,
+                    animationSpec = tabScrollAnimationSpec(),
+                )
+            }
+        },
         ruleActions = ruleActions,
         rulesTab = rulesTab,
         search = search,
@@ -439,7 +449,6 @@ private fun rememberRoutingSearch(
         derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
     val searchQuery = if (searchTab == RoutingTab.Apps.ordinal) appsSearchQuery else rulesSearchQuery
-    LaunchedEffect(pagerState.currentPage) { searchTab = pagerState.currentPage }
     fun clearQueries() {
         rulesSearchQuery.edit { replace(0, length, "") }
         appsSearchQuery.edit { replace(0, length, "") }
@@ -557,7 +566,6 @@ private fun RoutingLayout(
     rulesTab: @Composable (Dp) -> Unit,
     search: RoutingSearchState,
 ) {
-    val selectedTab = pagerState.currentPage
     val bottomPanelTransition = updateTransition(
         tabsPanelState(search.visible, selectedRuleIds.isNotEmpty()),
         label = "routingBottomPanel",
@@ -566,25 +574,53 @@ private fun RoutingLayout(
     val rulesScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val appsScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val networkScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val rulesLabel = stringResource(RoutingTab.Rules.titleResource)
+    val appsLabel = stringResource(RoutingTab.Apps.titleResource)
+    val networkLabel = stringResource(RoutingTab.Network.titleResource)
+    val floatingTabs = remember(rulesLabel, appsLabel, networkLabel) {
+        listOf(
+            FloatingTab(rulesLabel, R.drawable.rule_24px),
+            FloatingTab(appsLabel, R.drawable.apps_24px),
+            FloatingTab(networkLabel, R.drawable.globe_24px),
+        )
+    }
     BoxWithConstraints {
         val sideBySide = maxWidth >= TwoPaneMinWidth
-        val appsSelected = selectedTab == RoutingTab.Apps.ordinal
-        val networkSelected = selectedTab == RoutingTab.Network.ordinal
-        val scrollBehavior = when {
-            networkSelected -> networkScrollBehavior
-            !sideBySide && appsSelected -> appsScrollBehavior
-            else -> rulesScrollBehavior
+        val networkSelectedInTwoPane = sideBySide && pagerState.targetPage == RoutingTab.Network.ordinal
+        val activeScrollConnection = remember(pagerState, sideBySide, rulesScrollBehavior, appsScrollBehavior, networkScrollBehavior) {
+            object : NestedScrollConnection {
+                private fun current() = when {
+                    pagerState.settledPage == RoutingTab.Network.ordinal -> networkScrollBehavior.nestedScrollConnection
+                    !sideBySide && pagerState.settledPage == RoutingTab.Apps.ordinal -> appsScrollBehavior.nestedScrollConnection
+                    else -> rulesScrollBehavior.nestedScrollConnection
+                }
+
+                override fun onPreScroll(available: Offset, source: NestedScrollSource) = current().onPreScroll(available, source)
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = current().onPostScroll(consumed, available, source)
+
+                override suspend fun onPreFling(available: Velocity) = current().onPreFling(available)
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity) = current().onPostFling(consumed, available)
+            }
         }
         val rulesActions = ruleActions(selectedRuleIds)
         val appsActions = appRoutingToolbarActions()
-        val selecting = selectedRuleIds.isNotEmpty() && !networkSelected && (sideBySide || selectedTab == RoutingTab.Rules.ordinal)
+        val selecting = selectedRuleIds.isNotEmpty() && !networkSelectedInTwoPane && (sideBySide || pagerState.targetPage == RoutingTab.Rules.ordinal)
         val searchLabel = stringResource(R.string.routing_search)
         fun toolbarActions(tab: RoutingTab) = routingToolbarActions(tab, rulesActions, appsActions, selecting, search, searchLabel)
         val searchHint = stringResource(if (search.tab == RoutingTab.Apps.ordinal) R.string.apps_search else R.string.routing_search_rules)
+        val onTabSelected = remember(sideBySide, pagerState, onSelectTab) { routingTabSelection(sideBySide, pagerState, onSelectTab) }
         Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = Modifier.nestedScroll(activeScrollConnection),
             contentWindowInsets = WindowInsets(0.dp),
             topBar = {
+                val settledTab = pagerState.settledPage
+                val scrollBehavior = when {
+                    settledTab == RoutingTab.Network.ordinal -> networkScrollBehavior
+                    !sideBySide && settledTab == RoutingTab.Apps.ordinal -> appsScrollBehavior
+                    else -> rulesScrollBehavior
+                }
                 RoutingTopBar(
                     scrollBehavior = scrollBehavior,
                     showTitleBarLogo = showTitleBarLogo,
@@ -594,8 +630,8 @@ private fun RoutingLayout(
                     searchResultCount = search.resultCount.takeIf { search.query.text.isNotBlank() },
                     onCloseSearch = search.close,
                     actions = {
-                        if (!sideBySide || networkSelected) {
-                            AnimatedToolbarActions(toolbarActions(RoutingTab.entries[selectedTab]))
+                        if (!sideBySide || networkSelectedInTwoPane) {
+                            AnimatedToolbarActions(toolbarActions(RoutingTab.entries[pagerState.targetPage]))
                         }
                     },
                 )
@@ -608,28 +644,24 @@ private fun RoutingLayout(
                     hint = searchHint,
                 ) {
                     FloatingTabRow(
-                        tabs = listOf(
-                            FloatingTab(stringResource(RoutingTab.Rules.titleResource), R.drawable.rule_24px),
-                            FloatingTab(stringResource(RoutingTab.Apps.titleResource), R.drawable.apps_24px),
-                            FloatingTab(stringResource(RoutingTab.Network.titleResource), R.drawable.globe_24px),
-                        ),
+                        tabs = floatingTabs,
                         pagerState = pagerState,
-                        onSelected = routingTabSelection(sideBySide, pagerState, onSelectTab),
+                        onSelected = onTabSelected,
                     )
                 }
             },
         ) { padding ->
-            if (sideBySide && !networkSelected) {
+            if (sideBySide && !networkSelectedInTwoPane) {
                 Row(modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
                     RoutingPane(
-                        title = stringResource(RoutingTab.Rules.titleResource),
+                        title = rulesLabel,
                         actions = { AnimatedToolbarActions(toolbarActions(RoutingTab.Rules)) },
                         modifier = Modifier.weight(1f),
                         content = { rulesTab(padding.calculateBottomPadding()) },
                     )
                     VerticalDivider()
                     RoutingPane(
-                        title = stringResource(RoutingTab.Apps.titleResource),
+                        title = appsLabel,
                         actions = { AnimatedToolbarActions(toolbarActions(RoutingTab.Apps)) },
                         modifier = Modifier.weight(1f),
                     ) { AppBypassContent(active = true, contentBottomPadding = padding.calculateBottomPadding(), searching = search.visible && search.tab == RoutingTab.Apps.ordinal) }
@@ -637,18 +669,38 @@ private fun RoutingLayout(
             } else {
                 val viewportBottom = padding.calculateBottomPadding() * searchFraction
                 val bottomPadding = padding.calculateBottomPadding() - viewportBottom
-                HorizontalPager(
-                    state = pagerState,
+                RoutingPager(
+                    pagerState = pagerState,
                     userScrollEnabled = !search.visible && !selecting,
-                    modifier = Modifier.fillMaxSize().padding(PaddingValues(top = padding.calculateTopPadding(), bottom = viewportBottom)),
-                ) { page ->
-                    when (RoutingTab.entries[page]) {
-                        RoutingTab.Rules -> rulesTab(bottomPadding)
-                        RoutingTab.Apps -> AppBypassContent(active = selectedTab == RoutingTab.Apps.ordinal, contentBottomPadding = bottomPadding, searching = search.visible && search.tab == RoutingTab.Apps.ordinal)
-                        RoutingTab.Network -> NetworkRoutingContent(contentBottomPadding = bottomPadding)
-                    }
-                }
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = viewportBottom),
+                    bottomPadding = bottomPadding,
+                    rulesTab = rulesTab,
+                    searchingApps = search.visible && search.tab == RoutingTab.Apps.ordinal,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun RoutingPager(
+    pagerState: PagerState,
+    userScrollEnabled: Boolean,
+    contentPadding: PaddingValues,
+    bottomPadding: Dp,
+    rulesTab: @Composable (Dp) -> Unit,
+    searchingApps: Boolean,
+) {
+    HorizontalPager(
+        state = pagerState,
+        beyondViewportPageCount = RoutingTab.entries.size - 1,
+        userScrollEnabled = userScrollEnabled,
+        modifier = Modifier.fillMaxSize().padding(contentPadding),
+    ) { page ->
+        when (RoutingTab.entries[page]) {
+            RoutingTab.Rules -> rulesTab(bottomPadding)
+            RoutingTab.Apps -> AppBypassContent(active = pagerState.settledPage == RoutingTab.Apps.ordinal, contentBottomPadding = bottomPadding, searching = searchingApps)
+            RoutingTab.Network -> NetworkRoutingContent(contentBottomPadding = bottomPadding)
         }
     }
 }
@@ -680,6 +732,19 @@ private fun routingToolbarActions(
 
 private fun routingTabSelection(sideBySide: Boolean, pagerState: PagerState, onSelectTab: (Int) -> Unit): (Int) -> Unit = { index ->
     if (sideBySide) pagerState.requestScrollToPage(index) else onSelectTab(index)
+}
+
+@Composable
+private fun matchingRuleCount(
+    query: String,
+    customRules: List<RoutingRule>,
+    subscriptionRules: List<RoutingRule>,
+    profileRules: List<ProfileRoutingRule>,
+): Int {
+    if (query.isBlank()) return 0
+    return customRules.count { it.matchesSearch(query, routingRuleDisplayName(it)) } +
+        subscriptionRules.count { it.matchesSearch(query, routingRuleDisplayName(it)) } +
+        profileRules.count { it.matchesSearch(query) }
 }
 
 @Composable

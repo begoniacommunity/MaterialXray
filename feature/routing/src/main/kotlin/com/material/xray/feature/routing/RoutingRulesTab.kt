@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -217,7 +216,10 @@ internal fun RoutingRulesTab(
                             modifier = Modifier.animateItem(placementSpec = if (drag.draggingKey == row.key) null else androidx.compose.animation.core.spring())
                                 .zIndex(if (drag.draggingKey == row.key) 1f else 0f)
                                 .onPlaced { drag.placed(row.key, it.positionInParent().y, it.size.height) }
-                                .graphicsLayer { translationY = drag.offset(row.key) },
+                                .graphicsLayer {
+                                    translationY = drag.offset(row.key)
+                                    alpha = if (row.orphaned) 0.55f else 1f
+                                },
                             actions = actions,
                         )
                     }
@@ -359,7 +361,6 @@ private fun RoutingRuleCard(row: RuleRow, shape: RoundedCornerShape, selected: B
         color = containerColor,
         shape = shape,
         modifier = modifier.fillMaxWidth()
-            .alpha(if (row.orphaned) 0.55f else 1f)
             .clip(shape)
             .clickable(onClick = { click(false) })
             .semantics {

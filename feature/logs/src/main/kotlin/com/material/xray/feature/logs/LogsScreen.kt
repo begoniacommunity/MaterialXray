@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
@@ -58,7 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,6 +110,7 @@ import com.material.xray.core.ui.components.TabsPanelState
 import com.material.xray.core.ui.components.TooltipIconButton
 import com.material.xray.core.ui.components.rememberLazyListSelectionGesture
 import com.material.xray.core.ui.components.searchPanelFraction
+import com.material.xray.core.ui.components.tabScrollAnimationSpec
 import com.material.xray.core.ui.components.tabsPanelState
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -193,10 +194,26 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
         label = "logsBottomPanel",
     )
     val searchFraction by bottomPanelTransition.searchPanelFraction()
-    val selectedFilter by remember { derivedStateOf { LogFilter.entries[pagerState.targetPage] } }
-    val visibleEntries = remember(allEntries, selectedFilter, query) { visibleLogEntries(allEntries, selectedFilter.source, query) }
-    val activePage = pagerState.currentPage
-    val activeEntries = remember(allEntries, activePage, query) { visibleLogEntries(allEntries, LogFilter.entries[activePage].source, query) }
+    val entriesByPage = remember(allEntries, query) {
+        LogFilter.entries.map { filter -> visibleLogEntries(allEntries, filter.source, query) }
+    }
+    val allTabLabel = stringResource(LogFilter.ALL.labelRes)
+    val internalTabLabel = stringResource(LogFilter.INTERNAL.labelRes)
+    val coreTabLabel = stringResource(LogFilter.CORE.labelRes)
+    val floatingTabs = remember(allTabLabel, internalTabLabel, coreTabLabel) {
+        listOf(
+            FloatingTab(allTabLabel, R.drawable.notes_24px),
+            FloatingTab(internalTabLabel, R.drawable.android_24px),
+            FloatingTab(coreTabLabel, R.drawable.manufacturing_24px),
+        )
+    }
+    val onSelectTab: (Int) -> Unit = remember(coroutineScope, pagerState) {
+        { index ->
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(page = index, animationSpec = tabScrollAnimationSpec())
+            }
+        }
+    }
 
     fun closeSearch() {
         searchClosing = imeBottom > 0
@@ -213,7 +230,14 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
     LaunchedEffect(allEntries) {
         selectedIds = selectedIds.intersect(allEntries.mapTo(mutableSetOf(), LogEntry::id))
     }
-    LaunchedEffect(selectedFilter, query) { selectedIds = emptySet() }
+    LaunchedEffect(pagerState) {
+        var lastSettled = pagerState.settledPage
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page != lastSettled) selectedIds = emptySet()
+            lastSettled = page
+        }
+    }
+    LaunchedEffect(query) { selectedIds = emptySet() }
     val saveLogsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { destination ->
         if (destination != null) {
             coroutineScope.launch {
@@ -239,7 +263,8 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
             selectedIds = emptySet()
         },
         onSave = { ids ->
-            val fileName = viewModel.prepareExport(allEntries, ids, selectedFilter.source)
+            val filter = LogFilter.entries[pagerState.settledPage]
+            val fileName = viewModel.prepareExport(allEntries, ids, filter.source)
             try {
                 saveLogsLauncher.launch(fileName)
             } catch (_: ActivityNotFoundException) {
@@ -247,8 +272,9 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
             }
         },
         onShare = { ids ->
-            val snapshot = logExportSnapshot(allEntries, ids, selectedFilter.source)
-            val fileName = logExportFileName(selectedFilter.source, ids.isNotEmpty())
+            val filter = LogFilter.entries[pagerState.settledPage]
+            val snapshot = logExportSnapshot(allEntries, ids, filter.source)
+            val fileName = logExportFileName(filter.source, ids.isNotEmpty())
             coroutineScope.launch {
                 isExporting = true
                 try {
@@ -265,7 +291,7 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
             }
         },
         onClear = { confirmClear = true },
-        onSelectAll = { selectedIds = visibleEntries.mapTo(mutableSetOf(), LogEntry::id) },
+        onSelectAll = { selectedIds = entriesByPage[pagerState.settledPage].mapTo(mutableSetOf(), LogEntry::id) },
         onRemoveSelection = { selectedIds = emptySet() },
         onSearch = {
             selectedIds = emptySet()
@@ -278,6 +304,7 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
         Scaffold(
             contentWindowInsets = WindowInsets(0.dp),
             topBar = {
+                val visibleEntries = entriesByPage[pagerState.settledPage]
                 AnimatedContent(
                     targetState = LogsHeaderState(
                         selectionMode,
@@ -302,13 +329,9 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
                     hint = stringResource(R.string.logs_search),
                 ) {
                     FloatingTabRow(
-                        tabs = listOf(
-                            FloatingTab(stringResource(LogFilter.ALL.labelRes), R.drawable.notes_24px),
-                            FloatingTab(stringResource(LogFilter.INTERNAL.labelRes), R.drawable.android_24px),
-                            FloatingTab(stringResource(LogFilter.CORE.labelRes), R.drawable.manufacturing_24px),
-                        ),
+                        tabs = floatingTabs,
                         pagerState = pagerState,
-                        onSelected = { index -> coroutineScope.launch { pagerState.animateScrollToPage(index) } },
+                        onSelected = onSelectTab,
                         modifier = Modifier.onSizeChanged { tabsPanelHeight = with(density) { it.height.toDp() } },
                     )
                 }
@@ -316,12 +339,18 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
         ) { padding ->
             val viewportBottom = padding.calculateBottomPadding() * searchFraction
             val bottomPadding = padding.calculateBottomPadding() - viewportBottom
-            Box(modifier = Modifier.fillMaxSize().padding(PaddingValues(top = padding.calculateTopPadding(), bottom = viewportBottom))) {
-                HorizontalPager(state = pagerState, userScrollEnabled = !searching && !selectionMode, modifier = Modifier.fillMaxSize()) { page ->
-                    val pageFilter = LogFilter.entries[page]
-                    val entries = remember(allEntries, pageFilter, query) {
-                        visibleLogEntries(allEntries, pageFilter.source, query)
-                    }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(PaddingValues(top = padding.calculateTopPadding(), bottom = viewportBottom)),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = LogFilter.entries.size - 1,
+                    userScrollEnabled = !searching && !selectionMode,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    val entries = entriesByPage[page]
                     LogEntriesList(
                         entries = entries,
                         listState = listStates[page],
@@ -348,14 +377,12 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
             }
         }
         // Paint above the Scaffold, including its bottom-bar gradient, without changing its size.
-        ScrollToBottomButton(
-            visible = !followTailStates[activePage].value && activeEntries.isNotEmpty() && bottomPanelTransition.targetState == TabsPanelState.Tabs,
-            onClick = {
-                coroutineScope.launch {
-                    listStates[activePage].animateScrollToItem(activeEntries.lastIndex)
-                    followTailStates[activePage].value = true
-                }
-            },
+        LogsScrollToBottomButton(
+            pagerState = pagerState,
+            followTailStates = followTailStates,
+            entriesByPage = entriesByPage,
+            listStates = listStates,
+            showWithTabs = bottomPanelTransition.targetState == TabsPanelState.Tabs,
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(bottom = (tabsPanelHeight - FloatingTabFadeHeight - 16.dp).coerceAtLeast(0.dp)),
         )
@@ -615,6 +642,30 @@ private fun LogEntriesList(
             }
         }
     }
+}
+
+@Composable
+private fun LogsScrollToBottomButton(
+    pagerState: PagerState,
+    followTailStates: List<MutableState<Boolean>>,
+    entriesByPage: List<List<LogEntry>>,
+    listStates: List<LazyListState>,
+    showWithTabs: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val page = pagerState.settledPage
+    val entries = entriesByPage[page]
+    ScrollToBottomButton(
+        visible = !followTailStates[page].value && entries.isNotEmpty() && showWithTabs,
+        onClick = {
+            coroutineScope.launch {
+                listStates[page].animateScrollToItem(entries.lastIndex)
+                followTailStates[page].value = true
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
