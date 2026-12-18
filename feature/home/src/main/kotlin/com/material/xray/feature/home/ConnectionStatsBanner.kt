@@ -184,11 +184,12 @@ private fun SessionTotalsRow(traffic: SessionTrafficMetrics?, locale: Locale) {
     val downloaded = traffic?.let { formatSize(it.downlinkBytes, locale) } ?: unavailable
     val uploaded = traffic?.let { formatSize(it.uplinkBytes, locale) } ?: unavailable
     val totals = stringResource(R.string.home_stats_session_value, downloaded, uploaded)
+    val arrowColor = MaterialTheme.colorScheme.onSurfaceVariant
     val styledTotals = buildAnnotatedString {
         append(totals)
         totals.forEachIndexed { index, character ->
             if (character == '↓' || character == '↑') {
-                addStyle(SpanStyle(fontWeight = FontWeight.Bold), index, index + 1)
+                addStyle(SpanStyle(color = arrowColor, fontWeight = FontWeight.Bold), index, index + 1)
             }
         }
     }
