@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -192,6 +193,10 @@ class AppsViewModel(
     private val installedApps = MutableStateFlow<List<AppItem>>(emptyList())
     private val _hasWorkProfileApps = MutableStateFlow(false)
     val hasWorkProfileApps: StateFlow<Boolean> = _hasWorkProfileApps
+    private val _profileNames = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val profileNames: StateFlow<Map<Int, String>> = _profileNames
+    val showAdvancedOptions: StateFlow<Boolean> = settingsRepository.showAdvancedOptions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val routeOptions: StateFlow<List<AppRouteOption>> = combine(
         serverRepository.observeAll(),
@@ -272,7 +277,7 @@ class AppsViewModel(
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val apps: StateFlow<List<AppItem>> = combine(listedApps, _searchQuery) { apps, searchQuery ->
+    val apps: StateFlow<List<AppItem>> = combine(listedApps, _searchQuery, _profileNames) { apps, searchQuery, names ->
         val query = searchQuery.trim()
         if (query.isEmpty()) {
             apps
@@ -280,6 +285,7 @@ class AppsViewModel(
             apps.filter {
                 it.name.contains(query, ignoreCase = true) ||
                     it.packageName.contains(query, ignoreCase = true) ||
+                    names[it.profileId]?.contains(query, ignoreCase = true) == true ||
                     context.localizedString(if (it.workProfile) R.string.apps_work_profile_label else R.string.apps_personal_profile_label)
                         .contains(query, ignoreCase = true)
             }
@@ -313,12 +319,14 @@ class AppsViewModel(
             _isLoadingApps.value = true
             _appLoadProgress.value = null
             try {
-                val snapshot = appInventory.loadSnapshotWithProgress { processed, total ->
+                val useRoot = settingsRepository.useRootService.first()
+                val snapshot = appInventory.loadSnapshotWithProgress(includeRootProfileNames = useRoot) { processed, total ->
                     if (loadAppsRunId == runId) {
                         _appLoadProgress.value = AppLoadProgress(processed, total)
                     }
                 }
                 _hasWorkProfileApps.value = snapshot.profileIds.size > 1
+                _profileNames.value = snapshot.profileNames
                 val apps = snapshot.apps
                     .filterNot { it.packageName == context.packageName }
                     .map { app ->

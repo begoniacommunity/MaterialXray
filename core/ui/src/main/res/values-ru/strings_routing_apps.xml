@@ -156,7 +156,9 @@
 
     <string name="apps_search">Поиск приложений</string>
     <string name="apps_section_with_profile">%1$s &#8226; %2$s (пользователь %3$d)</string>
+    <string name="apps_section_with_profile_simple">%1$s &#8226; %2$s</string>
     <string name="apps_work_profile_label">Рабочий профиль</string>
+    <string name="apps_work_profile_short_label">Рабочий</string>
     <string name="apps_personal_profile_label">Личный профиль</string>
     <string name="apps_routing_managed_by_provider">Маршрутизацией приложений управляет %1$s</string>
     <string name="apps_routing_managed_by_selected_subscription">Маршрутизацией приложений управляет выбранная подписка</string>

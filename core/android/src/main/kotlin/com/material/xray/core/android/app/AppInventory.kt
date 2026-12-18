@@ -19,6 +19,7 @@ import com.material.xray.core.data.app.RoutableAppSnapshot
 import com.material.xray.core.model.appKey
 import com.material.xray.core.model.profileIdForUid
 import com.material.xray.core.model.uidForProfile
+import com.material.xray.core.root.RootShell
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,19 +42,28 @@ data class InstalledApp(
 data class AppInventorySnapshot(
     val apps: List<InstalledApp>,
     val profileIds: Set<Int>,
+    val profileNames: Map<Int, String> = emptyMap(),
 )
 
 @Singleton(binds = [AppInventorySource::class])
 class AppInventory(
     private val context: Context,
     private val log: LogBuffer,
+    private val rootShell: RootShell,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AppInventorySource {
     suspend fun loadInstalledApps(): List<InstalledApp> = loadSnapshot().apps
 
     suspend fun loadSnapshot(): AppInventorySnapshot = loadSnapshot(includeUiMetadata = true)
 
-    suspend fun loadSnapshotWithProgress(onProgress: (processed: Int, total: Int) -> Unit): AppInventorySnapshot = loadSnapshot(includeUiMetadata = true, onProgress = onProgress)
+    suspend fun loadSnapshotWithProgress(
+        includeRootProfileNames: Boolean = false,
+        onProgress: (processed: Int, total: Int) -> Unit,
+    ): AppInventorySnapshot = loadSnapshot(
+        includeUiMetadata = true,
+        includeRootProfileNames = includeRootProfileNames,
+        onProgress = onProgress,
+    )
 
     override suspend fun loadRoutingSnapshot(): RoutableAppSnapshot = withContext(ioDispatcher) {
         val snapshot = loadSnapshot(includeUiMetadata = false)
@@ -111,12 +121,23 @@ class AppInventory(
 
     private suspend fun loadSnapshot(
         includeUiMetadata: Boolean,
+        includeRootProfileNames: Boolean = false,
         onProgress: ((processed: Int, total: Int) -> Unit)? = null,
     ): AppInventorySnapshot = withContext(ioDispatcher) {
         val pm = context.packageManager
         val currentProfileId = profileIdForUid(context.applicationInfo.uid)
         val profiles = userProfiles()
         val profileIds = (profiles.mapNotNull { it.identifierOrNull() } + currentProfileId).toSet()
+        val profileNames = if (includeUiMetadata) {
+            resolveProfileNames(
+                pm = pm,
+                profiles = profiles,
+                currentProfileId = currentProfileId,
+                includeRootProfileNames = includeRootProfileNames,
+            )
+        } else {
+            emptyMap()
+        }
         val appsByKey = linkedMapOf<String, InstalledApp>()
         val snapshotContext = currentCoroutineContext()
 
@@ -174,6 +195,7 @@ class AppInventory(
                     .thenBy { it.packageName },
             ),
             profileIds = profileIds,
+            profileNames = profileNames,
         )
     }
 
@@ -229,6 +251,39 @@ class AppInventory(
         )
     }
 
+    private suspend fun resolveProfileNames(
+        pm: PackageManager,
+        profiles: List<UserHandle>,
+        currentProfileId: Int,
+        includeRootProfileNames: Boolean,
+    ): Map<Int, String> {
+        val resolved = linkedMapOf<Int, String>()
+        val userManager = context.getSystemService(UserManager::class.java)
+        runCatching { userManager?.userName?.trim()?.takeIf(String::isNotEmpty) }
+            .getOrNull()
+            ?.let { resolved[currentProfileId] = normalizeProfileDisplayName(it, workProfile = false) }
+
+        profiles.forEach { handle ->
+            val id = handle.identifierOrNull() ?: return@forEach
+            if (id == currentProfileId) return@forEach
+            val badged = runCatching { pm.getUserBadgedLabel(PROFILE_BADGE_SENTINEL, handle).toString() }.getOrNull()
+            val extracted = badged?.let { extractBadgedProfileName(it, PROFILE_BADGE_SENTINEL) }
+            if (extracted != null) {
+                resolved[id] = normalizeProfileDisplayName(extracted, workProfile = true)
+            }
+        }
+
+        if (includeRootProfileNames) {
+            val result = runCatching { rootShell.execute("pm list users") }.getOrNull()
+            if (result?.isSuccess == true) {
+                parseSystemUserNames(result.output).forEach { (id, rawName) ->
+                    resolved[id] = normalizeProfileDisplayName(rawName, workProfile = id != currentProfileId)
+                }
+            }
+        }
+        return resolved
+    }
+
     private fun userProfiles(): List<UserHandle> = runCatching {
         context.getSystemService(UserManager::class.java)?.userProfiles.orEmpty()
     }.getOrDefault(emptyList())
@@ -239,9 +294,39 @@ class AppInventory(
     }.getOrNull()
 
     private companion object {
+        const val PROFILE_BADGE_SENTINEL = "__mxray_profile__"
         val KNOWN_CAPTIVE_PORTAL_LOGIN_PACKAGES = setOf(
             "com.google.android.captiveportallogin",
             "com.android.captiveportallogin",
         )
     }
+}
+
+private val USER_INFO_PATTERN = Regex("""UserInfo\{(\d+):(.+):[0-9a-fA-F]+\}""")
+private val WORK_PROFILE_SUFFIX = Regex("""[\s\-–—]+(?:profile|профиль)$""", RegexOption.IGNORE_CASE)
+private val COLLAPSE_WHITESPACE = Regex("""\s+""")
+
+internal fun parseSystemUserNames(output: String): Map<Int, String> = buildMap {
+    output.lineSequence().forEach { line ->
+        val match = USER_INFO_PATTERN.find(line) ?: return@forEach
+        val id = match.groupValues[1].toIntOrNull() ?: return@forEach
+        val name = match.groupValues[2].trim()
+        if (name.isNotEmpty()) put(id, name)
+    }
+}
+
+internal fun extractBadgedProfileName(badged: String, sentinel: String): String? {
+    if (badged == sentinel || !badged.contains(sentinel)) return null
+    val cleaned = badged
+        .replace(sentinel, " ")
+        .trim { it.isWhitespace() || it in "()[]{}•-–—:" }
+        .replace(COLLAPSE_WHITESPACE, " ")
+    return cleaned.takeIf { it.isNotEmpty() }
+}
+
+internal fun normalizeProfileDisplayName(raw: String, workProfile: Boolean): String {
+    val trimmed = raw.trim()
+    if (!workProfile) return trimmed
+    val stripped = WORK_PROFILE_SUFFIX.replace(trimmed, "").trim()
+    return stripped.ifEmpty { trimmed }
 }

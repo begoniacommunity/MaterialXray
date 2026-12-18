@@ -104,6 +104,8 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
     val recentApps by viewModel.recentApps.collectAsStateWithLifecycle()
     val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
     val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
+    val showAdvancedOptions by viewModel.showAdvancedOptions.collectAsStateWithLifecycle()
+    val profileNames by viewModel.profileNames.collectAsStateWithLifecycle()
     val splitDefaultByProfile = hasWorkProfileApps && showWorkProfileApps
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val appLoadProgress by viewModel.appLoadProgress.collectAsStateWithLifecycle()
@@ -202,16 +204,10 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                         groupedApps.forEach { (group, sectionApps) ->
                             if (group != null) {
                                 item(key = group.itemKey, contentType = "section") {
-                                    val sectionTitle = stringResource(group.section.titleResource)
-                                    val headingTitle = if (group.profileId != null) {
-                                        val profileName = stringResource(
-                                            if (group.workProfile) R.string.apps_work_profile_label else R.string.apps_personal_profile_label,
-                                        )
-                                        stringResource(R.string.apps_section_with_profile, sectionTitle, profileName, group.profileId)
-                                    } else {
-                                        sectionTitle
-                                    }
-                                    AppSectionHeading(headingTitle, Modifier.animateItem())
+                                    AppSectionHeading(
+                                        appGroupHeadingTitle(group, showAdvancedOptions, profileNames),
+                                        Modifier.animateItem(),
+                                    )
                                 }
                             }
                             items(
@@ -303,6 +299,27 @@ private fun rememberAppIconBitmap(
     val cacheKey = "${app.appKey}:${System.identityHashCode(drawable)}"
     iconCache.get(cacheKey) ?: drawable.toBitmap(iconPixelSize, iconPixelSize).asImageBitmap().also {
         iconCache.put(cacheKey, it)
+    }
+}
+
+@Composable
+private fun appGroupHeadingTitle(
+    group: AppListGroupKey,
+    showAdvancedOptions: Boolean,
+    profileNames: Map<Int, String>,
+): String {
+    val sectionTitle = stringResource(group.section.titleResource)
+    val profileId = group.profileId ?: return sectionTitle
+    return if (showAdvancedOptions) {
+        val profileName = profileNames[profileId] ?: stringResource(
+            if (group.workProfile) R.string.apps_work_profile_short_label else R.string.apps_personal_profile_label,
+        )
+        stringResource(R.string.apps_section_with_profile, sectionTitle, profileName, profileId)
+    } else {
+        val profileName = stringResource(
+            if (group.workProfile) R.string.apps_work_profile_label else R.string.apps_personal_profile_label,
+        )
+        stringResource(R.string.apps_section_with_profile_simple, sectionTitle, profileName)
     }
 }
 

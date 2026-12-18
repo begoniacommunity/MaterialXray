@@ -13,6 +13,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
+    implementation(project(":core:root"))
     implementation(project(":core:xray"))
     implementation(project(":core:network"))
     implementation(project(":core:data"))
