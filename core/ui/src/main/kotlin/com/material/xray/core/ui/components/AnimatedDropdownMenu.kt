@@ -17,9 +17,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
@@ -46,16 +48,28 @@ fun AnimatedDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     focusable: Boolean = true,
+    immediateExit: Boolean = false,
+    onDismissed: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val state = remember { MutableTransitionState(false) }
+    val state = remember(expanded || !immediateExit) { MutableTransitionState(false) }
     state.targetState = expanded
     if (!state.currentState && !state.targetState) return
+
+    val currentOnDismissed = rememberUpdatedState(onDismissed)
+    DisposableEffect(Unit) {
+        onDispose {
+            currentOnDismissed.value?.invoke()
+        }
+    }
 
     val transition = rememberTransition(state, label = "menu")
     val spatialSpec = spring<Float>(dampingRatio = 0.9f, stiffness = 1400f)
     val effectsSpec = spring<Float>(dampingRatio = 1f, stiffness = 3800f)
-    val scale by transition.animateFloat(transitionSpec = { spatialSpec }, label = "scale") { if (it) 1f else 0.8f }
+    val scale by transition.animateFloat(
+        transitionSpec = { if (targetState) spatialSpec else effectsSpec },
+        label = "scale",
+    ) { if (it) 1f else 0.8f }
     val alpha by transition.animateFloat(transitionSpec = { effectsSpec }, label = "alpha") { if (it) 1f else 0f }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val density = LocalDensity.current

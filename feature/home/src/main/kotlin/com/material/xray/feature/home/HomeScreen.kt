@@ -15,7 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateBounds
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -24,10 +24,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -100,12 +98,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -114,6 +114,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -121,12 +122,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalContext
@@ -217,6 +220,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2093,6 +2097,44 @@ private fun SubscriptionCard(
         animationSpec = tween(durationMillis = SUBSCRIPTION_EXPANSION_MS),
         label = "subscriptionShadow",
     )
+    var descriptionHidden by remember(subscription.id) {
+        mutableStateOf(subscription.descriptionHidden)
+    }
+    var pendingPersistedHidden by remember(subscription.id) {
+        mutableStateOf<Boolean?>(null)
+    }
+    LaunchedEffect(subscription.id, subscription.descriptionHidden) {
+        if (pendingPersistedHidden == null || pendingPersistedHidden == subscription.descriptionHidden) {
+            descriptionHidden = subscription.descriptionHidden
+            if (pendingPersistedHidden == subscription.descriptionHidden) {
+                pendingPersistedHidden = null
+            }
+        }
+    }
+    val currentActions = rememberUpdatedState(actions)
+    LaunchedEffect(subscription.id, pendingPersistedHidden) {
+        val target = pendingPersistedHidden ?: return@LaunchedEffect
+        // Persist after the expand/collapse settles so the Room re-emission does not recompose
+        // the list mid-animation.
+        delay(SUBSCRIPTION_DESCRIPTION_MS + DESCRIPTION_PERSIST_SETTLE_MS)
+        currentActions.value.onDescriptionHiddenChange(target)
+    }
+    DisposableEffect(subscription.id) {
+        onDispose {
+            pendingPersistedHidden?.let { currentActions.value.onDescriptionHiddenChange(it) }
+        }
+    }
+    val displaySubscription = remember(subscription, descriptionHidden) {
+        if (subscription.descriptionHidden == descriptionHidden) subscription else subscription.copy(descriptionHidden = descriptionHidden)
+    }
+    val cardActions = remember(actions, subscription.id) {
+        actions.copy(
+            onDescriptionHiddenChange = { hidden ->
+                descriptionHidden = hidden
+                pendingPersistedHidden = hidden
+            },
+        )
+    }
 
     // Focus lands on the first server, or on the header when no server is shown.
     val serversShown = (!canCollapse || expanded) && servers.isNotEmpty()
@@ -2106,7 +2148,7 @@ private fun SubscriptionCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SubscriptionHeader(
-                subscription = subscription,
+                subscription = displaySubscription,
                 isRefreshing = isRefreshing,
                 refreshFeedback = refreshFeedback,
                 metadata = metadata,
@@ -2116,31 +2158,17 @@ private fun SubscriptionCard(
                 reorderModifier = reorderModifier,
                 reordering = reorderState?.draggingId != null,
                 canApplyRouting = canApplyRouting,
-                actions = actions,
+                actions = cardActions,
             )
-            AnimatedVisibility(
-                visible = !canCollapse || expanded,
-                enter = fadeIn(tween(SUBSCRIPTION_EXPANSION_MS)) + expandVertically(tween(SUBSCRIPTION_EXPANSION_MS)),
-                exit = fadeOut(tween(SUBSCRIPTION_EXPANSION_MS)) + shrinkVertically(tween(SUBSCRIPTION_EXPANSION_MS)),
+            CollapsibleSection(
+                expanded = !canCollapse || expanded,
+                animationSpec = tween(durationMillis = SUBSCRIPTION_EXPANSION_MS),
             ) {
                 Column {
-                    // The section collapses as a whole when its only content, the description, is hidden;
-                    // otherwise its spacer and bottom padding would linger around an empty column.
-                    AnimatedVisibility(
-                        visible = metadata.hasVisibleSubscriptionSection(subscription.descriptionHidden),
-                        enter = fadeIn(animationSpec = tween(durationMillis = 120)) +
-                            expandVertically(animationSpec = tween(durationMillis = 180)),
-                        exit = fadeOut(animationSpec = tween(durationMillis = 90)) +
-                            shrinkVertically(animationSpec = tween(durationMillis = 180)),
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(SubscriptionBlockGap))
-                            SubscriptionMetadataSection(
-                                subscription = subscription,
-                                metadata = metadata,
-                            )
-                        }
-                    }
+                    SubscriptionMetadataSection(
+                        descriptionHidden = descriptionHidden,
+                        metadata = metadata,
+                    )
 
                     if (servers.isEmpty()) {
                         Text(
@@ -2150,31 +2178,37 @@ private fun SubscriptionCard(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     } else {
-                        LookaheadScope {
-                            Column(modifier = if (serversShown) Modifier.focusRequester(focusRequester) else Modifier) {
-                                servers.forEachIndexed { index, server ->
-                                    key(server.entity.id) {
-                                        Column(
-                                            modifier = Modifier.animateBounds(
-                                                this@LookaheadScope,
-                                                boundsTransform = { _, _ -> tween(SUBSCRIPTION_EXPANSION_MS) },
-                                            ),
-                                        ) {
-                                            if (index > 0) {
-                                                HorizontalDivider(
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                        // LookaheadScope is a virtual node whose scope coordinates belong to its
+                        // parent LayoutNode. Isolating it inside a Box keeps description height
+                        // changes from shifting every ServerRow's lookahead offset and stalling
+                        // animateBounds on top of the description.
+                        Box {
+                            LookaheadScope {
+                                Column(modifier = if (serversShown) Modifier.focusRequester(focusRequester) else Modifier) {
+                                    servers.forEachIndexed { index, server ->
+                                        key(server.entity.id) {
+                                            Column(
+                                                modifier = Modifier.animateBounds(
+                                                    this@LookaheadScope,
+                                                    boundsTransform = { _, _ -> tween(SUBSCRIPTION_EXPANSION_MS) },
+                                                ),
+                                            ) {
+                                                if (index > 0) {
+                                                    HorizontalDivider(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                                    )
+                                                }
+                                                ServerRow(
+                                                    server = server,
+                                                    isSelected = server.entity.id == selectedServerId,
+                                                    onClick = { actions.onServerSelected(server.entity.id) },
+                                                    onTestLatency = { actions.onTestLatency(server.entity) },
+                                                    onOpenConfig = {
+                                                        actions.onOpenServerConfig(server.entity.id, server.entity.name)
+                                                    },
+                                                    contentPadding = ServerRowDefaults.contentPadding,
                                                 )
                                             }
-                                            ServerRow(
-                                                server = server,
-                                                isSelected = server.entity.id == selectedServerId,
-                                                onClick = { actions.onServerSelected(server.entity.id) },
-                                                onTestLatency = { actions.onTestLatency(server.entity) },
-                                                onOpenConfig = {
-                                                    actions.onOpenServerConfig(server.entity.id, server.entity.name)
-                                                },
-                                                contentPadding = ServerRowDefaults.contentPadding,
-                                            )
                                         }
                                     }
                                 }
@@ -2218,45 +2252,124 @@ private class SubscriptionFocusRequesters(private val afterLast: FocusRequester)
     }
 }
 
+/**
+ * Symmetric expand/collapse (`tween` height + fade, bottom-anchored, canvas-clipped) shared by
+ * subscription cards and their descriptions. Unlike `AnimatedVisibility`, re-entering after a
+ * collapse never falls through `PostExit -> Visible` to mismatched default springs, and when
+ * settled open (`progress >= 1f`) it passes child height through directly with no outer size chase.
+ */
 @Composable
-private fun SubscriptionMetadataSection(
-    subscription: SubscriptionEntity,
-    metadata: SubscriptionMetadataUiState,
+private fun CollapsibleSection(
+    expanded: Boolean,
+    animationSpec: FiniteAnimationSpec<Float>,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
-    val limitedTraffic = metadata.traffic?.takeUnless { it.quotaText == null }
+    val currentExpanded = rememberUpdatedState(expanded)
+    val progressState = animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = animationSpec,
+        label = "collapsibleSection",
+    )
+    val isCollapsed by remember {
+        derivedStateOf { !currentExpanded.value && progressState.value <= 0f }
+    }
+    if (isCollapsed) return
 
-    val hasVisibleMetadata = metadata.announcement.isNotEmpty() ||
-        limitedTraffic != null
-    if (!hasVisibleMetadata) return
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(durationMillis = 180))
-            .padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = SubscriptionMetadataGap),
-        verticalArrangement = Arrangement.spacedBy(SubscriptionMetadataGap),
-    ) {
-        AnimatedVisibility(
-            visible = metadata.announcement.isNotEmpty() && !subscription.descriptionHidden,
-            enter = fadeIn(animationSpec = tween(durationMillis = 120)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 90)),
-        ) {
-            SubscriptionDescriptionText(description = metadata.announcement)
-        }
-
-        if (limitedTraffic != null) {
-            SubscriptionTrafficUsage(
-                state = limitedTraffic,
-                expiry = metadata.expiry,
-            )
+    Layout(
+        content = content,
+        modifier = modifier.drawWithContent {
+            if (progressState.value < 1f) {
+                clipRect {
+                    this@drawWithContent.drawContent()
+                }
+            } else {
+                drawContent()
+            }
+        },
+    ) { measurables, constraints ->
+        val childConstraints = constraints.copy(minHeight = 0)
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val width = (placeables.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val fullHeight = placeables.maxOfOrNull { it.height } ?: 0
+        val progress = progressState.value
+        if (progress >= 1f) {
+            layout(width, fullHeight.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                placeables.forEach { it.place(0, 0) }
+            }
+        } else {
+            val fraction = progress.coerceIn(0f, 1f)
+            val currentHeight = (fullHeight * fraction).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+            val offsetY = currentHeight - fullHeight
+            layout(width, currentHeight) {
+                if (currentHeight > 0) {
+                    placeables.forEach { placeable ->
+                        placeable.placeWithLayer(0, offsetY) {
+                            alpha = fraction
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-private fun SubscriptionMetadataUiState.hasVisibleSubscriptionSection(descriptionHidden: Boolean): Boolean {
-    val limitedTraffic = traffic?.takeUnless { it.quotaText == null }
-    return (announcement.isNotEmpty() && !descriptionHidden) ||
-        limitedTraffic != null
+@Composable
+private fun SubscriptionMetadataSection(
+    descriptionHidden: Boolean,
+    metadata: SubscriptionMetadataUiState,
+) {
+    val limitedTraffic = metadata.traffic?.takeUnless { it.quotaText == null }
+    val showDescription = metadata.announcement.isNotEmpty() && !descriptionHidden
+
+    if (limitedTraffic == null) {
+        // Collapse the whole block when the description is its only content so its padding does
+        // not linger around an empty column.
+        CollapsibleSection(
+            expanded = showDescription,
+            animationSpec = tween(durationMillis = SUBSCRIPTION_DESCRIPTION_MS),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        top = SubscriptionBlockGap,
+                        end = 16.dp,
+                        bottom = SubscriptionMetadataGap,
+                    ),
+            ) {
+                SubscriptionDescriptionText(description = metadata.announcement)
+            }
+        }
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                top = SubscriptionBlockGap,
+                end = 16.dp,
+                bottom = SubscriptionMetadataGap,
+            ),
+    ) {
+        CollapsibleSection(
+            expanded = showDescription,
+            animationSpec = tween(durationMillis = SUBSCRIPTION_DESCRIPTION_MS),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SubscriptionDescriptionText(description = metadata.announcement)
+                Spacer(modifier = Modifier.height(SubscriptionMetadataGap))
+            }
+        }
+
+        SubscriptionTrafficUsage(
+            state = limitedTraffic,
+            expiry = metadata.expiry,
+        )
+    }
 }
 
 @Composable
@@ -2348,7 +2461,9 @@ private fun SubscriptionHeader(
     actions: SubscriptionCardActions,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    var pendingDescriptionHidden by remember { mutableStateOf<Boolean?>(null) }
     var showPingMethodDialog by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
@@ -2503,7 +2618,21 @@ private fun SubscriptionHeader(
                         contentDescription = stringResource(R.string.home_subscription_menu_content_description),
                     )
                 }
-                AnimatedDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                AnimatedDropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    immediateExit = pendingDescriptionHidden != null,
+                    onDismissed = {
+                        val pending = pendingDescriptionHidden ?: return@AnimatedDropdownMenu
+                        pendingDescriptionHidden = null
+                        // Start the card animation on the next clean frame after Popup window
+                        // teardown finishes so WindowManager.removeViewImmediate cannot stall it.
+                        coroutineScope.launch {
+                            withFrameNanos { }
+                            actions.onDescriptionHiddenChange(pending)
+                        }
+                    },
+                ) {
                     if (!subscription.isLocal) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.home_action_edit)) },
@@ -2554,8 +2683,8 @@ private fun SubscriptionHeader(
                                 )
                             },
                             onClick = {
+                                pendingDescriptionHidden = !subscription.descriptionHidden
                                 showMenu = false
-                                actions.onDescriptionHiddenChange(!subscription.descriptionHidden)
                             },
                         )
                     }
@@ -3142,6 +3271,8 @@ private val FloatingConnectButtonClearance = 80.dp
 private const val DISABLED_FAB_CONTENT_ALPHA = 0.38f
 private const val QR_SCANNER_TRANSITION_MS = 180
 private const val SUBSCRIPTION_EXPANSION_MS = 180
+private const val SUBSCRIPTION_DESCRIPTION_MS = 220
+private const val DESCRIPTION_PERSIST_SETTLE_MS = 60L
 private const val CORE_UPTIME_REFRESH_INTERVAL_MS = 1_000L
 private const val CAMERA_PERMISSION_PREFS = "camera_permission"
 private const val CAMERA_PERMISSION_REQUESTED = "requested"
