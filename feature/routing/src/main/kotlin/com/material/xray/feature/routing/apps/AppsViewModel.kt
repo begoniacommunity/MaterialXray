@@ -303,15 +303,6 @@ class AppsViewModel(
         if (installedApps.value.isEmpty() && loadAppsJob?.isActive != true) loadApps()
     }
 
-    fun onHidden() {
-        loadAppsRunId++
-        val wasLoading = loadAppsJob != null
-        loadAppsJob?.cancel()
-        loadAppsJob = null
-        if (wasLoading) _isLoadingApps.value = false
-        _appLoadProgress.value = null
-    }
-
     private fun loadApps() {
         loadAppsJob?.cancel()
         val runId = ++loadAppsRunId

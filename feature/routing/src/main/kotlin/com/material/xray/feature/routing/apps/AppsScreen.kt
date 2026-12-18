@@ -57,6 +57,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,19 +123,18 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
     val pullToRefreshState = rememberPullToRefreshState()
     val showInitialLoading = isLoadingApps && apps.isEmpty()
 
-    DisposableEffect(lifecycleOwner, viewModel, active) {
+    val currentActive by rememberUpdatedState(active)
+    LaunchedEffect(active) {
+        if (active) viewModel.onVisible()
+    }
+    DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> if (active) viewModel.onVisible() else viewModel.onHidden()
-                Lifecycle.Event.ON_STOP -> viewModel.onHidden()
-                else -> Unit
+            if (event == Lifecycle.Event.ON_START && currentActive) {
+                viewModel.onVisible()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.onHidden()
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val isRefreshing = isLoadingApps && !showInitialLoading
