@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import com.material.xray.core.model.profileIdForUid
 import com.material.xray.core.root.RootShell
 import com.material.xray.core.root.shellQuote
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +53,7 @@ class OemAutostartManager(
         preferences.edit().putBoolean(KEY_ROOT_GRANT_ATTEMPTED, true).apply()
         if (!rootShell.open(RootShell.NetworkNamespace.CURRENT)) return false
         val result = rootShell.execute(
-            command = xiaomiAutostartGrantCommand(context.packageName),
+            command = xiaomiAutostartGrantCommand(context.packageName, profileIdForUid(Process.myUid())),
             namespace = RootShell.NetworkNamespace.CURRENT,
         )
         val granted = result.isSuccess && parseXiaomiAutostartMode(result.output) == AppOpsManager.MODE_ALLOWED
@@ -85,7 +86,7 @@ class OemAutostartManager(
             return
         }
         val result = rootShell.execute(
-            command = xiaomiAutostartCheckCommand(context.packageName),
+            command = xiaomiAutostartCheckCommand(context.packageName, profileIdForUid(Process.myUid())),
             namespace = RootShell.NetworkNamespace.CURRENT,
         )
         _guidance.value = readGuidance(
@@ -277,27 +278,29 @@ private fun readXiaomiAutostartMode(context: Context): Int? = runCatching {
     ) as Int
 }.getOrNull()
 
-internal fun xiaomiAutostartGrantCommand(packageName: String): String {
+internal fun xiaomiAutostartGrantCommand(packageName: String, userId: Int): String {
     validatePackageName(packageName)
+    val targetUserId = userId.coerceAtLeast(0)
     val where = shellQuote("pkgName='$packageName'")
-    return "row=\$(content query --uri $XIAOMI_PERMISSION_URI " +
+    return "row=\$(content query --user $targetUserId --uri $XIAOMI_PERMISSION_URI " +
         "--projection userAccept:userPrompt:userReject --where $where 2>/dev/null) || exit 1; " +
         "accept=\${row#*userAccept=}; accept=\${accept%%,*}; " +
         "prompt=\${row#*userPrompt=}; prompt=\${prompt%%,*}; " +
         "reject=\${row#*userReject=}; reject=\${reject%%,*}; " +
         "case \"\$accept:\$prompt:\$reject\" in ''|*[!0-9:]*) exit 1;; esac; " +
-        "content update --uri $XIAOMI_PERMISSION_URI " +
+        "content update --user $targetUserId --uri $XIAOMI_PERMISSION_URI " +
         "--bind userAccept:l:\$((accept | $XIAOMI_AUTOSTART_PERMISSION_BIT)) " +
         "--bind userPrompt:l:\$((prompt & ~$XIAOMI_AUTOSTART_PERMISSION_BIT)) " +
         "--bind userReject:l:\$((reject & ~$XIAOMI_AUTOSTART_PERMISSION_BIT)) " +
         "--where $where && " +
-        "cmd appops set $packageName $XIAOMI_AUTOSTART_APP_OP allow && " +
-        xiaomiAutostartCheckCommand(packageName)
+        "cmd appops set --user $targetUserId $packageName $XIAOMI_AUTOSTART_APP_OP allow && " +
+        xiaomiAutostartCheckCommand(packageName, targetUserId)
 }
 
-internal fun xiaomiAutostartCheckCommand(packageName: String): String {
+internal fun xiaomiAutostartCheckCommand(packageName: String, userId: Int): String {
     validatePackageName(packageName)
-    return "cmd appops get $packageName $XIAOMI_AUTOSTART_APP_OP"
+    val targetUserId = userId.coerceAtLeast(0)
+    return "cmd appops get --user $targetUserId $packageName $XIAOMI_AUTOSTART_APP_OP"
 }
 
 private fun validatePackageName(packageName: String) {

@@ -3,6 +3,7 @@ package com.material.xray.core.runtime
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Process
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -10,6 +11,7 @@ import com.material.xray.core.data.repository.GitHubReleaseFetcher
 import com.material.xray.core.data.repository.SettingsRepository
 import com.material.xray.core.data.repository.githubMirrorUrls
 import com.material.xray.core.model.AppUpdate
+import com.material.xray.core.model.profileIdForUid
 import com.material.xray.core.network.AppHttpClient
 import com.material.xray.core.root.RootShell
 import com.material.xray.core.root.shellQuote
@@ -258,7 +260,7 @@ class AppUpdateInstaller(
             throw IOException("Unable to allow automatic startup before updating")
         }
         val result = rootShell.execute(
-            command = rootInstallCommand(apk.path),
+            command = rootInstallCommand(apk.path, profileIdForUid(Process.myUid())),
             namespace = RootShell.NetworkNamespace.CURRENT,
             timeoutMs = ROOT_INSTALL_TIMEOUT_MILLIS,
         )
@@ -281,9 +283,10 @@ class AppUpdateInstaller(
     }
 }
 
-internal fun rootInstallCommand(apkPath: String): String {
+internal fun rootInstallCommand(apkPath: String, userId: Int): String {
     val source = shellQuote(apkPath)
     val target = shellQuote("/data/local/tmp/MaterialXray-update.apk")
-    return "cp $source $target && chmod 0644 $target && pm install -r $target; " +
+    val targetUserId = userId.coerceAtLeast(0)
+    return "cp $source $target && chmod 0644 $target && pm install -r --user $targetUserId $target; " +
         "status=\$?; rm -f $target; test \$status -eq 0"
 }

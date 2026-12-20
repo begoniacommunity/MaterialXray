@@ -23,11 +23,18 @@ class OemAutostartManagerTest {
 
     @Test
     fun `builds and parses Xiaomi autostart app-op commands`() {
-        val command = xiaomiAutostartGrantCommand("com.material.xray")
+        val command = xiaomiAutostartGrantCommand("com.material.xray", userId = 10)
+        assertTrue(command.contains("content query --user 10 --uri "))
+        assertTrue(command.contains("content update --user 10 --uri "))
         assertTrue(command.contains("--bind userAccept:l:\$((accept | 16384))"))
         assertTrue(command.contains("--bind userPrompt:l:\$((prompt & ~16384))"))
         assertTrue(command.contains("--bind userReject:l:\$((reject & ~16384))"))
-        assertTrue(command.endsWith("cmd appops get com.material.xray 10008"))
+        assertTrue(command.contains("cmd appops set --user 10 com.material.xray 10008 allow"))
+        assertTrue(command.endsWith("cmd appops get --user 10 com.material.xray 10008"))
+        assertEquals(
+            "cmd appops get --user 0 com.material.xray 10008",
+            xiaomiAutostartCheckCommand("com.material.xray", userId = -1),
+        )
         assertEquals(
             AppOpsManager.MODE_ALLOWED,
             parseXiaomiAutostartMode("MIUIOP(10008): allow; time=+1s ago"),
