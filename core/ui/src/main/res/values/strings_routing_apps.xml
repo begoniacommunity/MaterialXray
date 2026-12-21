@@ -193,4 +193,41 @@
     <string name="apps_always_proxied_with_server">Always proxied with %1$s</string>
     <string name="apps_recently_installed">Recently installed apps</string>
     <string name="apps_no_results">No apps found</string>
+    <string name="apps_import_from_clipboard">Import from clipboard</string>
+    <string name="apps_export_to_clipboard">Export to clipboard</string>
+    <string name="apps_import_dialog_title">Import app routes</string>
+    <string name="apps_import_action_label">Action for listed apps</string>
+    <string name="apps_import_action_proxy">Proxy</string>
+    <string name="apps_import_server_label">Proxy server</string>
+    <string name="apps_import_other_apps_not_proxied">Set other apps to &quot;Not proxied&quot;</string>
+    <string name="apps_import_other_apps_default_server">Set other apps to &quot;Default selected server&quot;</string>
+    <string name="apps_import_other_apps_description">Uncheck to update only listed apps and keep other routes unchanged.</string>
+    <string name="apps_import_confirm">Import</string>
+    <string name="apps_import_clipboard_empty">Clipboard does not contain a list of app package names</string>
+    <string name="apps_import_no_matching_apps">None of the apps in clipboard are installed on this device</string>
+    <plurals name="apps_import_matched_only">
+        <item quantity="one">%1$d installed app matched</item>
+        <item quantity="other">%1$d installed apps matched</item>
+    </plurals>
+    <plurals name="apps_import_matched_with_missing">
+        <item quantity="one">%1$d installed app matched (%2$d not installed)</item>
+        <item quantity="other">%1$d installed apps matched (%2$d not installed)</item>
+    </plurals>
+    <plurals name="apps_import_success">
+        <item quantity="one">Updated route for %1$d app</item>
+        <item quantity="other">Updated routes for %1$d apps</item>
+    </plurals>
+    <string name="apps_export_dialog_title">Export app list</string>
+    <string name="apps_export_proxied_title">Proxied apps</string>
+    <string name="apps_export_not_proxied_title">Not proxied apps</string>
+    <string name="apps_export_copy">Copy</string>
+    <string name="apps_export_clipboard_label">MaterialXray app list</string>
+    <plurals name="apps_export_app_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <plurals name="apps_export_success">
+        <item quantity="one">Copied %1$d app to clipboard</item>
+        <item quantity="other">Copied %1$d apps to clipboard</item>
+    </plurals>
 </resources>

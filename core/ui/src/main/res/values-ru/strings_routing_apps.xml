@@ -211,4 +211,51 @@
     <string name="apps_always_proxied_with_server">Всегда через прокси с %1$s</string>
     <string name="apps_recently_installed">Недавно установленные приложения</string>
     <string name="apps_no_results">Приложения не найдены</string>
+    <string name="apps_import_from_clipboard">Импорт из буфера обмена</string>
+    <string name="apps_export_to_clipboard">Экспорт в буфер обмена</string>
+    <string name="apps_import_dialog_title">Импорт маршрутов приложений</string>
+    <string name="apps_import_action_label">Действие для списка</string>
+    <string name="apps_import_action_proxy">Проксировать</string>
+    <string name="apps_import_server_label">Сервер</string>
+    <string name="apps_import_other_apps_not_proxied">Остальные приложения — «Без прокси»</string>
+    <string name="apps_import_other_apps_default_server">Остальные приложения — «Выбранный сервер по умолчанию»</string>
+    <string name="apps_import_other_apps_description">Снимите галочку, чтобы изменить только приложения из списка.</string>
+    <string name="apps_import_confirm">Импортировать</string>
+    <string name="apps_import_clipboard_empty">В буфере обмена нет списка пакетов приложений</string>
+    <string name="apps_import_no_matching_apps">Ни одно из приложений в буфере обмена не установлено на устройстве</string>
+    <plurals name="apps_import_matched_only">
+        <item quantity="one">Найдено на устройстве: %1$d</item>
+        <item quantity="few">Найдено на устройстве: %1$d</item>
+        <item quantity="many">Найдено на устройстве: %1$d</item>
+        <item quantity="other">Найдено на устройстве: %1$d</item>
+    </plurals>
+    <plurals name="apps_import_matched_with_missing">
+        <item quantity="one">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
+        <item quantity="few">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
+        <item quantity="many">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
+        <item quantity="other">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
+    </plurals>
+    <plurals name="apps_import_success">
+        <item quantity="one">Обновлён маршрут для %1$d приложения</item>
+        <item quantity="few">Обновлены маршруты для %1$d приложений</item>
+        <item quantity="many">Обновлены маршруты для %1$d приложений</item>
+        <item quantity="other">Обновлены маршруты для %1$d приложений</item>
+    </plurals>
+    <string name="apps_export_dialog_title">Экспорт списка приложений</string>
+    <string name="apps_export_proxied_title">Проксируемые приложения</string>
+    <string name="apps_export_not_proxied_title">Приложения без прокси</string>
+    <string name="apps_export_copy">Скопировать</string>
+    <string name="apps_export_clipboard_label">Список приложений MaterialXray</string>
+    <plurals name="apps_export_app_count">
+        <item quantity="one">%1$d приложение</item>
+        <item quantity="few">%1$d приложения</item>
+        <item quantity="many">%1$d приложений</item>
+        <item quantity="other">%1$d приложения</item>
+    </plurals>
+    <plurals name="apps_export_success">
+        <item quantity="one">Скопировано %1$d приложение</item>
+        <item quantity="few">Скопировано %1$d приложения</item>
+        <item quantity="many">Скопировано %1$d приложений</item>
+        <item quantity="other">Скопировано %1$d приложения</item>
+    </plurals>
 </resources>

@@ -1,7 +1,10 @@
 package com.material.xray.feature.routing.apps
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.util.LruCache
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -69,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -473,21 +477,33 @@ private fun SubscriptionRoutingBanner(providerName: String?) {
 
 @Composable
 internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()): List<ToolbarAction> {
+    val context = LocalContext.current
+    val resources = LocalResources.current
     val showSystemApps by viewModel.showSystemApps.collectAsStateWithLifecycle()
     val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
     val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val hasLoadedApps by viewModel.hasLoadedApps.collectAsStateWithLifecycle()
+    val routeOptions by viewModel.routeOptions.collectAsStateWithLifecycle()
+    val alwaysProxiedAvailable by viewModel.alwaysProxiedAvailable.collectAsStateWithLifecycle()
+    val exportSummary by viewModel.exportSummary.collectAsStateWithLifecycle()
     val routingPolicyControl by viewModel.routingPolicyControl.collectAsStateWithLifecycle()
     val automaticRoutingProviderName by viewModel.automaticRoutingProviderName.collectAsStateWithLifecycle()
     var pendingBulkAction by remember { mutableStateOf<BulkAppRouteAction?>(null) }
     var pendingAutomaticBulkAction by remember { mutableStateOf<BulkAppRouteAction?>(null) }
+    var pendingImportPreview by remember { mutableStateOf<AppClipboardImportPreview.Ready?>(null) }
+    var pendingAutomaticImportPreview by remember { mutableStateOf<AppClipboardImportPreview.Ready?>(null) }
+    var showExportDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(routingPolicyControl) {
         if (routingPolicyControl == RoutingPolicyControl.User) {
             pendingAutomaticBulkAction?.let { action ->
                 pendingAutomaticBulkAction = null
                 pendingBulkAction = action
+            }
+            pendingAutomaticImportPreview?.let { preview ->
+                pendingAutomaticImportPreview = null
+                pendingImportPreview = preview
             }
         }
     }
@@ -497,6 +513,31 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
             pendingAutomaticBulkAction = action
         } else {
             pendingBulkAction = action
+        }
+    }
+
+    fun requestImportFromClipboard() {
+        val rawText = context.readClipboardText()
+        if (rawText == null) {
+            Toast.makeText(context, R.string.apps_import_clipboard_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        when (val preview = viewModel.prepareClipboardImport(rawText)) {
+            AppClipboardImportPreview.EmptyClipboard -> {
+                Toast.makeText(context, R.string.apps_import_clipboard_empty, Toast.LENGTH_SHORT).show()
+            }
+
+            is AppClipboardImportPreview.NoMatchingInstalledApps -> {
+                Toast.makeText(context, R.string.apps_import_no_matching_apps, Toast.LENGTH_SHORT).show()
+            }
+
+            is AppClipboardImportPreview.Ready -> {
+                if (routingPolicyControl == RoutingPolicyControl.SubscriptionProvider) {
+                    pendingAutomaticImportPreview = preview
+                } else {
+                    pendingImportPreview = preview
+                }
+            }
         }
     }
 
@@ -517,6 +558,23 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
                 onClick = {
                     closeMenu()
                     requestBulkAction(BulkAppRouteAction.BypassAllApps)
+                },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.apps_import_from_clipboard)) },
+                enabled = !isLoadingApps && hasLoadedApps,
+                onClick = {
+                    closeMenu()
+                    requestImportFromClipboard()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.apps_export_to_clipboard)) },
+                enabled = !isLoadingApps && hasLoadedApps,
+                onClick = {
+                    closeMenu()
+                    showExportDialog = true
                 },
             )
             HorizontalDivider()
@@ -551,10 +609,13 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
         }),
     )
 
-    if (pendingAutomaticBulkAction != null) {
+    if (pendingAutomaticBulkAction != null || pendingAutomaticImportPreview != null) {
         AutomaticRoutingDialog(
             providerName = automaticRoutingProviderName,
-            onDismiss = { pendingAutomaticBulkAction = null },
+            onDismiss = {
+                pendingAutomaticBulkAction = null
+                pendingAutomaticImportPreview = null
+            },
             onSwitchToManual = {
                 viewModel.switchToManualRouting()
             },
@@ -571,6 +632,55 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
                     BulkAppRouteAction.BypassAllApps -> viewModel.bypassAllApps()
                 }
                 pendingBulkAction = null
+            },
+        )
+    }
+
+    pendingImportPreview?.let { preview ->
+        ImportAppRoutesDialog(
+            preview = preview,
+            routeOptions = routeOptions,
+            alwaysProxiedAvailable = alwaysProxiedAvailable,
+            onDismiss = { pendingImportPreview = null },
+            onConfirm = { action, proxyOption, alwaysProxied, replaceOtherApps ->
+                viewModel.importAppRoutes(
+                    matchedPackages = preview.matchedPackages.toSet(),
+                    action = action,
+                    proxyOption = proxyOption,
+                    alwaysProxied = alwaysProxied,
+                    replaceOtherApps = replaceOtherApps,
+                )
+                val count = preview.matchedPackages.size
+                Toast.makeText(
+                    context,
+                    resources.getQuantityString(R.plurals.apps_import_success, count, count),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                pendingImportPreview = null
+            },
+        )
+    }
+
+    if (showExportDialog) {
+        ExportAppRoutesDialog(
+            summary = exportSummary,
+            onDismiss = { showExportDialog = false },
+            onConfirm = { category ->
+                val packages = exportSummary.packagesFor(category)
+                val exported = formatAppClipboardExport(packages)
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText(
+                        resources.getString(R.string.apps_export_clipboard_label),
+                        exported,
+                    ),
+                )
+                Toast.makeText(
+                    context,
+                    resources.getQuantityString(R.plurals.apps_export_success, packages.size, packages.size),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                showExportDialog = false
             },
         )
     }
@@ -849,7 +959,7 @@ private fun RouteOptionRow(
     )
 }
 
-private fun AppRouteText.resolve(context: Context): String = when (this) {
+internal fun AppRouteText.resolve(context: Context): String = when (this) {
     is AppRouteText.Resource -> context.getString(resourceId, *arguments.toTypedArray())
 
     is AppRouteText.PluralResource -> context.resources.getQuantityString(
@@ -859,6 +969,17 @@ private fun AppRouteText.resolve(context: Context): String = when (this) {
     )
 
     is AppRouteText.Raw -> value
+}
+
+private fun Context.readClipboardText(): String? {
+    val clipboard = getSystemService(ClipboardManager::class.java) ?: return null
+    val clip = clipboard.primaryClip ?: return null
+    if (clip.itemCount <= 0) return null
+    return clip.getItemAt(0)
+        ?.coerceToText(this)
+        ?.toString()
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
 }
 
 private enum class AppListMode { All, Recent, Results }
