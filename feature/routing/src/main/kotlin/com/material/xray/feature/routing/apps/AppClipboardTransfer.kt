@@ -4,11 +4,11 @@ import com.material.xray.core.database.entity.AppBypassEntity
 import com.material.xray.core.database.entity.AppRouteAssignment
 import com.material.xray.core.database.entity.AppRouteMode
 import com.material.xray.core.database.entity.toAppBypassEntity
+import com.material.xray.core.model.SubscriptionAppRouting
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.appKey
 
 private val CLIPBOARD_TOKEN_DELIMITER = Regex("""[,;\s]+""")
-private val PACKAGE_NAME_REGEX = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+""")
 private const val ADB_PACKAGE_PREFIX = "package:"
 
 internal enum class AppClipboardModeHint {
@@ -82,7 +82,7 @@ internal fun parseAppClipboardList(raw: String): ParsedAppClipboardList {
             if (line.startsWith("#") || line.contains("://")) continue
             CLIPBOARD_TOKEN_DELIMITER.split(line).forEach { rawToken ->
                 val token = stripAdbPackagePrefix(rawToken).trim()
-                if (PACKAGE_NAME_REGEX.matches(token)) {
+                if (SubscriptionAppRouting.PACKAGE_NAME_REGEX.matches(token)) {
                     add(token)
                 }
             }

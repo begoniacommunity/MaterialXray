@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -321,20 +322,7 @@ private fun ImportServerPickerDialog(
 ) {
     val context = LocalContext.current
     val query = remember { TextFieldState() }
-    val filteredServers by remember(serverOptions, query) {
-        derivedStateOf {
-            val trimmed = query.text.trim()
-            if (trimmed.isEmpty()) {
-                serverOptions
-            } else {
-                serverOptions.filter { option ->
-                    option.title.resolve(context).contains(trimmed, ignoreCase = true) ||
-                        option.subscriptionName.resolve(context).contains(trimmed, ignoreCase = true) ||
-                        option.description.resolve(context).contains(trimmed, ignoreCase = true)
-                }
-            }
-        }
-    }
+    val filteredServers = rememberFilteredServerOptions(serverOptions, query)
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -358,44 +346,87 @@ private fun ImportServerPickerDialog(
                     item(contentType = "divider") {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     }
-                    item(key = "serverSearch", contentType = "serverSearch") {
-                        val cursorColor = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color.Transparent
-                        }
-                        OutlinedTextField(
-                            state = query,
-                            label = { Text(stringResource(R.string.apps_find_servers)) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            colors = OutlinedTextFieldDefaults.colors(cursorColor = cursorColor),
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    filteredServers.groupBy { it.subscriptionId }.forEach { (subscriptionId, options) ->
-                        item(key = "subscription:$subscriptionId", contentType = "subscriptionHeading") {
-                            Text(
-                                text = options.first().subscriptionName.resolve(context),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp),
-                            )
-                        }
-                        items(items = options, key = { it.key }, contentType = { "routeOption" }) { option ->
-                            SelectableOptionRow(
-                                title = option.title.resolve(context),
-                                description = option.description.resolve(context),
-                                selected = option.key == selectedKey,
-                                onSelected = { onSelected(option) },
-                            )
-                        }
-                    }
+                    serverRoutePickerItems(
+                        serverOptions = filteredServers,
+                        query = query,
+                        showSearch = true,
+                        isSelected = { it.key == selectedKey },
+                        onSelected = onSelected,
+                    )
                 }
                 ScrollFadeEdges(fadeColor = AlertDialogDefaults.containerColor)
             }
         },
     )
+}
+
+@Composable
+internal fun rememberFilteredServerOptions(
+    serverOptions: List<AppRouteOption>,
+    query: TextFieldState,
+): List<AppRouteOption> {
+    val context = LocalContext.current
+    val filtered by remember(serverOptions, query) {
+        derivedStateOf {
+            val trimmed = query.text.trim()
+            if (trimmed.isEmpty()) {
+                serverOptions
+            } else {
+                serverOptions.filter { option ->
+                    option.title.resolve(context).contains(trimmed, ignoreCase = true) ||
+                        option.subscriptionName.resolve(context).contains(trimmed, ignoreCase = true) ||
+                        option.description.resolve(context).contains(trimmed, ignoreCase = true)
+                }
+            }
+        }
+    }
+    return filtered
+}
+
+internal fun LazyListScope.serverRoutePickerItems(
+    serverOptions: List<AppRouteOption>,
+    query: TextFieldState,
+    showSearch: Boolean,
+    isSelected: (AppRouteOption) -> Boolean,
+    onSelected: (AppRouteOption) -> Unit,
+) {
+    if (showSearch) {
+        item(key = "serverSearch", contentType = "serverSearch") {
+            val cursorColor = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                Color.Transparent
+            }
+            OutlinedTextField(
+                state = query,
+                label = { Text(stringResource(R.string.apps_find_servers)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                colors = OutlinedTextFieldDefaults.colors(cursorColor = cursorColor),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    serverOptions.groupBy { it.subscriptionId }.forEach { (subscriptionId, options) ->
+        item(key = "subscription:$subscriptionId", contentType = "subscriptionHeading") {
+            val context = LocalContext.current
+            Text(
+                text = options.first().subscriptionName.resolve(context),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp),
+            )
+        }
+        items(items = options, key = { it.key }, contentType = { "routeOption" }) { option ->
+            val context = LocalContext.current
+            SelectableOptionRow(
+                title = option.title.resolve(context),
+                description = option.description.resolve(context),
+                selected = isSelected(option),
+                onSelected = { onSelected(option) },
+            )
+        }
+    }
 }
 
 @Composable

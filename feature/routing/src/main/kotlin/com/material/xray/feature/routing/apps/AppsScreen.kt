@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,12 +27,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -45,8 +41,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +59,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.InputMode
@@ -86,6 +79,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.material.xray.core.android.platform.readClipboardText
 import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.ui.R
 import com.material.xray.core.ui.components.AppAlertDialog
@@ -838,24 +832,10 @@ private fun AppRoutePickerDialog(
     onAlwaysProxiedChanged: (Boolean) -> Unit,
     onSelected: (AppRouteOption) -> Unit,
 ) {
-    val context = LocalContext.current
     val query = remember(app.appKey) { TextFieldState() }
     val presetOptions = remember(routeOptions) { routeOptions.filter { it.kind != AppRouteKind.SERVER } }
     val allServerOptions = remember(routeOptions) { routeOptions.filter { it.kind == AppRouteKind.SERVER } }
-    val serverOptions by remember(allServerOptions, query) {
-        derivedStateOf {
-            val trimmed = query.text.trim()
-            if (trimmed.isEmpty()) {
-                allServerOptions
-            } else {
-                allServerOptions.filter { option ->
-                    option.title.resolve(context).contains(trimmed, ignoreCase = true) ||
-                        option.subscriptionName.resolve(context).contains(trimmed, ignoreCase = true) ||
-                        option.description.resolve(context).contains(trimmed, ignoreCase = true)
-                }
-            }
-        }
-    }
+    val serverOptions = rememberFilteredServerOptions(allServerOptions, query)
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -916,37 +896,16 @@ private fun AppRoutePickerDialog(
                                 )
                             }
                         }
-                        if (allServerOptions.isNotEmpty() && routeOptions.size > 8) {
-                            item(key = "serverSearch", contentType = "serverSearch") {
-                                val cursorColor = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) MaterialTheme.colorScheme.primary else Color.Transparent
-                                OutlinedTextField(
-                                    state = query,
-                                    label = { Text(stringResource(R.string.apps_find_servers)) },
-                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                    colors = OutlinedTextFieldDefaults.colors(cursorColor = cursorColor),
-                                    lineLimits = TextFieldLineLimits.SingleLine,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                        serverOptions.groupBy { it.subscriptionId }.forEach { (subscriptionId, options) ->
-                            item(key = "subscription:$subscriptionId", contentType = "subscriptionHeading") {
-                                Text(
-                                    text = options.first().subscriptionName.resolve(context),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp),
-                                )
-                            }
-                            items(items = options, key = { it.key }, contentType = { "routeOption" }) { option ->
-                                RouteOptionRow(
-                                    option = option,
-                                    selected = option.key == app.routeKey ||
-                                        (singleServerRouteHidden && app.routeKind == AppRouteKind.SERVER && option.kind == AppRouteKind.DEFAULT),
-                                    onSelected = { onSelected(option) },
-                                )
-                            }
-                        }
+                        serverRoutePickerItems(
+                            serverOptions = serverOptions,
+                            query = query,
+                            showSearch = allServerOptions.isNotEmpty() && routeOptions.size > 8,
+                            isSelected = { option ->
+                                option.key == app.routeKey ||
+                                    (singleServerRouteHidden && app.routeKind == AppRouteKind.SERVER && option.kind == AppRouteKind.DEFAULT)
+                            },
+                            onSelected = onSelected,
+                        )
                     }
                     ScrollFadeEdges(fadeColor = AlertDialogDefaults.containerColor)
                 }
@@ -980,17 +939,6 @@ internal fun AppRouteText.resolve(context: Context): String = when (this) {
     )
 
     is AppRouteText.Raw -> value
-}
-
-private fun Context.readClipboardText(): String? {
-    val clipboard = getSystemService(ClipboardManager::class.java) ?: return null
-    val clip = clipboard.primaryClip ?: return null
-    if (clip.itemCount <= 0) return null
-    return clip.getItemAt(0)
-        ?.coerceToText(this)
-        ?.toString()
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
 }
 
 private enum class AppListMode { All, Recent, Results }

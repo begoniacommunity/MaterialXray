@@ -174,6 +174,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.material.xray.core.android.platform.readClipboardText
 import com.material.xray.core.common.connection.ConnectionEvent
 import com.material.xray.core.data.repository.ProviderRoutingAvailability
 import com.material.xray.core.database.entity.ServerEntity
@@ -307,7 +308,7 @@ fun HomeScreen(
     val topAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val openQrScanner = QrScannerPermissionGate { showQrScanner = true }
     val pasteFromClipboard = {
-        val link = context.clipboardText()
+        val link = context.readClipboardText()
         if (link == null) {
             Toast.makeText(context, unableToFetchLinkText, Toast.LENGTH_SHORT).show()
         } else {
@@ -3278,17 +3279,6 @@ private const val CAMERA_PERMISSION_PREFS = "camera_permission"
 private const val CAMERA_PERMISSION_REQUESTED = "requested"
 private const val HOME_UI_PREFS = "home_ui"
 private const val COLLAPSED_SUBSCRIPTION_IDS = "collapsed_subscription_ids"
-
-private fun Context.clipboardText(): String? {
-    val clipboard = getSystemService(ClipboardManager::class.java) ?: return null
-    val clip = clipboard.primaryClip ?: return null
-    if (clip.itemCount <= 0) return null
-    return clip.getItemAt(0)
-        ?.coerceToText(this)
-        ?.toString()
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-}
 
 private data class AutoUpdateIntervalOption(
     val intervalHours: Int,
