@@ -15,7 +15,7 @@ class AppUpdateWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = try {
-        appUpdateChecker.check()
+        appUpdateChecker.check(scheduled = true)
         Result.success()
     } catch (error: CancellationException) {
         throw error

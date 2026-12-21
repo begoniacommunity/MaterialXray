@@ -101,6 +101,7 @@ fun MainNavigation(
                 Lifecycle.Event.ON_RESUME -> {
                     homeViewModel.refreshTunnelInterfaceState()
                     homeViewModel.resumePendingAppUpdateInstall()
+                    homeViewModel.checkForAppUpdateIfDue()
                 }
 
                 Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()

@@ -28,13 +28,22 @@ class AppUpdateRepository(
             ?.let { tag -> appUpdate(tag, preferences[AVAILABLE_APK_DOWNLOAD_URL]) }
     }
 
-    suspend fun checkForUpdate(onStatus: suspend (AppUpdateCheckStatus) -> Unit = {}): AppUpdate? {
+    suspend fun isCheckDue(nowMillis: Long, minimumIntervalMillis: Long): Boolean {
+        val lastCheckAtMillis = store.data.first()[LAST_CHECK_AT_MILLIS] ?: 0L
+        return isUpdateCheckDue(lastCheckAtMillis, nowMillis, minimumIntervalMillis)
+    }
+
+    suspend fun checkForUpdate(
+        onStatus: suspend (AppUpdateCheckStatus) -> Unit = {},
+        nowMillis: Long = System.currentTimeMillis(),
+    ): AppUpdate? {
         val release = releaseFetcher.fetchLatestRelease(currentVersionName, onStatus)
         val update = release.tagName
             .takeIf { tag -> isReleaseNewer(tag, currentVersionName) }
             ?.let { tag -> appUpdate(tag, release.apkDownloadUrl.takeIf(String::isNotEmpty)) }
 
         store.edit { preferences ->
+            preferences[LAST_CHECK_AT_MILLIS] = nowMillis
             if (update == null) {
                 preferences.remove(AVAILABLE_RELEASE_TAG)
                 preferences.remove(AVAILABLE_APK_DOWNLOAD_URL)
@@ -58,17 +67,6 @@ class AppUpdateRepository(
             preferences.remove(AVAILABLE_RELEASE_TAG)
             preferences.remove(AVAILABLE_APK_DOWNLOAD_URL)
         }
-    }
-
-    suspend fun claimUpdateCheck(nowMillis: Long, minimumIntervalMillis: Long): Boolean {
-        var claimed = false
-        store.edit { preferences ->
-            if (isUpdateCheckDue(preferences[LAST_CHECK_AT_MILLIS] ?: 0L, nowMillis, minimumIntervalMillis)) {
-                preferences[LAST_CHECK_AT_MILLIS] = nowMillis
-                claimed = true
-            }
-        }
-        return claimed
     }
 
     private fun appUpdate(tagName: String, apkDownloadUrl: String?) = AppUpdate(

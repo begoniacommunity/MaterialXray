@@ -314,9 +314,6 @@ fun HomeScreen(
             viewModel.addLink(link)
         }
     }
-    LaunchedEffect(viewModel) {
-        viewModel.checkForAppUpdateIfDue()
-    }
 
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
