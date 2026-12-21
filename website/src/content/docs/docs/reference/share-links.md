@@ -89,4 +89,4 @@ Accepts `socks://`, `socks5://` and `socks5h://`, with plain or base64-encoded c
 http://<user>:<password>@<host>:<port>#<name>
 ```
 
-`https://` wraps the connection to the proxy itself in TLS. When added directly, the link must carry an explicit `:<port>` and no path or query string so subscription URLs stay subscription URLs.
+`https://` wraps the connection to the proxy itself in TLS. When added directly, the link must carry an explicit `:<port>` and no path (other than an optional trailing `/`) or query string so subscription URLs stay subscription URLs.

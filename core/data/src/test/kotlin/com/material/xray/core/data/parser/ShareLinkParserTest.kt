@@ -142,6 +142,21 @@ class ShareLinkParserTest {
         val tokenOnly = requireNotNull(parser.parse("http://apikey@proxy.example.com:3128"))
         assertEquals("apikey", tokenOnly.extra[SERVER_EXTRA_USERNAME])
         assertEquals("", tokenOnly.password)
+
+        val passwordOnlyHttp = requireNotNull(parser.parse("http://:secret-token@proxy.example.com:3128/"))
+        assertTrue(passwordOnlyHttp.extra.isEmpty())
+        assertEquals("secret-token", passwordOnlyHttp.password)
+        assertEquals(3128, passwordOnlyHttp.port)
+
+        val passwordOnlySocks = requireNotNull(parser.parse("socks5://:socks-token@socks.example.com:1080"))
+        assertTrue(passwordOnlySocks.extra.isEmpty())
+        assertEquals("socks-token", passwordOnlySocks.password)
+
+        val trailingSlashHttps = requireNotNull(parser.parse("https://proxy.example.com:8443/#Slash"))
+        assertEquals("proxy.example.com", trailingSlashHttps.address)
+        assertEquals(8443, trailingSlashHttps.port)
+        assertEquals("tls", trailingSlashHttps.security.type)
+        assertEquals("Slash", trailingSlashHttps.name)
     }
 
     @Test
@@ -149,9 +164,11 @@ class ShareLinkParserTest {
         listOf(
             "https://panel.example.com/sub/token",
             "https://panel.example.com:2096/sub/token",
-            "https://panel.example.com:8443/",
+            "https://panel.example.com:8443//",
             "https://panel.example.com:8443?token=abc",
+            "https://panel.example.com:8443/?token=abc",
             "https://panel.example.com",
+            "https://panel.example.com/",
             "http://proxy.example.com#HTTP",
             "http://example.com:0",
             "http://example.com:65536",

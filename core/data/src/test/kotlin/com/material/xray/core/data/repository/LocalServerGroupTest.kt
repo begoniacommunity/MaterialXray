@@ -143,7 +143,7 @@ class LocalServerGroupTest {
         withRepository { repository, database ->
             val localId = requireNotNull(
                 repository.addLink(
-                    "http://alice:secret@1.2.3.4:8080#UK\n" +
+                    "http://alice:secret@1.2.3.4:8080/#UK\n" +
                         "https://bob:pw@proxy.example:8443#DE",
                 ),
             )
@@ -158,7 +158,9 @@ class LocalServerGroupTest {
             listOf(
                 "https://panel.example:2096/sub/token",
                 "https://panel.example:8443?token=abc",
+                "https://panel.example:8443/?token=abc",
                 "https://panel.example/sub/token",
+                "https://panel.example/",
                 "http://1.2.3.4:8080#UK\nnot a link",
             ).forEach { subscriptionUrl ->
                 try {

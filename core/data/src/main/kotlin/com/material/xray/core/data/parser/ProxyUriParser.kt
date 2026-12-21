@@ -12,8 +12,8 @@ internal object HttpProxyParser {
     fun parse(uri: String): ServerConfig? = parseHttpProxyUri(uri, directOnly = false)
 
     /**
-     * Only an authority-only `http(s)://[user[:pass]@]host:port[#name]` link counts when a user
-     * adds it directly; anything without an explicit port or carrying a path or query is a
+     * Only an authority-only `http(s)://[user[:pass]@]host:port[/][#name]` link counts when a user
+     * adds it directly; anything without an explicit port or carrying a non-root path or query is a
      * subscription URL.
      */
     fun parseDirect(uri: String): ServerConfig? = parseHttpProxyUri(uri, directOnly = true)
@@ -25,7 +25,8 @@ internal object HttpProxyParser {
         val fragment = if (fragmentIndex >= 0) decodeUriComponentLeniently(uri.substring(fragmentIndex + 1)) else ""
         val parsed = URI(withoutFragment)
         val scheme = parsed.scheme?.lowercase()?.takeIf { it in schemes } ?: return null
-        if (directOnly && (!parsed.rawPath.isNullOrEmpty() || parsed.rawQuery != null)) return null
+        val hasNonRootPath = !parsed.rawPath.isNullOrEmpty() && parsed.rawPath != "/"
+        if (directOnly && (hasNonRootPath || parsed.rawQuery != null)) return null
         val host = parsed.host?.trim('[', ']') ?: return null
         val port = when {
             parsed.port != -1 -> parsed.port.takeIfValidPort() ?: return null
