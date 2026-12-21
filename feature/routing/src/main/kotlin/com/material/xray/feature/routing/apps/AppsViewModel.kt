@@ -242,37 +242,62 @@ class AppsViewModel(
         )
     }
 
-    private val listedApps: StateFlow<List<AppItem>> = combine(
+    private val resolvedInstalledApps: StateFlow<List<AppItem>> = combine(
         installedApps,
         bypassedApps,
-        appListFilters,
         routeOptions,
         effectiveUseRootService,
-    ) { installed, assignments, filters, options, useRootService ->
+    ) { installed, assignments, options, useRootService ->
         val assignmentByApp = assignments.associateBy { appKey(it.profileId, it.packageName) }
         val serverOptionsById = options
             .filter { it.kind == AppRouteKind.SERVER && it.serverId != null }
             .associateBy { requireNotNull(it.serverId) }
-        installed
-            .map { app ->
-                val assignment = assignmentByApp[app.appKey]
-                val option = app.resolveRouteOption(assignment, serverOptionsById, useRootService)
-                app.copy(
-                    routeKey = option.key,
-                    routeKind = option.kind,
-                    alwaysProxied = useRootService && assignment?.routeAssignment()?.alwaysProxied == true,
-                    customRouted = option.kind != AppRouteKind.DEFAULT ||
-                        (useRootService && assignment?.routeAssignment()?.alwaysProxied == true),
-                    routeTitle = option.title,
-                    routeDescription = option.description,
-                )
-            }
+        installed.map { app ->
+            val assignment = assignmentByApp[app.appKey]
+            val option = app.resolveRouteOption(assignment, serverOptionsById, useRootService)
+            app.copy(
+                routeKey = option.key,
+                routeKind = option.kind,
+                alwaysProxied = useRootService && assignment?.routeAssignment()?.alwaysProxied == true,
+                customRouted = option.kind != AppRouteKind.DEFAULT ||
+                    (useRootService && assignment?.routeAssignment()?.alwaysProxied == true),
+                routeTitle = option.title,
+                routeDescription = option.description,
+            )
+        }
+    }
+        // Joining assignments over every installed app is linear in the size of the app list;
+        // keep it off the main dispatcher.
+        .flowOn(defaultDispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    internal val exportSummary: StateFlow<AppClipboardExportSummary> = resolvedInstalledApps
+        .map { apps ->
+            AppClipboardExportSummary(
+                proxiedPackages = apps
+                    .filter { it.routeKind == AppRouteKind.DEFAULT || it.routeKind == AppRouteKind.SERVER || it.alwaysProxied }
+                    .map(AppItem::packageName)
+                    .distinct()
+                    .sorted(),
+                notProxiedPackages = apps
+                    .filter { it.routeKind == AppRouteKind.DIRECT || it.routeKind == AppRouteKind.BYPASS }
+                    .map(AppItem::packageName)
+                    .distinct()
+                    .sorted(),
+            )
+        }
+        .flowOn(defaultDispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppClipboardExportSummary())
+
+    private val listedApps: StateFlow<List<AppItem>> = combine(
+        resolvedInstalledApps,
+        appListFilters,
+    ) { resolved, filters ->
+        resolved
             .filter { filters.showSystemApps || !it.systemApp }
             .filter { filters.showWorkProfileApps || !it.workProfile }
             .sortedWith(AppListComparator)
     }
-        // Joining assignments over every installed app and re-sorting is linear in the size of
-        // the app list; keep it off the main dispatcher.
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -464,6 +489,73 @@ class AppsViewModel(
                 }
             }
         }
+    }
+
+    internal fun prepareClipboardImport(rawClipboard: String): AppClipboardImportPreview {
+        val installedPackages = installedApps.value.mapTo(mutableSetOf()) { it.packageName }
+        return matchClipboardImport(parseAppClipboardList(rawClipboard), installedPackages)
+    }
+
+    internal fun importAppRoutes(
+        matchedPackages: Set<String>,
+        action: AppClipboardImportAction,
+        proxyOption: AppRouteOption,
+        alwaysProxied: Boolean,
+        replaceOtherApps: Boolean,
+    ) {
+        viewModelScope.launch {
+            routeWriteMutex.withLock {
+                val apps = installedApps.value
+                if (apps.isEmpty() || matchedPackages.isEmpty()) return@withLock
+                val useRootService = effectiveUseRootService.first()
+                val targetAssignment = resolveImportTargetAssignment(
+                    action = action,
+                    proxyOption = proxyOption,
+                    alwaysProxied = alwaysProxied,
+                    useRootService = useRootService,
+                )
+                val records = apps.toInstalledRecords()
+                val changed = appBypassDao.replaceAllWith { current ->
+                    buildImportedAppAssignments(
+                        installedApps = records,
+                        currentAssignments = current,
+                        matchedPackages = matchedPackages,
+                        targetAssignment = targetAssignment,
+                        replaceOtherApps = replaceOtherApps,
+                    )
+                }
+                if (changed) {
+                    routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
+                }
+            }
+        }
+    }
+
+    private fun resolveImportTargetAssignment(
+        action: AppClipboardImportAction,
+        proxyOption: AppRouteOption,
+        alwaysProxied: Boolean,
+        useRootService: Boolean,
+    ): AppRouteAssignment = when (action) {
+        AppClipboardImportAction.Proxy -> {
+            if (!useRootService) {
+                AppRouteAssignment(AppRouteMode.DefaultSelected)
+            } else {
+                val base = when (proxyOption.kind) {
+                    AppRouteKind.SERVER -> proxyOption.serverId?.let { AppRouteAssignment(AppRouteMode.Server, it) }
+                        ?: AppRouteAssignment(AppRouteMode.DefaultSelected)
+
+                    else -> AppRouteAssignment(AppRouteMode.DefaultSelected)
+                }
+                base.copy(alwaysProxied = alwaysProxied)
+            }
+        }
+
+        AppClipboardImportAction.NotProxied -> AppRouteAssignment(AppRouteMode.Direct)
+
+        AppClipboardImportAction.BypassTun -> AppRouteAssignment(
+            if (useRootService) AppRouteMode.Bypass else AppRouteMode.Direct,
+        )
     }
 
     private fun AppItem.resolveRouteOption(

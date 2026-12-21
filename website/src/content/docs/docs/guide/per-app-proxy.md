@@ -25,6 +25,10 @@ In rootless mode, rootful-only routes are skipped, and the log says how many wer
 
 The menu has **Bypass all apps**, which sets every app to *Not proxied*, and **Reset to defaults**.
 
+**Import from clipboard** reads package names from the clipboard and opens a dialog to assign them to a route. It accepts plain lists separated by newlines, commas, semicolons or whitespace (such as Happ exports), as well as lists with an optional leading `true` or `false` bypass flag (such as v2rayNG exports). When proxying the listed apps in rootful mode, you can pick a specific server and **Always proxied**; the dialog also lets you choose whether unlisted apps switch to the opposite route or stay unchanged.
+
+**Export to clipboard** copies either the proxied or the non-proxied package names, one per line.
+
 ## Provider-managed app routing
 
 A subscription can [supply a per-app list](/docs/providers/per-app-routing/). While **Settings → Routing policy** is set to *Subscription provider* (the default), the selected subscription's list is applied automatically and the Apps tab shows who manages it.
