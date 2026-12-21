@@ -38,6 +38,16 @@ object FirewallCommands {
             add("true")
         }.joinToString("; ")
     }
+
+    fun localAddressMatchProbeCommand(tool: String, table: String, chain: String): String {
+        require(tool in tools)
+        require(table in listOf("mangle", "filter", "nat"))
+        require(chain.matches(Regex("[A-Za-z0-9_]+")))
+        return "$tool -t $table -N $chain && " +
+            "{ $tool -t $table -A $chain -m addrtype --dst-type LOCAL -j RETURN; result=\$?; " +
+            "$tool -t $table -F $chain; flushed=\$?; $tool -t $table -X $chain; removed=\$?; " +
+            "[ \$result -eq 0 ] && [ \$flushed -eq 0 ] && [ \$removed -eq 0 ]; }"
+    }
 }
 
 /** Braces keep an individual command's || or semicolons from masking an earlier failure. */

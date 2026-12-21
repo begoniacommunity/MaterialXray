@@ -1628,6 +1628,10 @@ class ConnectionManagerTest {
     private class FakeTunGateway : TunRoutingGateway {
         var configureResult = TunManager.TunSetupResult(success = true)
         var routingResult = TunManager.RoutingResult(success = true)
+        var dynamicLocalAddresses = false
+        var restoredDynamicLocalAddresses: Boolean? = null
+        var refreshTetherCalls = 0
+        var refreshTetherResult = TunManager.TetherAddressRefreshResult(success = true)
         var applyCalls = 0
         var availableWlanName: String? = "wlan0"
         var nameDetectionCalls = 0
@@ -1636,6 +1640,17 @@ class ConnectionManagerTest {
         var lastConfiguredAllowIpv6: Boolean? = null
         val detectedRouteTunNames = mutableListOf<String>()
         val physicalRoutes = mutableListOf<TunManager.PhysicalRoute?>()
+
+        override fun usesDynamicLocalAddresses(): Boolean = restoredDynamicLocalAddresses ?: dynamicLocalAddresses
+
+        override fun restoreTetherDynamicLocalAddresses(dynamicLocalAddresses: Boolean) {
+            restoredDynamicLocalAddresses = dynamicLocalAddresses
+        }
+
+        override suspend fun refreshTetherAddresses(): TunManager.TetherAddressRefreshResult {
+            refreshTetherCalls += 1
+            return refreshTetherResult
+        }
 
         override suspend fun findAvailableWlanName(): String? {
             nameDetectionCalls += 1
@@ -1997,6 +2012,24 @@ class ConnectionManagerTest {
                 readConfig = { harness.binary.configJson },
                 routingUpdateCalls = { harness.xrayRoutingUpdater.calls },
                 appUid = harness.environment.appUid,
+            )
+        }
+
+        internal fun createTunTetherTestContext(
+            dynamicLocalAddresses: Boolean = false,
+            routingResult: TunManager.RoutingResult = TunManager.RoutingResult(success = true),
+            refreshTetherResult: TunManager.TetherAddressRefreshResult = TunManager.TetherAddressRefreshResult(success = true),
+        ): TunTetherTestContext {
+            val harness = Harness()
+            harness.tunGateway.dynamicLocalAddresses = dynamicLocalAddresses
+            harness.tunGateway.routingResult = routingResult
+            harness.tunGateway.refreshTetherResult = refreshTetherResult
+            return TunTetherTestContext(
+                manager = harness.manager,
+                log = harness.log,
+                readState = { harness.stateStore.state },
+                refreshCalls = { harness.tunGateway.refreshTetherCalls },
+                restoredDynamicMode = { harness.tunGateway.restoredDynamicLocalAddresses },
             )
         }
 

@@ -13,6 +13,7 @@ class StartupDiagnosticsLoggerTest {
         assertTrue(lines.any { it.contains("version=0.6.0 (600)") })
         assertTrue(lines.any { it.contains("model=Test Phone") })
         assertTrue(lines.any { it.contains("passiveWatchdog=true") })
+        assertTrue(lines.any { it.contains("tether=false") })
         assertTrue(lines.any { it.contains("buffer=64 KiB") })
         assertTrue(lines.any { it.contains("rules=2/3 enabled") })
         assertTrue(lines.none { it.contains('\n') })

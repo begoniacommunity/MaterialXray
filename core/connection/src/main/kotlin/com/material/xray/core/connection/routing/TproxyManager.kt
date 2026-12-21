@@ -40,10 +40,13 @@ class TproxyManager internal constructor(
     private var installedGuard: String? = null
     private var activationAppliedAtomically = false
     private val localAddressTracker = LocalAddressChangeTracker()
-    private var dynamicLocalAddresses = false
+
+    @Volatile private var dynamicLocalAddresses = false
     private var ipv6UnreachableRoutingSupported: Boolean? = null
 
     internal suspend fun readLocalAddresses(includeIpv6: Boolean): List<String> = LocalAddresses.read(includeIpv6, executeCommand)
+
+    fun usesDynamicLocalAddresses(): Boolean = dynamicLocalAddresses
 
     suspend fun localAddressesChanged(): Boolean {
         if (dynamicLocalAddresses) return false
@@ -62,14 +65,11 @@ class TproxyManager internal constructor(
         }
     }
 
-    private fun localAddressMatchProbeCommand(tool: String, appUid: Int): String {
-        require(tool in FirewallCommands.tools)
-        val chain = "MXD${appUid.toString(16)}"
-        return "$tool -t mangle -N $chain && " +
-            "{ $tool -t mangle -A $chain -m addrtype --dst-type LOCAL -j RETURN; result=\$?; " +
-            "$tool -t mangle -F $chain; flushed=\$?; $tool -t mangle -X $chain; removed=\$?; " +
-            "[ \$result -eq 0 ] && [ \$flushed -eq 0 ] && [ \$removed -eq 0 ]; }"
-    }
+    private fun localAddressMatchProbeCommand(tool: String, appUid: Int): String = FirewallCommands.localAddressMatchProbeCommand(
+        tool = tool,
+        table = "mangle",
+        chain = "MXD${appUid.toString(16)}",
+    )
 
     /**
      * Installs or refreshes the startup guard. A reconnect asks again for the guard it installed a

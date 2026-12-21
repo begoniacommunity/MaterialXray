@@ -220,15 +220,58 @@ class TunManagerTest {
     }
 
     @Test
-    fun `tether routing captures DNS and public traffic while preserving upstream and LAN`() = runTest {
+    fun `tether routing uses dynamic addrtype matching when kernel supports it`() = runTest {
+        val commands = mutableListOf<String>()
+        val manager = TunManager { command ->
+            commands += command
+            successfulCommand()
+        }
+
+        val result = manager.applyRouting(
+            tunName = "xray0",
+            fwmark = 255,
+            routeTable = 100,
+            bypassTable = 101,
+            physicalRoute = TunManager.PhysicalRoute("wlan0", "192.0.2.1", "main"),
+            allowIpv6 = false,
+            bypassUids = emptySet(),
+            tunnelTetheredClients = true,
+        )
+
+        assertTrue(result.success)
+        assertEquals(true, result.tetherDynamicLocalAddresses)
+        assertTrue(manager.usesDynamicLocalAddresses())
+        assertFalse(commands.any { it == LocalAddresses.COMMAND })
+        val command = commands.joinToString("\n")
+        assertTrue(command.contains("fwmark 0x10000000/0x10000000 table 100 prio 11998"))
+        assertTrue(command.contains("iptables -w 2 -t mangle -A MXTP -i 'wlan0' -j RETURN"))
+        assertTrue(command.contains("iptables -w 2 -t mangle -A MXTP -m addrtype --dst-type LOCAL -j RETURN"))
+        assertTrue(
+            command.indexOf("-A MXTP -p tcp --dport 53 -j MARK") <
+                command.indexOf("-A MXTP -m addrtype --dst-type LOCAL -j RETURN"),
+        )
+        assertTrue(command.contains("iptables -w 2 -t nat -A MXTD -m mark --mark 0x10000000/0x10000000 -m addrtype --dst-type LOCAL -p udp --dport 53 -j DNAT --to-destination 198.51.100.1"))
+        assertFalse(command.contains("ip6tables -w 2 -t mangle -N MXTP"))
+        assertFalse(command.contains("ip6tables -w 2 -t nat -N MXTD"))
+        assertTrue(command.contains("ip6tables -w 2 -t filter -A MXTF -j REJECT --reject-with icmp6-no-route"))
+        commands.forEach { generated ->
+            assertEquals(0, shProcess(generated, syntaxOnly = true).start().waitFor())
+        }
+
+        assertFalse(manager.localAddressesChanged())
+        assertFalse(manager.localAddressesChanged())
+    }
+
+    @Test
+    fun `tether routing falls back to static local addresses and refreshes in place when addrtype is unavailable`() = runTest {
         val commands = mutableListOf<String>()
         var localAddresses = "1: lo inet 127.0.0.1/8 scope host lo\n2: ap0 inet 192.168.43.1/24 scope global ap0"
         val manager = TunManager { command ->
             commands += command
-            if (command == LocalAddresses.COMMAND) {
-                successfulCommand(localAddresses)
-            } else {
-                successfulCommand()
+            when {
+                command.contains("-m addrtype --dst-type LOCAL") -> RootShell.Result(1, "", "No chain/target/match")
+                command == LocalAddresses.COMMAND -> successfulCommand(localAddresses)
+                else -> successfulCommand()
             }
         }
 
@@ -244,18 +287,11 @@ class TunManagerTest {
         )
 
         assertTrue(result.success)
-        val command = commands.joinToString("\n")
-        assertTrue(command.contains("fwmark 0x10000000/0x10000000 table 100 prio 11998"))
-        assertTrue(command.contains("iptables -w 2 -t mangle -A MXTP -i 'wlan0' -j RETURN"))
-        assertTrue(command.indexOf("--dport 53 -j MARK") < command.indexOf("-d 192.168.0.0/16 -j RETURN"))
-        assertTrue(command.contains("iptables -w 2 -t nat -A MXTD"))
-        assertTrue(command.contains("--to-destination 198.51.100.1"))
-        assertFalse(command.contains("ip6tables -w 2 -t mangle -N MXTP"))
-        assertFalse(command.contains("ip6tables -w 2 -t nat -N MXTD"))
-        assertTrue(command.contains("ip6tables -w 2 -t filter -A MXTF -j REJECT --reject-with icmp6-no-route"))
-        commands.forEach { generated ->
-            assertEquals(0, shProcess(generated, syntaxOnly = true).start().waitFor())
-        }
+        assertEquals(false, result.tetherDynamicLocalAddresses)
+        assertFalse(manager.usesDynamicLocalAddresses())
+        val setupCommand = commands.joinToString("\n")
+        assertTrue(setupCommand.contains("iptables -w 2 -t mangle -A MXTP -d 192.168.43.1/32 -j RETURN"))
+        assertTrue(setupCommand.contains("iptables -w 2 -t nat -A MXTD -m mark --mark 0x10000000/0x10000000 -d 192.168.43.1/32 -p udp --dport 53 -j DNAT --to-destination 198.51.100.1"))
 
         localAddresses += "\n2: ap0 inet6 2001:db8::1/64 scope global"
         assertFalse(manager.localAddressesChanged())
@@ -263,6 +299,69 @@ class TunManagerTest {
         localAddresses += "\n3: rndis0 inet 192.168.44.1/24 scope global rndis0"
         assertFalse(manager.localAddressesChanged())
         assertTrue(manager.localAddressesChanged())
+
+        commands.clear()
+        val refresh = manager.refreshTetherAddresses()
+        assertTrue(refresh.success)
+        assertEquals(listOf("192.168.44.1/32"), refresh.added)
+        assertEquals(emptyList<String>(), refresh.removed)
+        val refreshCommand = commands.filterNot { it == LocalAddresses.COMMAND }.single()
+        assertTrue(refreshCommand.contains("-t mangle -N MXTPN"))
+        assertTrue(refreshCommand.contains("-t mangle -A MXTPN -d 192.168.44.1/32 -j RETURN"))
+        assertTrue(refreshCommand.contains("-t mangle -I PREROUTING 1 -j MXTPN"))
+        assertTrue(refreshCommand.contains("-t mangle -E MXTPN MXTP"))
+        assertTrue(refreshCommand.contains("-t nat -N MXTDN"))
+        assertTrue(refreshCommand.contains("-t nat -A MXTDN -m mark --mark 0x10000000/0x10000000 -d 192.168.44.1/32 -p udp --dport 53 -j DNAT --to-destination 198.51.100.1"))
+        assertTrue(refreshCommand.contains("-t nat -E MXTDN MXTD"))
+        assertFalse(refreshCommand.contains("MXTF"))
+        assertEquals(0, shProcess(refreshCommand, syntaxOnly = true).start().waitFor())
+
+        assertFalse(manager.localAddressesChanged())
+        assertFalse(manager.localAddressesChanged())
+    }
+
+    @Test
+    fun `ipv6 tether probe checks both iptables and ip6tables across mangle and nat`() = runTest {
+        val probes = mutableListOf<String>()
+        val manager = TunManager { command ->
+            if (command.contains("-m addrtype --dst-type LOCAL")) {
+                probes += command
+                RootShell.Result(if (command.startsWith("ip6tables") && command.contains("-t nat")) 1 else 0, "", "")
+            } else if (command == LocalAddresses.COMMAND) {
+                successfulCommand("1: lo inet 127.0.0.1/8 scope host lo\n2: ap0 inet 192.168.43.1/24 scope global ap0")
+            } else {
+                successfulCommand()
+            }
+        }
+
+        val result = manager.applyRouting(
+            tunName = "xray0",
+            fwmark = 255,
+            routeTable = 100,
+            bypassTable = 101,
+            physicalRoute = TunManager.PhysicalRoute("wlan0", "192.0.2.1", "main"),
+            allowIpv6 = true,
+            bypassUids = emptySet(),
+            tunnelTetheredClients = true,
+        )
+
+        assertTrue(result.success)
+        assertEquals(false, result.tetherDynamicLocalAddresses)
+        assertEquals(4, probes.size)
+    }
+
+    @Test
+    fun `restored dynamic tether mode disables local address polling`() = runTest {
+        var addressReadCalls = 0
+        val manager = TunManager { command ->
+            if (command == LocalAddresses.COMMAND) addressReadCalls++
+            successfulCommand()
+        }
+
+        manager.restoreTetherDynamicLocalAddresses(true)
+        assertTrue(manager.usesDynamicLocalAddresses())
+        assertFalse(manager.localAddressesChanged())
+        assertEquals(0, addressReadCalls)
     }
 
     @Test

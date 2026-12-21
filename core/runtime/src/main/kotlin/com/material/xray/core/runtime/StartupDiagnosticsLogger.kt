@@ -78,6 +78,7 @@ class StartupDiagnosticsLogger(
             xrayGoMaxProcs = runtimeSettings.xrayGoMaxProcs,
             memoryRestartThresholdMiB = settingsRepository.xrayMemoryRestartThresholdMiB.first(),
             bypassLan = runtimeSettings.bypassLan,
+            tunnelTetheredClients = runtimeSettings.tunnelTetheredClients,
             ipv6Mode = settingsRepository.ipv6Mode.first().persistedValue,
             defaultOutbound = runtimeSettings.defaultOutbound.tag,
             xrayLogLevel = runtimeSettings.logLevel.value,
@@ -132,6 +133,7 @@ internal data class StartupDiagnosticSnapshot(
     val xrayGoMaxProcs: Int,
     val memoryRestartThresholdMiB: Int,
     val bypassLan: Boolean,
+    val tunnelTetheredClients: Boolean = false,
     val ipv6Mode: String,
     val defaultOutbound: String,
     val xrayLogLevel: String,
@@ -161,7 +163,7 @@ internal fun formatStartupDiagnostics(snapshot: StartupDiagnosticSnapshot): List
         "Power: batteryOptimizationsIgnored=$batteryOptimizationsIgnored, " +
             "lowPowerStandbyExempt=${lowPowerStandbyExempt?.toString() ?: "unsupported"}",
         "Connection settings: mode=$serviceMode, autoConnect=$autoConnect, passiveWatchdog=$passiveHealthMonitoring, " +
-            "bypassLan=$bypassLan, ipv6=$ipv6Mode",
+            "tether=$tunnelTetheredClients, bypassLan=$bypassLan, ipv6=$ipv6Mode",
         "Xray settings: tun=${tunName.diagnosticValue()}, mtu=$tunMtu, buffer=$xrayBufferSizeKiB KiB, " +
             "gomaxprocs=${if (xrayGoMaxProcs > 0) xrayGoMaxProcs else "auto"}, memoryRestart=$memoryRestartThresholdMiB MiB, outbound=${defaultOutbound.diagnosticValue()}, " +
             "logLevel=${xrayLogLevel.diagnosticValue()}",

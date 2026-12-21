@@ -112,6 +112,8 @@ data class XrayState(
     val dnsProxyPid: Int? = null,
     /** Loopback UDP port where Xray receives queries forwarded by `libmxraydns.so`. */
     val dnsProxyPort: Int? = null,
+    /** Whether Root TUN tether routing uses kernel `addrtype` (`true`), static snapshot (`false`), or is inactive (`null`). */
+    val tunTetherDynamicLocalAddresses: Boolean? = null,
 )
 
 /**

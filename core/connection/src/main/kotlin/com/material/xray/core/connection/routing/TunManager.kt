@@ -21,8 +21,80 @@ class TunManager internal constructor(
 
     private val localAddressTracker = LocalAddressChangeTracker()
 
-    suspend fun localAddressesChanged(): Boolean = localAddressTracker.hasStableChange(
-        LocalAddresses.read(localAddressTracker.includeIpv6, executeCommand),
+    @Volatile private var activeTetherConfig: TetherConfig? = null
+
+    @Volatile private var restoredDynamicLocalAddresses: Boolean = false
+    private var installedLocalAddresses: List<String> = emptyList()
+
+    fun usesDynamicLocalAddresses(): Boolean = activeTetherConfig?.dynamicLocalAddresses ?: restoredDynamicLocalAddresses
+
+    fun restoreTetherDynamicLocalAddresses(dynamicLocalAddresses: Boolean) {
+        restoredDynamicLocalAddresses = dynamicLocalAddresses
+    }
+
+    suspend fun supportsDynamicLocalAddresses(includeIpv6: Boolean): Boolean {
+        val tools = if (includeIpv6) FirewallCommands.tools else listOf(IPV4)
+        val tables = listOf("mangle", "nat")
+        return tools.all { tool ->
+            tables.all { table ->
+                executeCommand(
+                    FirewallCommands.localAddressMatchProbeCommand(
+                        tool = tool,
+                        table = table,
+                        chain = TETHER_ADDRTYPE_PROBE_CHAIN,
+                    ),
+                ).isSuccess
+            }
+        }
+    }
+
+    suspend fun localAddressesChanged(): Boolean {
+        if (usesDynamicLocalAddresses()) return false
+        return localAddressTracker.hasStableChange(
+            LocalAddresses.read(localAddressTracker.includeIpv6, executeCommand),
+        )
+    }
+
+    suspend fun refreshTetherAddresses(): TetherAddressRefreshResult {
+        val config = activeTetherConfig
+            ?: return TetherAddressRefreshResult(success = false, error = "TUN tether configuration is not active")
+        if (config.dynamicLocalAddresses) {
+            return TetherAddressRefreshResult(success = true)
+        }
+        val newAddresses = LocalAddresses.read(config.allowIpv6, executeCommand)
+        val previous = installedLocalAddresses
+        val added = newAddresses - previous.toSet()
+        val removed = previous - newAddresses.toSet()
+        val command = tetherAddressRefreshCommand(config, newAddresses)
+        val result = executeCommand(command)
+        if (!result.isSuccess) {
+            return TetherAddressRefreshResult(
+                success = false,
+                added = added,
+                removed = removed,
+                error = result.toRoutingError("tether address refresh").error,
+            )
+        }
+        installedLocalAddresses = newAddresses
+        localAddressTracker.markInstalled(newAddresses, config.allowIpv6)
+        return TetherAddressRefreshResult(success = true, added = added, removed = removed)
+    }
+
+    private data class TetherConfig(
+        val tunName: String,
+        val upstreamInterface: String,
+        val allowIpv6: Boolean,
+        val bypassLan: Boolean,
+        val dynamicLocalAddresses: Boolean,
+        val fakeDnsIpv4Pool: String?,
+        val fakeDnsIpv6Pool: String?,
+    )
+
+    data class TetherAddressRefreshResult(
+        val success: Boolean,
+        val added: List<String> = emptyList(),
+        val removed: List<String> = emptyList(),
+        val error: String? = null,
     )
 
     data class PhysicalRoute(
@@ -34,6 +106,8 @@ class TunManager internal constructor(
     data class RoutingResult(
         val success: Boolean,
         val error: String? = null,
+        val tetherDynamicLocalAddresses: Boolean? = null,
+        val tetherLocalAddressCount: Int = 0,
     )
 
     data class TunSetupResult(
@@ -295,23 +369,54 @@ class TunManager internal constructor(
         val setupResult = executeCommand(setupCommand)
         if (!setupResult.isSuccess) return setupResult.toRoutingError("IP routing setup")
 
+        var tetherDynamicLocalAddresses: Boolean? = null
+        var tetherLocalAddressCount = 0
         if (tunnelTetheredClients) {
-            val addresses = LocalAddresses.read(allowIpv6, executeCommand)
+            val dynamicLocalAddresses = supportsDynamicLocalAddresses(allowIpv6)
+            val addresses = if (dynamicLocalAddresses) emptyList() else LocalAddresses.read(allowIpv6, executeCommand)
             val tetherCommand = tetherSetupCommand(
                 tunName = tunName,
                 upstreamInterface = physicalRoute.dev,
                 allowIpv6 = allowIpv6,
                 bypassLan = bypassLan,
                 localAddresses = addresses,
+                dynamicLocalAddresses = dynamicLocalAddresses,
                 fakeDnsIpv4Pool = fakeDnsIpv4Pool,
                 fakeDnsIpv6Pool = fakeDnsIpv6Pool,
             )
             val tetherResult = executeCommand(tetherCommand)
             if (!tetherResult.isSuccess) return tetherResult.toRoutingError("tether routing setup")
-            localAddressTracker.markInstalled(addresses, allowIpv6)
+            activeTetherConfig = TetherConfig(
+                tunName = tunName,
+                upstreamInterface = physicalRoute.dev,
+                allowIpv6 = allowIpv6,
+                bypassLan = bypassLan,
+                dynamicLocalAddresses = dynamicLocalAddresses,
+                fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                fakeDnsIpv6Pool = fakeDnsIpv6Pool,
+            )
+            restoredDynamicLocalAddresses = dynamicLocalAddresses
+            installedLocalAddresses = addresses
+            if (!dynamicLocalAddresses) {
+                localAddressTracker.markInstalled(addresses, allowIpv6)
+            }
+            tetherDynamicLocalAddresses = dynamicLocalAddresses
+            tetherLocalAddressCount = addresses.size
+        } else {
+            activeTetherConfig = null
+            restoredDynamicLocalAddresses = false
+            installedLocalAddresses = emptyList()
         }
 
-        return removeRoutingUpdateGuard(updateGuardTable, routedProfileIds, bypassUids)
+        val guardRemoval = removeRoutingUpdateGuard(updateGuardTable, routedProfileIds, bypassUids)
+        return if (guardRemoval.success) {
+            guardRemoval.copy(
+                tetherDynamicLocalAddresses = tetherDynamicLocalAddresses,
+                tetherLocalAddressCount = tetherLocalAddressCount,
+            )
+        } else {
+            guardRemoval
+        }
     }
 
     suspend fun replacePhysicalBypassRoute(
@@ -435,6 +540,7 @@ class TunManager internal constructor(
         allowIpv6: Boolean,
         bypassLan: Boolean,
         localAddresses: List<String>,
+        dynamicLocalAddresses: Boolean = false,
         fakeDnsIpv4Pool: String? = null,
         fakeDnsIpv6Pool: String? = null,
     ): String {
@@ -446,8 +552,8 @@ class TunManager internal constructor(
         val ipv6BypassCidrs = IPV6_ALWAYS_BYPASS_CIDRS + ipv6Lan
         return buildList {
             add("echo 0 > ${shellQuote("/proc/sys/net/ipv4/conf/$tunName/rp_filter")} 2>/dev/null || true")
-            addAll(tetherMangleSetup(IPV4, tun, upstream, ipv4BypassCidrs, localAddresses))
-            addAll(tetherDnsSetup(IPV4, TETHER_DNS_IPV4, localAddresses))
+            addAll(tetherMangleSetup(IPV4, tun, upstream, ipv4BypassCidrs, localAddresses, dynamicLocalAddresses))
+            addAll(tetherDnsSetup(IPV4, TETHER_DNS_IPV4, localAddresses, dynamicLocalAddresses))
             addAll(
                 tetherForwardSetup(
                     IPV4,
@@ -458,11 +564,79 @@ class TunManager internal constructor(
                 ),
             )
             if (allowIpv6) {
-                addAll(tetherMangleSetup(IPV6, tun, upstream, ipv6BypassCidrs, localAddresses))
-                addAll(tetherDnsSetup(IPV6, TETHER_DNS_IPV6, localAddresses))
+                addAll(tetherMangleSetup(IPV6, tun, upstream, ipv6BypassCidrs, localAddresses, dynamicLocalAddresses))
+                addAll(tetherDnsSetup(IPV6, TETHER_DNS_IPV6, localAddresses, dynamicLocalAddresses))
             }
             addAll(tetherForwardSetup(IPV6, tun, upstream, allowIpv6, ipv6BypassCidrs))
         }.shellAnd()
+    }
+
+    private fun tetherAddressRefreshCommand(config: TetherConfig, localAddresses: List<String>): String {
+        val tun = shellQuote(config.tunName)
+        val upstream = shellQuote(config.upstreamInterface)
+        val ipv4Lan = subtractCidrs(IPV4_LAN_CIDRS.takeIf { config.bypassLan }.orEmpty(), listOfNotNull(config.fakeDnsIpv4Pool))
+        val ipv6Lan = subtractCidrs(IPV6_LAN_CIDRS.takeIf { config.bypassLan }.orEmpty(), listOfNotNull(config.fakeDnsIpv6Pool.takeIf { config.allowIpv6 }))
+        val ipv4BypassCidrs = IPV4_ALWAYS_BYPASS_CIDRS + ipv4Lan
+        val ipv6BypassCidrs = IPV6_ALWAYS_BYPASS_CIDRS + ipv6Lan
+        return buildList {
+            addAll(
+                tetherChainSwap(
+                    tool = IPV4,
+                    table = "mangle",
+                    liveChain = TETHER_PREROUTING_CHAIN,
+                    stagingChain = TETHER_PREROUTING_STAGING_CHAIN,
+                    rules = tetherMangleRules(IPV4, TETHER_PREROUTING_STAGING_CHAIN, tun, upstream, ipv4BypassCidrs, localAddresses, dynamicLocalAddresses = false),
+                ),
+            )
+            addAll(
+                tetherChainSwap(
+                    tool = IPV4,
+                    table = "nat",
+                    liveChain = TETHER_DNS_CHAIN,
+                    stagingChain = TETHER_DNS_STAGING_CHAIN,
+                    rules = tetherDnsRules(IPV4, TETHER_DNS_STAGING_CHAIN, TETHER_DNS_IPV4, localAddresses, dynamicLocalAddresses = false),
+                ),
+            )
+            if (config.allowIpv6) {
+                addAll(
+                    tetherChainSwap(
+                        tool = IPV6,
+                        table = "mangle",
+                        liveChain = TETHER_PREROUTING_CHAIN,
+                        stagingChain = TETHER_PREROUTING_STAGING_CHAIN,
+                        rules = tetherMangleRules(IPV6, TETHER_PREROUTING_STAGING_CHAIN, tun, upstream, ipv6BypassCidrs, localAddresses, dynamicLocalAddresses = false),
+                    ),
+                )
+                addAll(
+                    tetherChainSwap(
+                        tool = IPV6,
+                        table = "nat",
+                        liveChain = TETHER_DNS_CHAIN,
+                        stagingChain = TETHER_DNS_STAGING_CHAIN,
+                        rules = tetherDnsRules(IPV6, TETHER_DNS_STAGING_CHAIN, TETHER_DNS_IPV6, localAddresses, dynamicLocalAddresses = false),
+                    ),
+                )
+            }
+        }.shellAnd()
+    }
+
+    private fun tetherChainSwap(
+        tool: String,
+        table: String,
+        liveChain: String,
+        stagingChain: String,
+        rules: List<String>,
+    ): List<String> = buildList {
+        add("while $tool -t $table -D PREROUTING -j $stagingChain 2>/dev/null; do :; done")
+        add("$tool -t $table -F $stagingChain 2>/dev/null || true")
+        add("$tool -t $table -X $stagingChain 2>/dev/null || true")
+        add("$tool -t $table -N $stagingChain")
+        addAll(rules)
+        add("$tool -t $table -I PREROUTING 1 -j $stagingChain")
+        add("while $tool -t $table -D PREROUTING -j $liveChain 2>/dev/null; do :; done")
+        add("$tool -t $table -F $liveChain 2>/dev/null || true")
+        add("$tool -t $table -X $liveChain 2>/dev/null || true")
+        add("$tool -t $table -E $stagingChain $liveChain")
     }
 
     private fun tetherMangleSetup(
@@ -471,40 +645,91 @@ class TunManager internal constructor(
         upstreamInterface: String,
         bypassCidrs: List<String>,
         localAddresses: List<String>,
+        dynamicLocalAddresses: Boolean,
     ): List<String> = buildList {
         add("$tool -t mangle -N $TETHER_PREROUTING_CHAIN")
-        add("$tool -t mangle -A $TETHER_PREROUTING_CHAIN -i $tunName -j RETURN")
-        add("$tool -t mangle -A $TETHER_PREROUTING_CHAIN -i $upstreamInterface -j RETURN")
-        for (protocol in listOf("tcp", "udp")) {
-            add(
-                "$tool -t mangle -A $TETHER_PREROUTING_CHAIN -p $protocol --dport 53 " +
-                    "-j MARK --set-xmark $TETHER_MARK_HEX/$TETHER_MARK_HEX",
-            )
-        }
-        LocalAddresses.forTool(localAddresses, tool).forEach { address ->
-            add("$tool -t mangle -A $TETHER_PREROUTING_CHAIN -d $address -j RETURN")
-        }
-        bypassCidrs.forEach { cidr ->
-            add("$tool -t mangle -A $TETHER_PREROUTING_CHAIN -d $cidr -j RETURN")
-        }
-        add(
-            "$tool -t mangle -A $TETHER_PREROUTING_CHAIN " +
-                "-j MARK --set-xmark $TETHER_MARK_HEX/$TETHER_MARK_HEX",
+        addAll(
+            tetherMangleRules(
+                tool = tool,
+                chain = TETHER_PREROUTING_CHAIN,
+                tunName = tunName,
+                upstreamInterface = upstreamInterface,
+                bypassCidrs = bypassCidrs,
+                localAddresses = localAddresses,
+                dynamicLocalAddresses = dynamicLocalAddresses,
+            ),
         )
         add("$tool -t mangle -I PREROUTING 1 -j $TETHER_PREROUTING_CHAIN")
     }
 
-    private fun tetherDnsSetup(tool: String, destination: String, localAddresses: List<String>): List<String> = buildList {
-        add("$tool -t nat -N $TETHER_DNS_CHAIN")
-        LocalAddresses.forTool(localAddresses, tool).forEach { address ->
-            for (protocol in listOf("tcp", "udp")) {
-                add(
-                    "$tool -t nat -A $TETHER_DNS_CHAIN -m mark --mark $TETHER_MARK_HEX/$TETHER_MARK_HEX " +
-                        "-d $address -p $protocol --dport 53 -j DNAT --to-destination $destination",
-                )
+    private fun tetherMangleRules(
+        tool: String,
+        chain: String,
+        tunName: String,
+        upstreamInterface: String,
+        bypassCidrs: List<String>,
+        localAddresses: List<String>,
+        dynamicLocalAddresses: Boolean,
+    ): List<String> = buildList {
+        add("$tool -t mangle -A $chain -i $tunName -j RETURN")
+        add("$tool -t mangle -A $chain -i $upstreamInterface -j RETURN")
+        for (protocol in listOf("tcp", "udp")) {
+            add(
+                "$tool -t mangle -A $chain -p $protocol --dport 53 " +
+                    "-j MARK --set-xmark $TETHER_MARK_HEX/$TETHER_MARK_HEX",
+            )
+        }
+        if (dynamicLocalAddresses) {
+            add("$tool -t mangle -A $chain -m addrtype --dst-type LOCAL -j RETURN")
+        } else {
+            LocalAddresses.forTool(localAddresses, tool).forEach { address ->
+                add("$tool -t mangle -A $chain -d $address -j RETURN")
             }
         }
+        bypassCidrs.forEach { cidr ->
+            add("$tool -t mangle -A $chain -d $cidr -j RETURN")
+        }
+        add(
+            "$tool -t mangle -A $chain " +
+                "-j MARK --set-xmark $TETHER_MARK_HEX/$TETHER_MARK_HEX",
+        )
+    }
+
+    private fun tetherDnsSetup(
+        tool: String,
+        destination: String,
+        localAddresses: List<String>,
+        dynamicLocalAddresses: Boolean,
+    ): List<String> = buildList {
+        add("$tool -t nat -N $TETHER_DNS_CHAIN")
+        addAll(tetherDnsRules(tool, TETHER_DNS_CHAIN, destination, localAddresses, dynamicLocalAddresses))
         add("$tool -t nat -I PREROUTING 1 -j $TETHER_DNS_CHAIN")
+    }
+
+    private fun tetherDnsRules(
+        tool: String,
+        chain: String,
+        destination: String,
+        localAddresses: List<String>,
+        dynamicLocalAddresses: Boolean,
+    ): List<String> = buildList {
+        if (dynamicLocalAddresses) {
+            for (protocol in listOf("tcp", "udp")) {
+                add(
+                    "$tool -t nat -A $chain -m mark --mark $TETHER_MARK_HEX/$TETHER_MARK_HEX " +
+                        "-m addrtype --dst-type LOCAL -p $protocol --dport 53 -j DNAT --to-destination $destination",
+                )
+            }
+        } else {
+            LocalAddresses.forTool(localAddresses, tool).forEach { address ->
+                for (protocol in listOf("tcp", "udp")) {
+                    add(
+                        "$tool -t nat -A $chain -m mark --mark $TETHER_MARK_HEX/$TETHER_MARK_HEX " +
+                            "-d $address -p $protocol --dport 53 -j DNAT --to-destination $destination",
+                    )
+                }
+            }
+        }
     }
 
     private fun tetherForwardSetup(
@@ -558,11 +783,21 @@ class TunManager internal constructor(
             val saveTool = tool.substringBefore(' ') + "-save"
             val cleanup = listOf(
                 "while $tool -t mangle -D PREROUTING -j $TETHER_PREROUTING_CHAIN 2>/dev/null; do :; done",
+                "while $tool -t mangle -D PREROUTING -j $TETHER_PREROUTING_STAGING_CHAIN 2>/dev/null; do :; done",
                 "$tool -t mangle -F $TETHER_PREROUTING_CHAIN 2>/dev/null || true",
                 "$tool -t mangle -X $TETHER_PREROUTING_CHAIN 2>/dev/null || true",
+                "$tool -t mangle -F $TETHER_PREROUTING_STAGING_CHAIN 2>/dev/null || true",
+                "$tool -t mangle -X $TETHER_PREROUTING_STAGING_CHAIN 2>/dev/null || true",
+                "$tool -t mangle -F $TETHER_ADDRTYPE_PROBE_CHAIN 2>/dev/null || true",
+                "$tool -t mangle -X $TETHER_ADDRTYPE_PROBE_CHAIN 2>/dev/null || true",
                 "while $tool -t nat -D PREROUTING -j $TETHER_DNS_CHAIN 2>/dev/null; do :; done",
+                "while $tool -t nat -D PREROUTING -j $TETHER_DNS_STAGING_CHAIN 2>/dev/null; do :; done",
                 "$tool -t nat -F $TETHER_DNS_CHAIN 2>/dev/null || true",
                 "$tool -t nat -X $TETHER_DNS_CHAIN 2>/dev/null || true",
+                "$tool -t nat -F $TETHER_DNS_STAGING_CHAIN 2>/dev/null || true",
+                "$tool -t nat -X $TETHER_DNS_STAGING_CHAIN 2>/dev/null || true",
+                "$tool -t nat -F $TETHER_ADDRTYPE_PROBE_CHAIN 2>/dev/null || true",
+                "$tool -t nat -X $TETHER_ADDRTYPE_PROBE_CHAIN 2>/dev/null || true",
                 "while $tool -t filter -D INPUT -j $TETHER_INPUT_CHAIN 2>/dev/null; do :; done",
                 "$tool -t filter -F $TETHER_INPUT_CHAIN 2>/dev/null || true",
                 "$tool -t filter -X $TETHER_INPUT_CHAIN 2>/dev/null || true",
@@ -573,13 +808,16 @@ class TunManager internal constructor(
                 FirewallCommands.absentChains(listOf(TETHER_INPUT_CHAIN, TETHER_FORWARD_CHAIN), tables = listOf("filter"), tools = listOf(tool)),
                 "! $tool -t filter -C INPUT -j $TETHER_INPUT_CHAIN 2>/dev/null && " +
                     "! $tool -t mangle -C PREROUTING -j $TETHER_PREROUTING_CHAIN 2>/dev/null && " +
+                    "! $tool -t mangle -C PREROUTING -j $TETHER_PREROUTING_STAGING_CHAIN 2>/dev/null && " +
                     "! $tool -t nat -C PREROUTING -j $TETHER_DNS_CHAIN 2>/dev/null && " +
+                    "! $tool -t nat -C PREROUTING -j $TETHER_DNS_STAGING_CHAIN 2>/dev/null && " +
                     "! $tool -t filter -C INPUT -j $TETHER_FORWARD_CHAIN 2>/dev/null && " +
                     "! $tool -t filter -C FORWARD -j $TETHER_FORWARD_CHAIN 2>/dev/null",
             ).joinToString("; ")
             add(
                 "if rules=\$($saveTool 2>/dev/null); then " +
-                    "case \"\$rules\" in *$TETHER_PREROUTING_CHAIN*|*$TETHER_DNS_CHAIN*|" +
+                    "case \"\$rules\" in *$TETHER_PREROUTING_CHAIN*|*$TETHER_PREROUTING_STAGING_CHAIN*|" +
+                    "*$TETHER_DNS_CHAIN*|*$TETHER_DNS_STAGING_CHAIN*|*$TETHER_ADDRTYPE_PROBE_CHAIN*|" +
                     "*$TETHER_FORWARD_CHAIN*|*$TETHER_INPUT_CHAIN*) $cleanup;; esac; else $cleanup; fi",
             )
         }
@@ -720,7 +958,10 @@ class TunManager internal constructor(
         internal const val TETHER_RULE_PRIORITY = 11998
         private const val TETHER_MARK_HEX = "0x10000000"
         internal const val TETHER_PREROUTING_CHAIN = "MXTP"
+        private const val TETHER_PREROUTING_STAGING_CHAIN = "MXTPN"
         private const val TETHER_DNS_CHAIN = "MXTD"
+        private const val TETHER_DNS_STAGING_CHAIN = "MXTDN"
+        private const val TETHER_ADDRTYPE_PROBE_CHAIN = "MXTPD"
         private const val TETHER_FORWARD_CHAIN = "MXTF"
         private const val TETHER_INPUT_CHAIN = "MXTI"
         private const val TETHER_DNS_IPV4 = "198.51.100.1"

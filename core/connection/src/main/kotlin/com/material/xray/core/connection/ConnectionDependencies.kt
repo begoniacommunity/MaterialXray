@@ -209,6 +209,7 @@ interface TproxyRoutingGateway {
         fakeDnsIpv6Pool: String? = null,
     ): TproxyTrafficPlan
 
+    fun usesDynamicLocalAddresses(): Boolean = false
     suspend fun localAddressesChanged(): Boolean = false
     suspend fun readLocalAddresses(includeIpv6: Boolean): List<String>
     suspend fun installGuard(plan: TproxyTrafficPlan): TunManager.RoutingResult
@@ -298,6 +299,7 @@ class TproxyManagerRoutingGateway(
         )
     }
 
+    override fun usesDynamicLocalAddresses(): Boolean = manager.usesDynamicLocalAddresses()
     override suspend fun localAddressesChanged(): Boolean = manager.localAddressesChanged()
     override suspend fun readLocalAddresses(includeIpv6: Boolean): List<String> = manager.readLocalAddresses(includeIpv6)
 

@@ -48,7 +48,16 @@ interface ActiveRoutingController {
 }
 
 interface TunRoutingGateway {
+    fun usesDynamicLocalAddresses(): Boolean = false
+
+    fun restoreTetherDynamicLocalAddresses(dynamicLocalAddresses: Boolean) = Unit
+
     suspend fun localAddressesChanged(): Boolean = false
+
+    suspend fun refreshTetherAddresses(): TunManager.TetherAddressRefreshResult = TunManager.TetherAddressRefreshResult(
+        success = false,
+        error = "TUN tether address refresh is unavailable",
+    )
 
     suspend fun findAvailableWlanName(): String?
 
@@ -104,7 +113,13 @@ class StateFileRoutingStateStore(
 class TunManagerRoutingGateway(
     private val tunManager: TunManager,
 ) : TunRoutingGateway {
+    override fun usesDynamicLocalAddresses(): Boolean = tunManager.usesDynamicLocalAddresses()
+
+    override fun restoreTetherDynamicLocalAddresses(dynamicLocalAddresses: Boolean) = tunManager.restoreTetherDynamicLocalAddresses(dynamicLocalAddresses)
+
     override suspend fun localAddressesChanged(): Boolean = tunManager.localAddressesChanged()
+
+    override suspend fun refreshTetherAddresses(): TunManager.TetherAddressRefreshResult = tunManager.refreshTetherAddresses()
 
     override suspend fun findAvailableWlanName(): String? = tunManager.findAvailableWlanName()
 
@@ -316,6 +331,7 @@ class ActiveRoutingUpdater(
                 physicalInterface = physicalRoute.dev,
                 physicalGateway = physicalRoute.gateway,
                 physicalTable = physicalRoute.table,
+                tunTetherDynamicLocalAddresses = routingResult.tetherDynamicLocalAddresses,
             ),
         )
         log.append(LogSource.APP, "App routing changes applied in ${elapsedRealtime() - startedAt} ms")

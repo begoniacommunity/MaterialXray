@@ -110,6 +110,8 @@ class ConnectionManager(
 
     private var rootRoutingKnownCleanForConnect = false
 
+    @Volatile private var activeTunTetherDynamicLocalAddresses: Boolean? = null
+
     // Root is the only runtime that installs routing outside the process; the rootless runtime
     // gets it from Android's VpnService.
     val isUsingRootRuntime: Boolean
@@ -782,6 +784,11 @@ class ConnectionManager(
                 ipv6Enabled = setup.runtimeSettings.allowIpv6,
                 dnsProxyPid = setup.dnsProxy?.pid,
                 dnsProxyPort = setup.dnsProxy?.port,
+                tunTetherDynamicLocalAddresses = if (setup.rootBackend == RootConnectionBackend.Tun && setup.managesSystemRouting) {
+                    activeTunTetherDynamicLocalAddresses
+                } else {
+                    null
+                },
             ),
         )
     }
@@ -867,6 +874,14 @@ class ConnectionManager(
                 }
                 tproxyPlan.runtimeState.standDownRoutes.takeIf { it.isNotEmpty() }?.let { routes ->
                     log.append(LogSource.APP, "Standing down for the other VPN: ${routes.joinToString()}")
+                }
+                if (tproxyPlan.runtimeState.tetherUpstreamInterface != null) {
+                    val mode = if (tproxyPlan.runtimeState.dynamicLocalAddresses) {
+                        "kernel addrtype (no local-address polling)"
+                    } else {
+                        "static address snapshot (${tproxyPlan.runtimeState.localAddresses.size} addresses)"
+                    }
+                    log.append(LogSource.APP, "Tether routing: $mode")
                 }
                 log.append(LogSource.APP, "TPROXY routing applied")
                 finishTransitionGuard()
@@ -1018,10 +1033,20 @@ class ConnectionManager(
             ),
         )
         if (!routingResult.success) {
+            activeTunTetherDynamicLocalAddresses = null
             fail(
                 environment.describe(ConnectionError.ApplyIpRouting(routingResult.error)),
             )
             return false
+        }
+        activeTunTetherDynamicLocalAddresses = routingResult.tetherDynamicLocalAddresses
+        if (tunnelTetheredClients) {
+            val mode = if (routingResult.tetherDynamicLocalAddresses == true) {
+                "kernel addrtype (no local-address polling)"
+            } else {
+                "static address snapshot (${routingResult.tetherLocalAddressCount} addresses)"
+            }
+            log.append(LogSource.APP, "Tether routing: $mode")
         }
         log.append(LogSource.APP, "IP routing applied")
         return true
@@ -1118,9 +1143,27 @@ class ConnectionManager(
 
     private enum class XrayApiReadiness { Ready, ProcessExited, TimedOut }
 
+    fun needsLocalAddressPolling(backend: RootConnectionBackend): Boolean = if (backend == RootConnectionBackend.Tproxy) {
+        !tproxyGateway.usesDynamicLocalAddresses()
+    } else {
+        !tunGateway.usesDynamicLocalAddresses()
+    }
+
     suspend fun localAddressesChanged(backend: RootConnectionBackend): Boolean = if (backend == RootConnectionBackend.Tproxy) tproxyGateway.localAddressesChanged() else tunGateway.localAddressesChanged()
 
-    suspend fun refreshTetherAddresses(): Boolean = tproxyRouting.refreshTetherAddresses()
+    suspend fun refreshTetherAddresses(backend: RootConnectionBackend = RootConnectionBackend.Tproxy): Boolean {
+        if (backend == RootConnectionBackend.Tproxy) return tproxyRouting.refreshTetherAddresses()
+        val result = tunGateway.refreshTetherAddresses()
+        if (result.added.isNotEmpty() || result.removed.isNotEmpty()) {
+            log.append(LogSource.APP, "TUN tether addresses changed: added=${result.added}, removed=${result.removed}")
+        }
+        if (!result.success) {
+            log.append(LogSource.APP, "TUN tether address update failed: ${result.error ?: "unknown error"}")
+            return false
+        }
+        log.append(LogSource.APP, "Tether addresses updated without restarting Xray")
+        return true
+    }
 
     suspend fun isTetherIngressActive(): Boolean = tproxyRouting.isTetherIngressActive()
 
@@ -1313,6 +1356,7 @@ class ConnectionManager(
         rootRuntimeKnownClean = cleaned && strategy?.managesSystemRouting == true && !preserveTproxyGuard
         if (rootRuntimeKnownClean) cleanup.recordKnownCleanState()
         runtimeState = XrayRuntimeState.Inactive
+        activeTunTetherDynamicLocalAddresses = null
         configWriter.active = null
         executeStep(
             ConnectionStep("Close Xray control API", ConnectionProgress.CleaningRuntime) {
@@ -1391,6 +1435,7 @@ class ConnectionManager(
         rootRuntimeKnownClean = cleaned && !preserveTproxyGuard
         if (rootRuntimeKnownClean) cleanup.recordKnownCleanState()
         runtimeState = XrayRuntimeState.Inactive
+        activeTunTetherDynamicLocalAddresses = null
         configWriter.active = null
         if (!cleaned) stateCoordinator.markError(environment.describe(ConnectionError.CleanupFailed))
         return cleaned
@@ -1416,6 +1461,7 @@ class ConnectionManager(
             cleanup.recordKnownCleanState()
         }
         runtimeState = XrayRuntimeState.Inactive
+        activeTunTetherDynamicLocalAddresses = null
         configWriter.active = null
         apiClients.close()
         if (!cleaned || !guardRemoved) {
@@ -1510,6 +1556,9 @@ class ConnectionManager(
                 if (state.rootConnectionBackend == RootConnectionBackend.Tproxy && tproxyState != null) {
                     tproxyRouting.verify(tproxyState)
                 } else {
+                    if (tunAvailable) {
+                        tunGateway.restoreTetherDynamicLocalAddresses(state.tunTetherDynamicLocalAddresses == true)
+                    }
                     tunAvailable
                 }
             },

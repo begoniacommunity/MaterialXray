@@ -1852,19 +1852,21 @@ class XrayService(
     }
 
     // Downstream hotspot/USB/Bluetooth interfaces are not default INTERNET networks. Keep
-    // their exact-address rules current even when passive health monitoring is disabled.
+    // their exact-address rules current on kernels without xt_addrtype even when passive health
+    // monitoring is disabled.
     private suspend fun refreshTetherLocalAddresses(backend: RootConnectionBackend) {
         if (!connectionManager.isUsingRootRuntime) return
-        if (backend == RootConnectionBackend.Tproxy) {
-            if (!connectionManager.isTetherIngressActive()) return
-        }
+        if (!connectionManager.needsLocalAddressPolling(backend)) return
+        if (backend == RootConnectionBackend.Tproxy && !connectionManager.isTetherIngressActive()) return
         runConnectionCommand {
             val config = activeConfig ?: return@runConnectionCommand
             if (connectionStateCoordinator.state.value !is ConnectionState.Connected) return@runConnectionCommand
+            if (!connectionManager.needsLocalAddressPolling(backend)) return@runConnectionCommand
             try {
                 if (connectionManager.localAddressesChanged(backend)) {
                     logBuffer.append(LogSource.APP, "Local interface addresses changed; refreshing tether routing")
-                    if (backend != RootConnectionBackend.Tproxy || !connectionManager.refreshTetherAddresses()) {
+                    if (!connectionManager.refreshTetherAddresses(backend)) {
+                        logBuffer.append(LogSource.APP, "In-place tether address refresh unavailable; restarting Xray runtime")
                         restartRuntime(config, ConnectionState.ApplyingRoutingChanges)
                     }
                 }
