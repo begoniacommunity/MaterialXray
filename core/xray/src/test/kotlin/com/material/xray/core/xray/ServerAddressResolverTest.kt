@@ -262,7 +262,7 @@ class ServerAddressResolverTest {
         val resolver = ServerAddressResolver(hostLookup = { listOf("192.0.2.1") })
         val wsServer = server(Protocol.VLESS).copy(
             address = "clean-ip.example",
-            transport = ServerConfig.Transport(type = "ws", host = "cdn.example"),
+            transport = ServerConfig.Transport(type = "ws", host = " cdn.example , backup.example "),
             security = ServerConfig.Security(type = "tls", sni = ""),
         )
 

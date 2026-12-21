@@ -1,8 +1,10 @@
 package com.material.xray.core.xray
 
+import com.material.xray.core.model.HTTP_HOST_TRANSPORTS
 import com.material.xray.core.model.NON_PROXY_OUTBOUND_PROTOCOLS
 import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.ServerConfig
+import com.material.xray.core.model.firstHttpHost
 import java.io.File
 import java.net.IDN
 import java.net.Inet6Address
@@ -202,9 +204,10 @@ class ServerAddressResolver(
     private fun ServerConfig.withHostDefaults(originalHost: String): ServerConfig {
         val transportType = transport.type.trim().lowercase()
         val securityType = security.type.trim().lowercase()
+        val transportHost = transport.host.firstHttpHost()
         val resolvedSecurity = if (security.sni.isBlank() && securityType in setOf("tls", "reality")) {
-            val fallbackSni = if (securityType == "tls" && transportType in setOf("ws", "xhttp", "httpupgrade")) {
-                transport.host.trim().substringBefore(',').trim().ifEmpty { originalHost }
+            val fallbackSni = if (securityType == "tls" && transportType in HTTP_HOST_TRANSPORTS) {
+                transportHost.ifEmpty { originalHost }
             } else {
                 originalHost
             }
@@ -213,8 +216,8 @@ class ServerAddressResolver(
             security
         }
 
-        val resolvedTransport = if (transport.host.isBlank() && transportType in setOf("ws", "xhttp", "httpupgrade")) {
-            transport.copy(host = originalHost)
+        val resolvedTransport = if (transportType in HTTP_HOST_TRANSPORTS) {
+            transport.copy(host = transportHost.ifEmpty { originalHost })
         } else {
             transport
         }

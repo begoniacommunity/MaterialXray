@@ -38,9 +38,27 @@ class ConfigParamEditorTest {
                 values + mapOf(
                     EditKey.SecuritySni to "",
                     EditKey.TransportType to "ws",
-                    EditKey.TransportHost to "cdn.example",
+                    EditKey.TransportHost to " , cdn.example , backup.example ",
                 ),
             )?.serverName,
+        )
+        assertEquals(
+            listOf("http/1.1"),
+            certificateEndpoint(
+                values + mapOf(
+                    EditKey.TransportType to "ws",
+                    EditKey.SecurityAlpn to "h2, http/1.1",
+                ),
+            )?.alpn,
+        )
+        assertEquals(
+            listOf("h2", "http/1.1"),
+            certificateEndpoint(
+                values + mapOf(
+                    EditKey.TransportType to "xhttp",
+                    EditKey.SecurityAlpn to "h2, http/1.1",
+                ),
+            )?.alpn,
         )
         assertEquals(8443, certificateEndpoint(values)?.port)
         assertNull(certificateEndpoint(values + (EditKey.SecurityType to "reality")))

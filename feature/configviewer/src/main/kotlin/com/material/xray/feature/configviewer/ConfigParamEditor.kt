@@ -1,10 +1,13 @@
 package com.material.xray.feature.configviewer
 
 import androidx.annotation.StringRes
+import com.material.xray.core.model.HTTP_HOST_TRANSPORTS
 import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.SERVER_EXTRA_HYSTERIA_OBFS_PASSWORD
 import com.material.xray.core.model.SERVER_EXTRA_WIREGUARD_PRESHARED_KEY
 import com.material.xray.core.model.ServerConfig
+import com.material.xray.core.model.firstHttpHost
+import com.material.xray.core.model.normalizeTransportAlpn
 import com.material.xray.core.model.parseCertificateFingerprints
 import com.material.xray.core.network.TlsCertificateEndpoint
 import com.material.xray.core.ui.R
@@ -213,10 +216,10 @@ internal fun certificateEndpoint(values: Map<EditKey, String>): TlsCertificateEn
     val address = values[EditKey.Address]?.trim()?.removeSurrounding("[", "]").orEmpty()
     val port = values[EditKey.Port]?.trim()?.toIntOrNull() ?: return null
     val transportType = values[EditKey.TransportType]?.trim()?.lowercase().orEmpty()
-    val transportHost = values[EditKey.TransportHost]?.trim()?.substringBefore(',')?.trim()
-        ?.takeIf { it.isNotEmpty() && transportType in setOf("ws", "xhttp", "httpupgrade") }
+    val transportHost = values[EditKey.TransportHost]?.firstHttpHost()
+        ?.takeIf { it.isNotEmpty() && transportType in HTTP_HOST_TRANSPORTS }
     val serverName = values[EditKey.SecuritySni]?.trim()?.ifBlank { transportHost ?: address } ?: transportHost ?: address
-    val alpn = values[EditKey.SecurityAlpn].orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
+    val alpn = normalizeTransportAlpn(transportType, values[EditKey.SecurityAlpn].orEmpty().split(','))
     return runCatching { TlsCertificateEndpoint(address, port, serverName, alpn) }.getOrNull()
 }
 

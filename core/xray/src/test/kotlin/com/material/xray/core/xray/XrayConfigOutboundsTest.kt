@@ -472,7 +472,7 @@ class XrayConfigOutboundsTest {
         val explicitSniOutbound = buildProxyOutbound(
             server = server("WS Explicit SNI").copy(
                 transport = ServerConfig.Transport(type = "ws", path = "/ws", host = "cdn.example"),
-                security = ServerConfig.Security(type = "tls", sni = "sni.example", alpn = listOf("http/1.1")),
+                security = ServerConfig.Security(type = "tls", sni = "sni.example", alpn = listOf("h2", "http/1.1")),
             ),
             fwmark = 0,
             physicalInterface = null,
@@ -481,6 +481,50 @@ class XrayConfigOutboundsTest {
         val explicitTls = explicitSniOutbound.getValue("streamSettings").jsonObject.getValue("tlsSettings").jsonObject
         assertEquals("sni.example", explicitTls.getValue("serverName").jsonPrimitive.content)
         assertEquals(listOf("http/1.1"), explicitTls.getValue("alpn").jsonArray.map { it.jsonPrimitive.content })
+
+        val wsOnlyH2Tls = buildProxyOutbound(
+            server = server("WS H2 Only").copy(
+                transport = ServerConfig.Transport(type = "ws", path = "/ws", host = " cdn.example , backup.example "),
+                security = ServerConfig.Security(type = "tls", sni = "", alpn = listOf("h2")),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        ).getValue("streamSettings").jsonObject
+        assertEquals("cdn.example", wsOnlyH2Tls.getValue("wsSettings").jsonObject.getValue("host").jsonPrimitive.content)
+        assertEquals("cdn.example", wsOnlyH2Tls.getValue("tlsSettings").jsonObject.getValue("serverName").jsonPrimitive.content)
+        assertFalse("alpn" in wsOnlyH2Tls.getValue("tlsSettings").jsonObject)
+
+        val xhttpOutbound = buildProxyOutbound(
+            server = server("XHTTP Host Trim").copy(
+                transport = ServerConfig.Transport(type = "xhttp", path = "/xhttp", host = " edge.example , second.example ", mode = " auto "),
+                security = ServerConfig.Security(type = "tls", sni = "", alpn = listOf("h2", "http/1.1")),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        ).getValue("streamSettings").jsonObject
+        assertEquals("edge.example", xhttpOutbound.getValue("xhttpSettings").jsonObject.getValue("host").jsonPrimitive.content)
+        assertEquals("auto", xhttpOutbound.getValue("xhttpSettings").jsonObject.getValue("mode").jsonPrimitive.content)
+        assertEquals(
+            listOf("h2", "http/1.1"),
+            xhttpOutbound.getValue("tlsSettings").jsonObject.getValue("alpn").jsonArray.map { it.jsonPrimitive.content },
+        )
+
+        val blankHttpUpgrade = buildProxyOutbound(
+            server = server("HTTPUpgrade Blank Host").copy(
+                transport = ServerConfig.Transport(type = "httpupgrade", path = "/up", host = "   "),
+                security = ServerConfig.Security(type = "tls", sni = "sni.example", alpn = listOf("H3", "h2", "http/1.1")),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        ).getValue("streamSettings").jsonObject
+        assertFalse("host" in blankHttpUpgrade.getValue("httpupgradeSettings").jsonObject)
+        assertEquals(
+            listOf("http/1.1"),
+            blankHttpUpgrade.getValue("tlsSettings").jsonObject.getValue("alpn").jsonArray.map { it.jsonPrimitive.content },
+        )
     }
 
     private fun tagged(tag: String) = buildJsonObject { put("tag", tag) }

@@ -1,6 +1,7 @@
 package com.material.xray.core.xray
 
 import com.material.xray.core.common.text.decodeUriComponent
+import com.material.xray.core.model.HTTP_HOST_TRANSPORTS
 import com.material.xray.core.model.NON_PROXY_OUTBOUND_PROTOCOLS
 import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.SERVER_EXTRA_HYSTERIA_CONGESTION
@@ -28,6 +29,8 @@ import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SniffingMode
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
+import com.material.xray.core.model.firstHttpHost
+import com.material.xray.core.model.normalizeTransportAlpn
 import com.material.xray.core.model.normalizedXrayTransportType
 import java.net.URI
 import kotlinx.serialization.json.Json
@@ -460,15 +463,13 @@ private fun JsonObjectBuilder.putSecuritySettings(server: ServerConfig) {
         "tls" -> put(
             "tlsSettings",
             buildJsonObject {
-                val configuredAlpn = server.security.alpn.map(String::trim).filter(String::isNotEmpty)
+                val configuredAlpn = normalizeTransportAlpn(transportType, server.security.alpn)
                 val alpn = if (server.protocol == Protocol.HYSTERIA2 && configuredAlpn.isEmpty()) {
                     listOf("h3")
                 } else {
                     configuredAlpn
                 }
-                val fallbackSni = server.transport.host.trim()
-                    .substringBefore(',')
-                    .trim()
+                val fallbackSni = server.transport.host.firstHttpHost()
                     .takeIf { transportType in HTTP_HOST_TRANSPORTS }
                     .orEmpty()
                 val serverName = server.security.sni.trim().ifEmpty { fallbackSni }
@@ -503,7 +504,8 @@ private fun JsonObjectBuilder.putTransportSettings(server: ServerConfig) {
             "wsSettings",
             buildJsonObject {
                 if (server.transport.path.isNotEmpty()) put("path", server.transport.path)
-                if (server.transport.host.isNotBlank()) put("host", server.transport.host.trim())
+                val host = server.transport.host.firstHttpHost()
+                if (host.isNotEmpty()) put("host", host)
             },
         )
 
@@ -518,8 +520,9 @@ private fun JsonObjectBuilder.putTransportSettings(server: ServerConfig) {
             "xhttpSettings",
             buildJsonObject {
                 if (server.transport.path.isNotEmpty()) put("path", server.transport.path)
-                if (server.transport.host.isNotEmpty()) put("host", server.transport.host)
-                if (server.transport.mode.isNotEmpty()) put("mode", server.transport.mode)
+                val host = server.transport.host.firstHttpHost()
+                if (host.isNotEmpty()) put("host", host)
+                if (server.transport.mode.isNotBlank()) put("mode", server.transport.mode.trim())
                 server.extraOrRawUri(SERVER_EXTRA_XHTTP_EXTRA, "extra")
                     ?.let { rawExtra -> runCatching { Json.parseToJsonElement(rawExtra) }.getOrNull() }
                     ?.let { put("extra", it) }
@@ -530,7 +533,8 @@ private fun JsonObjectBuilder.putTransportSettings(server: ServerConfig) {
             "httpupgradeSettings",
             buildJsonObject {
                 if (server.transport.path.isNotEmpty()) put("path", server.transport.path)
-                if (server.transport.host.isNotEmpty()) put("host", server.transport.host)
+                val host = server.transport.host.firstHttpHost()
+                if (host.isNotEmpty()) put("host", host)
             },
         )
 
@@ -621,7 +625,5 @@ private fun ServerConfig.rawUriQueryParam(name: String): String? = runCatching {
         }
         .firstOrNull { it.isNotBlank() }
 }.getOrNull()
-
-private val HTTP_HOST_TRANSPORTS = setOf("ws", "xhttp", "httpupgrade")
 
 const val PRIVATE_HTTP_SOCKET_MODE = "0660"
