@@ -477,6 +477,7 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
     val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
     val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
+    val hasLoadedApps by viewModel.hasLoadedApps.collectAsStateWithLifecycle()
     val routingPolicyControl by viewModel.routingPolicyControl.collectAsStateWithLifecycle()
     val automaticRoutingProviderName by viewModel.automaticRoutingProviderName.collectAsStateWithLifecycle()
     var pendingBulkAction by remember { mutableStateOf<BulkAppRouteAction?>(null) }
@@ -504,6 +505,7 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
         ToolbarAction("appsMenu", R.drawable.more_horiz_24px, stringResource(R.string.apps_routing_menu), menu = { closeMenu ->
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.apps_reset_to_defaults)) },
+                enabled = !isLoadingApps,
                 onClick = {
                     closeMenu()
                     requestBulkAction(BulkAppRouteAction.ResetToDefaults)
@@ -511,6 +513,7 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.apps_bypass_all)) },
+                enabled = !isLoadingApps && hasLoadedApps,
                 onClick = {
                     closeMenu()
                     requestBulkAction(BulkAppRouteAction.BypassAllApps)

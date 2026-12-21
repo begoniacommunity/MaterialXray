@@ -191,6 +191,9 @@ class AppsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val installedApps = MutableStateFlow<List<AppItem>>(emptyList())
+    val hasLoadedApps: StateFlow<Boolean> = installedApps
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     private val _hasWorkProfileApps = MutableStateFlow(false)
     val hasWorkProfileApps: StateFlow<Boolean> = _hasWorkProfileApps
     private val _profileNames = MutableStateFlow<Map<Int, String>>(emptyMap())
@@ -442,33 +445,24 @@ class AppsViewModel(
 
     fun bypassAllApps() {
         viewModelScope.launch {
-            installedApps.value.forEach {
-                appBypassDao.upsert(
-                    AppRouteAssignment(AppRouteMode.Direct).toAppBypassEntity(
-                        packageName = it.packageName,
-                        profileId = it.profileId,
-                        uid = it.uid,
-                        manual = false,
-                    ),
-                )
+            routeWriteMutex.withLock {
+                val apps = installedApps.value
+                if (apps.isEmpty()) return@withLock
+                val target = buildBypassAllAssignments(apps.toInstalledRecords())
+                if (appBypassDao.replaceAllWith { target }) {
+                    routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
+                }
             }
-            routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
         }
     }
 
     fun resetAllToDefault() {
         viewModelScope.launch {
-            installedApps.value.forEach {
-                appBypassDao.upsert(
-                    AppRouteAssignment(AppRouteMode.DefaultSelected).toAppBypassEntity(
-                        packageName = it.packageName,
-                        profileId = it.profileId,
-                        uid = it.uid,
-                        manual = false,
-                    ),
-                )
+            routeWriteMutex.withLock {
+                if (appBypassDao.replaceAllWith { emptyList() }) {
+                    routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
+                }
             }
-            routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
         }
     }
 
