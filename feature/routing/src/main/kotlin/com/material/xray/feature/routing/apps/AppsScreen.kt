@@ -60,6 +60,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +94,7 @@ import com.material.xray.core.ui.components.ScrollFadeEdges
 import com.material.xray.core.ui.components.SelectableOptionRow
 import com.material.xray.core.ui.components.SettingsFieldSpacing
 import com.material.xray.core.ui.components.ToolbarAction
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -479,6 +481,7 @@ private fun SubscriptionRoutingBanner(providerName: String?) {
 internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()): List<ToolbarAction> {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val coroutineScope = rememberCoroutineScope()
     val showSystemApps by viewModel.showSystemApps.collectAsStateWithLifecycle()
     val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
     val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
@@ -486,14 +489,13 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
     val hasLoadedApps by viewModel.hasLoadedApps.collectAsStateWithLifecycle()
     val routeOptions by viewModel.routeOptions.collectAsStateWithLifecycle()
     val alwaysProxiedAvailable by viewModel.alwaysProxiedAvailable.collectAsStateWithLifecycle()
-    val exportSummary by viewModel.exportSummary.collectAsStateWithLifecycle()
     val routingPolicyControl by viewModel.routingPolicyControl.collectAsStateWithLifecycle()
     val automaticRoutingProviderName by viewModel.automaticRoutingProviderName.collectAsStateWithLifecycle()
     var pendingBulkAction by remember { mutableStateOf<BulkAppRouteAction?>(null) }
     var pendingAutomaticBulkAction by remember { mutableStateOf<BulkAppRouteAction?>(null) }
     var pendingImportPreview by remember { mutableStateOf<AppClipboardImportPreview.Ready?>(null) }
     var pendingAutomaticImportPreview by remember { mutableStateOf<AppClipboardImportPreview.Ready?>(null) }
-    var showExportDialog by remember { mutableStateOf(false) }
+    var pendingExportSummary by remember { mutableStateOf<AppClipboardExportSummary?>(null) }
 
     LaunchedEffect(routingPolicyControl) {
         if (routingPolicyControl == RoutingPolicyControl.User) {
@@ -574,7 +576,9 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
                 enabled = !isLoadingApps && hasLoadedApps,
                 onClick = {
                     closeMenu()
-                    showExportDialog = true
+                    coroutineScope.launch {
+                        pendingExportSummary = viewModel.prepareClipboardExport()
+                    }
                 },
             )
             HorizontalDivider()
@@ -661,12 +665,12 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
         )
     }
 
-    if (showExportDialog) {
+    pendingExportSummary?.let { summary ->
         ExportAppRoutesDialog(
-            summary = exportSummary,
-            onDismiss = { showExportDialog = false },
+            summary = summary,
+            onDismiss = { pendingExportSummary = null },
             onConfirm = { category ->
-                val packages = exportSummary.packagesFor(category)
+                val packages = summary.packagesFor(category)
                 val exported = formatAppClipboardExport(packages)
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                 clipboard?.setPrimaryClip(
@@ -680,7 +684,7 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
                     resources.getQuantityString(R.plurals.apps_export_success, packages.size, packages.size),
                     Toast.LENGTH_SHORT,
                 ).show()
-                showExportDialog = false
+                pendingExportSummary = null
             },
         )
     }

@@ -118,6 +118,21 @@ internal fun formatAppClipboardExport(packageNames: Collection<String>): String 
     .sorted()
     .joinToString("\n")
 
+internal fun buildAppClipboardExportSummary(
+    apps: List<AppItem>,
+): AppClipboardExportSummary = AppClipboardExportSummary(
+    proxiedPackages = apps
+        .filter { it.routeKind == AppRouteKind.DEFAULT || it.routeKind == AppRouteKind.SERVER || it.alwaysProxied }
+        .map(AppItem::packageName)
+        .distinct()
+        .sorted(),
+    notProxiedPackages = apps
+        .filter { it.routeKind == AppRouteKind.DIRECT || it.routeKind == AppRouteKind.BYPASS }
+        .map(AppItem::packageName)
+        .distinct()
+        .sorted(),
+)
+
 internal fun buildImportedAppAssignments(
     installedApps: List<InstalledAppRecord>,
     currentAssignments: List<AppBypassEntity>,
