@@ -365,6 +365,73 @@ class AppClipboardTransferTest {
         assertEquals(first, second)
     }
 
+    @Test
+    fun `resolveImportTargetAssignment applies rootful server and bypass options and degrades safely in rootless mode`() {
+        val serverOption = AppRouteOption(
+            key = "server:42",
+            title = AppRouteText.Raw("Server 42"),
+            description = AppRouteText.Raw("example.com:443"),
+            kind = AppRouteKind.SERVER,
+            serverId = 42L,
+        )
+        val serverWithoutId = serverOption.copy(serverId = null)
+
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.Server, serverId = 42L, alwaysProxied = true),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.Proxy,
+                proxyOption = serverOption,
+                alwaysProxied = true,
+                useRootService = true,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = true),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.Proxy,
+                proxyOption = serverWithoutId,
+                alwaysProxied = true,
+                useRootService = true,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = false),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.Proxy,
+                proxyOption = serverOption,
+                alwaysProxied = true,
+                useRootService = false,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.Direct),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.NotProxied,
+                proxyOption = serverOption,
+                alwaysProxied = true,
+                useRootService = true,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.Bypass),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.BypassTun,
+                proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
+                alwaysProxied = false,
+                useRootService = true,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.Direct),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.BypassTun,
+                proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
+                alwaysProxied = false,
+                useRootService = false,
+            ),
+        )
+    }
+
     private fun appItem(
         packageName: String,
         routeKind: AppRouteKind,

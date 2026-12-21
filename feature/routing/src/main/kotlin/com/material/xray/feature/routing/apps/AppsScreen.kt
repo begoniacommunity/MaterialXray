@@ -524,20 +524,22 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
             Toast.makeText(context, R.string.apps_import_clipboard_empty, Toast.LENGTH_SHORT).show()
             return
         }
-        when (val preview = viewModel.prepareClipboardImport(rawText)) {
-            AppClipboardImportPreview.EmptyClipboard -> {
-                Toast.makeText(context, R.string.apps_import_clipboard_empty, Toast.LENGTH_SHORT).show()
-            }
+        coroutineScope.launch {
+            when (val preview = viewModel.prepareClipboardImport(rawText)) {
+                AppClipboardImportPreview.EmptyClipboard -> {
+                    Toast.makeText(context, R.string.apps_import_clipboard_empty, Toast.LENGTH_SHORT).show()
+                }
 
-            is AppClipboardImportPreview.NoMatchingInstalledApps -> {
-                Toast.makeText(context, R.string.apps_import_no_matching_apps, Toast.LENGTH_SHORT).show()
-            }
+                is AppClipboardImportPreview.NoMatchingInstalledApps -> {
+                    Toast.makeText(context, R.string.apps_import_no_matching_apps, Toast.LENGTH_SHORT).show()
+                }
 
-            is AppClipboardImportPreview.Ready -> {
-                if (routingPolicyControl == RoutingPolicyControl.SubscriptionProvider) {
-                    pendingAutomaticImportPreview = preview
-                } else {
-                    pendingImportPreview = preview
+                is AppClipboardImportPreview.Ready -> {
+                    if (routingPolicyControl == RoutingPolicyControl.SubscriptionProvider) {
+                        pendingAutomaticImportPreview = preview
+                    } else {
+                        pendingImportPreview = preview
+                    }
                 }
             }
         }
@@ -647,20 +649,25 @@ internal fun appRoutingToolbarActions(viewModel: AppsViewModel = koinViewModel()
             alwaysProxiedAvailable = alwaysProxiedAvailable,
             onDismiss = { pendingImportPreview = null },
             onConfirm = { action, proxyOption, alwaysProxied, replaceOtherApps ->
-                viewModel.importAppRoutes(
-                    matchedPackages = preview.matchedPackages.toSet(),
-                    action = action,
-                    proxyOption = proxyOption,
-                    alwaysProxied = alwaysProxied,
-                    replaceOtherApps = replaceOtherApps,
-                )
-                val count = preview.matchedPackages.size
-                Toast.makeText(
-                    context,
-                    resources.getQuantityString(R.plurals.apps_import_success, count, count),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                val packages = preview.matchedPackages
                 pendingImportPreview = null
+                coroutineScope.launch {
+                    if (
+                        viewModel.importAppRoutes(
+                            matchedPackages = packages.toSet(),
+                            action = action,
+                            proxyOption = proxyOption,
+                            alwaysProxied = alwaysProxied,
+                            replaceOtherApps = replaceOtherApps,
+                        )
+                    ) {
+                        Toast.makeText(
+                            context,
+                            resources.getQuantityString(R.plurals.apps_import_success, packages.size, packages.size),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
             },
         )
     }

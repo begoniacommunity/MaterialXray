@@ -148,6 +148,33 @@ internal fun buildAppClipboardExportSummary(
     )
 }
 
+internal fun resolveImportTargetAssignment(
+    action: AppClipboardImportAction,
+    proxyOption: AppRouteOption,
+    alwaysProxied: Boolean,
+    useRootService: Boolean,
+): AppRouteAssignment = when (action) {
+    AppClipboardImportAction.Proxy -> {
+        if (!useRootService) {
+            AppRouteAssignment(AppRouteMode.DefaultSelected)
+        } else {
+            val base = when (proxyOption.kind) {
+                AppRouteKind.SERVER -> proxyOption.serverId?.let { AppRouteAssignment(AppRouteMode.Server, it) }
+                    ?: AppRouteAssignment(AppRouteMode.DefaultSelected)
+
+                else -> AppRouteAssignment(AppRouteMode.DefaultSelected)
+            }
+            base.copy(alwaysProxied = alwaysProxied)
+        }
+    }
+
+    AppClipboardImportAction.NotProxied -> AppRouteAssignment(AppRouteMode.Direct)
+
+    AppClipboardImportAction.BypassTun -> AppRouteAssignment(
+        if (useRootService) AppRouteMode.Bypass else AppRouteMode.Direct,
+    )
+}
+
 internal fun buildImportedAppAssignments(
     installedApps: List<InstalledAppRecord>,
     currentAssignments: List<AppBypassEntity>,

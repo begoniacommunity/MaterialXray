@@ -230,10 +230,10 @@
         <item quantity="other">Найдено на устройстве: %1$d</item>
     </plurals>
     <plurals name="apps_import_matched_with_missing">
-        <item quantity="one">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
-        <item quantity="few">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
-        <item quantity="many">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
-        <item quantity="other">Найдено на устройстве: %1$d (не найдено: %2$d)</item>
+        <item quantity="one">Найдено на устройстве: %1$d (не установлено: %2$d)</item>
+        <item quantity="few">Найдено на устройстве: %1$d (не установлено: %2$d)</item>
+        <item quantity="many">Найдено на устройстве: %1$d (не установлено: %2$d)</item>
+        <item quantity="other">Найдено на устройстве: %1$d (не установлено: %2$d)</item>
     </plurals>
     <plurals name="apps_import_success">
         <item quantity="one">Обновлён маршрут для %1$d приложения</item>

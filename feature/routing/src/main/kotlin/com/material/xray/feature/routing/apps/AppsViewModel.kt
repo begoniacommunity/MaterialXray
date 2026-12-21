@@ -38,6 +38,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -475,9 +476,11 @@ class AppsViewModel(
         }
     }
 
-    internal fun prepareClipboardImport(rawClipboard: String): AppClipboardImportPreview {
+    internal suspend fun prepareClipboardImport(rawClipboard: String): AppClipboardImportPreview {
         val installedPackages = installedApps.value.mapTo(mutableSetOf()) { it.packageName }
-        return matchClipboardImport(parseAppClipboardList(rawClipboard), installedPackages)
+        return withContext(defaultDispatcher) {
+            matchClipboardImport(parseAppClipboardList(rawClipboard), installedPackages)
+        }
     }
 
     internal suspend fun prepareClipboardExport(): AppClipboardExportSummary {
@@ -488,67 +491,39 @@ class AppsViewModel(
         }
     }
 
-    internal fun importAppRoutes(
+    internal suspend fun importAppRoutes(
         matchedPackages: Set<String>,
         action: AppClipboardImportAction,
         proxyOption: AppRouteOption,
         alwaysProxied: Boolean,
         replaceOtherApps: Boolean,
-    ) {
-        viewModelScope.launch {
-            routeWriteMutex.withLock {
-                val apps = installedApps.value
-                if (apps.isEmpty() || matchedPackages.isEmpty()) return@withLock
-                val useRootService = effectiveUseRootService.first()
-                val targetAssignment = resolveImportTargetAssignment(
-                    action = action,
-                    proxyOption = proxyOption,
-                    alwaysProxied = alwaysProxied,
-                    useRootService = useRootService,
+    ): Boolean = viewModelScope.async {
+        routeWriteMutex.withLock {
+            val apps = installedApps.value
+            if (apps.isEmpty() || matchedPackages.isEmpty()) return@withLock false
+            val useRootService = effectiveUseRootService.first()
+            val targetAssignment = resolveImportTargetAssignment(
+                action = action,
+                proxyOption = proxyOption,
+                alwaysProxied = alwaysProxied,
+                useRootService = useRootService,
+            )
+            val records = apps.toInstalledRecords()
+            val changed = appBypassDao.replaceAllWith { current ->
+                buildImportedAppAssignments(
+                    installedApps = records,
+                    currentAssignments = current,
+                    matchedPackages = matchedPackages,
+                    targetAssignment = targetAssignment,
+                    replaceOtherApps = replaceOtherApps,
                 )
-                val records = apps.toInstalledRecords()
-                val changed = appBypassDao.replaceAllWith { current ->
-                    buildImportedAppAssignments(
-                        installedApps = records,
-                        currentAssignments = current,
-                        matchedPackages = matchedPackages,
-                        targetAssignment = targetAssignment,
-                        replaceOtherApps = replaceOtherApps,
-                    )
-                }
-                if (changed) {
-                    routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
-                }
             }
-        }
-    }
-
-    private fun resolveImportTargetAssignment(
-        action: AppClipboardImportAction,
-        proxyOption: AppRouteOption,
-        alwaysProxied: Boolean,
-        useRootService: Boolean,
-    ): AppRouteAssignment = when (action) {
-        AppClipboardImportAction.Proxy -> {
-            if (!useRootService) {
-                AppRouteAssignment(AppRouteMode.DefaultSelected)
-            } else {
-                val base = when (proxyOption.kind) {
-                    AppRouteKind.SERVER -> proxyOption.serverId?.let { AppRouteAssignment(AppRouteMode.Server, it) }
-                        ?: AppRouteAssignment(AppRouteMode.DefaultSelected)
-
-                    else -> AppRouteAssignment(AppRouteMode.DefaultSelected)
-                }
-                base.copy(alwaysProxied = alwaysProxied)
+            if (changed) {
+                routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
             }
+            true
         }
-
-        AppClipboardImportAction.NotProxied -> AppRouteAssignment(AppRouteMode.Direct)
-
-        AppClipboardImportAction.BypassTun -> AppRouteAssignment(
-            if (useRootService) AppRouteMode.Bypass else AppRouteMode.Direct,
-        )
-    }
+    }.await()
 
     private fun AppItem.resolveRouteOption(
         assignment: AppBypassEntity?,
