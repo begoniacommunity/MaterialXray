@@ -7,7 +7,7 @@ import android.os.Process
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
-import com.material.xray.core.data.repository.GitHubReleaseFetcher
+import com.material.xray.core.data.repository.AppUpdateRepository
 import com.material.xray.core.data.repository.SettingsRepository
 import com.material.xray.core.data.repository.githubMirrorUrls
 import com.material.xray.core.model.AppUpdate
@@ -51,7 +51,7 @@ data class AppUpdateInstallProgress(
 class AppUpdateInstaller(
     private val context: Context,
     private val httpClient: AppHttpClient,
-    private val releaseFetcher: GitHubReleaseFetcher,
+    private val repository: AppUpdateRepository,
     private val settingsRepository: SettingsRepository,
     private val rootShell: RootShell,
     private val oemAutostartManager: OemAutostartManager,
@@ -74,17 +74,11 @@ class AppUpdateInstaller(
     suspend fun install(update: AppUpdate) {
         if (!installMutex.tryLock()) return
         _installProgress.value = AppUpdateInstallProgress(
-            stage = if (update.apkDownloadUrl == null) {
-                AppUpdateInstallStage.ResolvingRelease
-            } else {
-                AppUpdateInstallStage.Connecting
-            },
+            stage = AppUpdateInstallStage.ResolvingRelease,
             fraction = null,
         )
         try {
-            val downloadUrl = update.apkDownloadUrl ?: releaseFetcher
-                .fetchLatestRelease(currentVersionName)
-                .apkDownloadUrl
+            val downloadUrl = resolveInstallDownloadUrl(update) { repository.checkForUpdate() } ?: return
             val apk = httpClient.use { client -> withContext(ioDispatcher) { downloadApk(client, downloadUrl) } }
             _installProgress.value = AppUpdateInstallProgress(
                 stage = AppUpdateInstallStage.PreparingInstallation,
@@ -281,6 +275,20 @@ class AppUpdateInstaller(
         const val PROGRESS_UPDATE_BYTES = 256 * 1024L
         const val ROOT_INSTALL_TIMEOUT_MILLIS = 120_000L
     }
+}
+
+internal suspend fun resolveInstallDownloadUrl(
+    cachedUpdate: AppUpdate,
+    refreshLatestUpdate: suspend () -> AppUpdate?,
+): String? {
+    val latestUpdate = try {
+        refreshLatestUpdate()
+    } catch (error: IOException) {
+        return cachedUpdate.apkDownloadUrl ?: throw error
+    } ?: return null
+    return latestUpdate.apkDownloadUrl
+        ?: cachedUpdate.apkDownloadUrl
+        ?: throw IOException("App update did not include an APK download URL")
 }
 
 internal fun rootInstallCommand(apkPath: String, userId: Int): String {
