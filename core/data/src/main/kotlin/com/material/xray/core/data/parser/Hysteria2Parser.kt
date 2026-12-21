@@ -64,7 +64,7 @@ object Hysteria2Parser {
                 type = "tls",
                 sni = params["sni"] ?: params["peer"].orEmpty(),
                 fingerprint = params["fp"].orEmpty(),
-                alpn = params["alpn"]?.split(',')?.filter { it.isNotBlank() } ?: listOf("h3"),
+                alpn = parseAlpn(params["alpn"]).ifEmpty { listOf("h3") },
             ),
             extra = buildMap {
                 params["insecure"]?.takeIf { it.isNotBlank() }?.let { put(SERVER_EXTRA_HYSTERIA_INSECURE, it) }

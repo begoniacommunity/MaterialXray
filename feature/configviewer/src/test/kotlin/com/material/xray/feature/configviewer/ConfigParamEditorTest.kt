@@ -32,6 +32,16 @@ class ConfigParamEditorTest {
         val values = mapOf(EditKey.Protocol to "VLESS", EditKey.SecurityType to "tls", EditKey.Address to "127.0.0.1", EditKey.Port to "8443", EditKey.SecuritySni to "tls.example")
         assertEquals("tls.example", certificateEndpoint(values)?.serverName)
         assertEquals("127.0.0.1", certificateEndpoint(values + (EditKey.SecuritySni to ""))?.serverName)
+        assertEquals(
+            "cdn.example",
+            certificateEndpoint(
+                values + mapOf(
+                    EditKey.SecuritySni to "",
+                    EditKey.TransportType to "ws",
+                    EditKey.TransportHost to "cdn.example",
+                ),
+            )?.serverName,
+        )
         assertEquals(8443, certificateEndpoint(values)?.port)
         assertNull(certificateEndpoint(values + (EditKey.SecurityType to "reality")))
         assertNull(certificateEndpoint(values + (EditKey.Protocol to "HYSTERIA2")))

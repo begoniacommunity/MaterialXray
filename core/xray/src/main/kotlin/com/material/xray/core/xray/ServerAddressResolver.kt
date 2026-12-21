@@ -200,13 +200,20 @@ class ServerAddressResolver(
 
     /** Names the original host where TLS or the transport would otherwise fall back to a pinned address. */
     private fun ServerConfig.withHostDefaults(originalHost: String): ServerConfig {
-        val resolvedSecurity = if (security.sni.isEmpty() && security.type in setOf("tls", "reality")) {
-            security.copy(sni = originalHost)
+        val transportType = transport.type.trim().lowercase()
+        val securityType = security.type.trim().lowercase()
+        val resolvedSecurity = if (security.sni.isBlank() && securityType in setOf("tls", "reality")) {
+            val fallbackSni = if (securityType == "tls" && transportType in setOf("ws", "xhttp", "httpupgrade")) {
+                transport.host.trim().substringBefore(',').trim().ifEmpty { originalHost }
+            } else {
+                originalHost
+            }
+            security.copy(sni = fallbackSni)
         } else {
             security
         }
 
-        val resolvedTransport = if (transport.host.isEmpty() && transport.type in setOf("ws", "xhttp", "httpupgrade")) {
+        val resolvedTransport = if (transport.host.isBlank() && transportType in setOf("ws", "xhttp", "httpupgrade")) {
             transport.copy(host = originalHost)
         } else {
             transport

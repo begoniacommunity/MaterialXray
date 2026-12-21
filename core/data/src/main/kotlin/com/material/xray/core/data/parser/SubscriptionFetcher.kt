@@ -751,13 +751,13 @@ class SubscriptionFetcher(
     }
 
     private fun parseTransportHost(streamSettings: JsonObject?): String? {
-        val wsHeaders = streamSettings
-            ?.findObject("wsSettings")
-            ?.findObject("headers")
+        val wsSettings = streamSettings?.findObject("wsSettings")
+        val wsHeaders = wsSettings?.findObject("headers")
         val xhttpSettings = streamSettings?.findObject("xhttpSettings")
         val httpUpgradeSettings = streamSettings?.findObject("httpupgradeSettings")
 
-        return wsHeaders?.findString("Host")
+        return wsSettings?.findString("host")
+            ?: wsHeaders?.findString("Host")
             ?: wsHeaders?.findString("host")
             ?: xhttpSettings?.findString("host")
             ?: httpUpgradeSettings?.findString("host")

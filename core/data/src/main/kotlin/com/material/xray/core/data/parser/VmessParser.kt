@@ -29,16 +29,16 @@ object VmessParser {
             port = port,
             password = str("id"),
             transport = ServerConfig.Transport(
-                type = net.ifEmpty { "tcp" },
+                type = net.trim().lowercase().ifEmpty { "tcp" },
                 path = str("path"),
-                host = str("host"),
+                host = str("host").trim(),
                 serviceName = str("serviceName"),
             ),
             security = ServerConfig.Security(
-                type = tls.ifEmpty { "none" },
-                sni = str("sni"),
-                fingerprint = str("fp"),
-                alpn = str("alpn").let { if (it.isNotEmpty()) it.split(",") else emptyList() },
+                type = tls.trim().lowercase().ifEmpty { "none" },
+                sni = str("sni").trim(),
+                fingerprint = str("fp").trim(),
+                alpn = parseAlpn(str("alpn")),
                 pinnedPeerCertSha256 = parseCertificateFingerprints(str("pcs").ifBlank { str("pinnedPeerCertSha256") }),
             ),
             extra = buildMap {

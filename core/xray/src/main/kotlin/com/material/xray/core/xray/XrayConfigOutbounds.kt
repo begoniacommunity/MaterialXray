@@ -447,24 +447,32 @@ private fun buildStreamSettings(
     domainStrategyOverride: String? = null,
 ) = buildJsonObject {
     put("network", server.transport.type.normalizedXrayTransportType())
-    put("security", server.security.type)
+    put("security", server.security.type.trim().lowercase())
     put("sockopt", buildSockopt(fwmark, physicalInterface, allowIpv6, domainStrategyOverride))
     putSecuritySettings(server)
     putTransportSettings(server)
 }
 
 private fun JsonObjectBuilder.putSecuritySettings(server: ServerConfig) {
-    when (server.security.type) {
+    val transportType = server.transport.type.trim().lowercase()
+    when (server.security.type.trim().lowercase()) {
         "tls" -> put(
             "tlsSettings",
             buildJsonObject {
-                val alpn = if (server.protocol == Protocol.HYSTERIA2 && server.security.alpn.isEmpty()) {
+                val configuredAlpn = server.security.alpn.map(String::trim).filter(String::isNotEmpty)
+                val alpn = if (server.protocol == Protocol.HYSTERIA2 && configuredAlpn.isEmpty()) {
                     listOf("h3")
                 } else {
-                    server.security.alpn
+                    configuredAlpn
                 }
-                if (server.security.sni.isNotEmpty()) put("serverName", server.security.sni)
-                if (server.security.fingerprint.isNotEmpty()) put("fingerprint", server.security.fingerprint)
+                val fallbackSni = server.transport.host.trim()
+                    .substringBefore(',')
+                    .trim()
+                    .takeIf { transportType in HTTP_HOST_TRANSPORTS }
+                    .orEmpty()
+                val serverName = server.security.sni.trim().ifEmpty { fallbackSni }
+                if (serverName.isNotEmpty()) put("serverName", serverName)
+                if (server.security.fingerprint.isNotBlank()) put("fingerprint", server.security.fingerprint.trim())
                 if (alpn.isNotEmpty()) {
                     put("alpn", buildJsonArray { alpn.forEach { add(it) } })
                 }
@@ -477,8 +485,8 @@ private fun JsonObjectBuilder.putSecuritySettings(server: ServerConfig) {
         "reality" -> put(
             "realitySettings",
             buildJsonObject {
-                if (server.security.sni.isNotEmpty()) put("serverName", server.security.sni)
-                if (server.security.fingerprint.isNotEmpty()) put("fingerprint", server.security.fingerprint)
+                if (server.security.sni.isNotBlank()) put("serverName", server.security.sni.trim())
+                if (server.security.fingerprint.isNotBlank()) put("fingerprint", server.security.fingerprint.trim())
                 if (server.security.publicKey.isNotEmpty()) put("publicKey", server.security.publicKey)
                 if (server.security.shortId.isNotEmpty()) put("shortId", server.security.shortId)
                 server.extraOrRawUri(SERVER_EXTRA_MLDSA65_VERIFY, "pqv")?.let { put("mldsa65Verify", it) }
@@ -489,14 +497,12 @@ private fun JsonObjectBuilder.putSecuritySettings(server: ServerConfig) {
 }
 
 private fun JsonObjectBuilder.putTransportSettings(server: ServerConfig) {
-    when (server.transport.type) {
+    when (server.transport.type.trim().lowercase()) {
         "ws" -> put(
             "wsSettings",
             buildJsonObject {
                 if (server.transport.path.isNotEmpty()) put("path", server.transport.path)
-                if (server.transport.host.isNotEmpty()) {
-                    put("headers", buildJsonObject { put("Host", server.transport.host) })
-                }
+                if (server.transport.host.isNotBlank()) put("host", server.transport.host.trim())
             },
         )
 
@@ -614,5 +620,7 @@ private fun ServerConfig.rawUriQueryParam(name: String): String? = runCatching {
         }
         .firstOrNull { it.isNotBlank() }
 }.getOrNull()
+
+private val HTTP_HOST_TRANSPORTS = setOf("ws", "xhttp", "httpupgrade")
 
 const val PRIVATE_HTTP_SOCKET_MODE = "0660"

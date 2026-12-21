@@ -257,6 +257,21 @@ class ServerAddressResolverTest {
         assertEquals("proxy.example", pinned.server.security.sni)
     }
 
+    @Test
+    fun `TLS host default prefers WS transport host over resolved endpoint hostname`() = runTest {
+        val resolver = ServerAddressResolver(hostLookup = { listOf("192.0.2.1") })
+        val wsServer = server(Protocol.VLESS).copy(
+            address = "clean-ip.example",
+            transport = ServerConfig.Transport(type = "ws", host = "cdn.example"),
+            security = ServerConfig.Security(type = "tls", sni = ""),
+        )
+
+        val result = resolver.resolve(wsServer)
+
+        assertEquals("cdn.example", result.server.security.sni)
+        assertEquals("cdn.example", result.server.transport.host)
+    }
+
     private fun server(protocol: Protocol): ServerConfig = ServerConfig(
         protocol = protocol,
         name = "Server",

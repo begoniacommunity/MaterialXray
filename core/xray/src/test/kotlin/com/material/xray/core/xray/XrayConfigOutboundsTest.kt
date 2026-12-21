@@ -397,6 +397,64 @@ class XrayConfigOutboundsTest {
         assertEquals(listOf(1, 2, 3), wireGuard.getValue("reserved").jsonArray.map { it.jsonPrimitive.int })
     }
 
+    @Test
+    fun `buildProxyOutbound emits shadowsocks protocol for Shadowsocks and SS-2022`() {
+        val outbound = buildProxyOutbound(
+            server = ServerConfig(
+                protocol = Protocol.SHADOWSOCKS,
+                name = "SS2022",
+                address = "203.0.113.10",
+                port = 8388,
+                password = "srvKey==:usrKey==",
+                extra = mapOf("method" to "2022-blake3-aes-128-gcm"),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        )
+
+        assertEquals("shadowsocks", outbound.getValue("protocol").jsonPrimitive.content)
+        val ssServer = outbound.getValue("settings").jsonObject.getValue("servers").jsonArray.single().jsonObject
+        assertEquals("203.0.113.10", ssServer.getValue("address").jsonPrimitive.content)
+        assertEquals(8388, ssServer.getValue("port").jsonPrimitive.int)
+        assertEquals("2022-blake3-aes-128-gcm", ssServer.getValue("method").jsonPrimitive.content)
+        assertEquals("srvKey==:usrKey==", ssServer.getValue("password").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `buildProxyOutbound handles WS TLS host SNI fallback and strips blank ALPN`() {
+        val fallbackOutbound = buildProxyOutbound(
+            server = server("WS IP").copy(
+                transport = ServerConfig.Transport(type = "ws", path = "/ws?ed=2048", host = "cdn.example"),
+                security = ServerConfig.Security(type = "tls", sni = "", alpn = listOf("", " ")),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        )
+
+        val stream = fallbackOutbound.getValue("streamSettings").jsonObject
+        val ws = stream.getValue("wsSettings").jsonObject
+        assertEquals("/ws?ed=2048", ws.getValue("path").jsonPrimitive.content)
+        assertEquals("cdn.example", ws.getValue("host").jsonPrimitive.content)
+        val tls = stream.getValue("tlsSettings").jsonObject
+        assertEquals("cdn.example", tls.getValue("serverName").jsonPrimitive.content)
+        assertFalse("alpn" in tls)
+
+        val explicitSniOutbound = buildProxyOutbound(
+            server = server("WS Explicit SNI").copy(
+                transport = ServerConfig.Transport(type = "ws", path = "/ws", host = "cdn.example"),
+                security = ServerConfig.Security(type = "tls", sni = "sni.example", alpn = listOf("http/1.1")),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        )
+        val explicitTls = explicitSniOutbound.getValue("streamSettings").jsonObject.getValue("tlsSettings").jsonObject
+        assertEquals("sni.example", explicitTls.getValue("serverName").jsonPrimitive.content)
+        assertEquals(listOf("http/1.1"), explicitTls.getValue("alpn").jsonArray.map { it.jsonPrimitive.content })
+    }
+
     private fun tagged(tag: String) = buildJsonObject { put("tag", tag) }
 
     private fun server(name: String) = ServerConfig(

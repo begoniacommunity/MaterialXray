@@ -59,6 +59,16 @@ class TrojanParserTest {
     }
 
     @Test
+    fun `parse trojan link ignores empty alpn and normalizes transport and security case`() {
+        val uri = "trojan://secret@example.com:443?type=WS&security=TLS&alpn=&host=cdn.example"
+        val config = TrojanParser.parse(uri)!!
+
+        assertEquals("ws", config.transport.type)
+        assertEquals("tls", config.security.type)
+        assertEquals(emptyList<String>(), config.security.alpn)
+    }
+
+    @Test
     fun `parse returns null for missing required parts`() {
         assertNull(TrojanParser.parse("trojan://example.com:443"))
         assertNull(TrojanParser.parse("trojan://secret@example.com"))

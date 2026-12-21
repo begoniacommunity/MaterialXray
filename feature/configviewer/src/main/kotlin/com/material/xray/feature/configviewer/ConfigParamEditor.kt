@@ -209,10 +209,13 @@ internal val SECRET_EXTRA_KEYS = setOf(SERVER_EXTRA_HYSTERIA_OBFS_PASSWORD, SERV
 private const val MAX_PORT = 65535
 
 internal fun certificateEndpoint(values: Map<EditKey, String>): TlsCertificateEndpoint? {
-    if (values[EditKey.Protocol] !in setOf("VLESS", "VMESS", "TROJAN") || values[EditKey.SecurityType]?.trim() != "tls") return null
+    if (values[EditKey.Protocol] !in setOf("VLESS", "VMESS", "TROJAN") || values[EditKey.SecurityType]?.trim()?.lowercase() != "tls") return null
     val address = values[EditKey.Address]?.trim()?.removeSurrounding("[", "]").orEmpty()
     val port = values[EditKey.Port]?.trim()?.toIntOrNull() ?: return null
-    val serverName = values[EditKey.SecuritySni]?.trim()?.ifBlank { address } ?: address
+    val transportType = values[EditKey.TransportType]?.trim()?.lowercase().orEmpty()
+    val transportHost = values[EditKey.TransportHost]?.trim()?.substringBefore(',')?.trim()
+        ?.takeIf { it.isNotEmpty() && transportType in setOf("ws", "xhttp", "httpupgrade") }
+    val serverName = values[EditKey.SecuritySni]?.trim()?.ifBlank { transportHost ?: address } ?: transportHost ?: address
     val alpn = values[EditKey.SecurityAlpn].orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
     return runCatching { TlsCertificateEndpoint(address, port, serverName, alpn) }.getOrNull()
 }

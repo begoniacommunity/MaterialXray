@@ -15,3 +15,9 @@ internal fun parseQuery(query: String): Map<String, String> = query.split("&")
         val (key, value) = it.split("=", limit = 2)
         decodeUriComponentLeniently(key) to decodeUriComponentLeniently(value)
     }
+
+internal fun parseAlpn(raw: String?): List<String> = raw
+    ?.split(",")
+    ?.map(String::trim)
+    ?.filter(String::isNotEmpty)
+    .orEmpty()

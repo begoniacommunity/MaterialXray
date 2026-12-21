@@ -74,6 +74,22 @@ class VlessParserTest {
     }
 
     @Test
+    fun `parse VLESS link ignores empty alpn and normalizes transport and security case`() {
+        val uri = "vless://uuid@104.16.1.1:443?type=WS&security=TLS&host=cdn.example&alpn=&path=%2Fws#WS"
+        val config = VlessParser.parse(uri)!!
+
+        assertEquals("ws", config.transport.type)
+        assertEquals("tls", config.security.type)
+        assertEquals("cdn.example", config.transport.host)
+        assertEquals(emptyList<String>(), config.security.alpn)
+
+        val defaults = VlessParser.parse("vless://uuid@example.com:443?type=&security=&alpn=%20h2%20,%20")!!
+        assertEquals("tcp", defaults.transport.type)
+        assertEquals("none", defaults.security.type)
+        assertEquals(listOf("h2"), defaults.security.alpn)
+    }
+
+    @Test
     fun `parse returns null for missing required parts`() {
         assertNull(VlessParser.parse("vless://example.com:443"))
         assertNull(VlessParser.parse("vless://uuid@example.com"))
