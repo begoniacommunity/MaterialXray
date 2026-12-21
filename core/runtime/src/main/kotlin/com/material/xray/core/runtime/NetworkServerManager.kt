@@ -138,10 +138,10 @@ class NetworkServerManager(
         if (reconfigure && connection.state.value.isNetworkSwitchBusy()) return false
         settings.setLastServerId(target)
         providerRouting.refreshSelectedServer(ProviderRoutingActiveUpdate.DEFER)
+        routingChanges.clearPendingChanges()
         mutableStatus.value = NetworkServerStatus.Applied
         val state = connection.state.value
         if (reconfigure && (state is ConnectionState.Connected || state is ConnectionState.WaitingForNetwork)) {
-            routingChanges.clearPendingChanges()
             XrayService.switchServer(context)
         }
         log.append(LogSource.APP, "Selected server for ${network.kind.name.lowercase()} network")

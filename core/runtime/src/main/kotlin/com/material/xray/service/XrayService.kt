@@ -1063,6 +1063,11 @@ class XrayService(
         val previousConfig = activeConfig
         val config = loadLastServerConfig() ?: previousConfig ?: return true
         val switchingServer = config != previousConfig
+        if (!forceFull && connectionState is ConnectionState.Connected && !switchingServer) {
+            logBuffer.append(LogSource.APP, "Server switch skipped; already connected to ${config.name}")
+            updateNotification()
+            return true
+        }
         connectionLifecycle.updateActiveConfig(config)
 
         if (connectionState is ConnectionState.WaitingForNetwork) {
@@ -2086,12 +2091,6 @@ class XrayService(
     }
 
     private suspend fun retargetNetworkUntilStable(reason: String) {
-        // Waits outside the command lock, so a per-network server switch, which restarts the core
-        // anyway, goes first and leaves the new network recorded instead of restarting twice.
-        // Outside the step too, so its timing reports only the work and not this deliberate wait.
-        if (!connectionManager.isUsingRootRuntime && connectionStateCoordinator.state.value is ConnectionState.Connected) {
-            delay(ROOTLESS_NETWORK_FOLLOW_DELAY_MS)
-        }
         executeStep(
             ConnectionStep(
                 label = "Stabilize physical network route",
@@ -2201,9 +2200,10 @@ class XrayService(
         }
         if (dnsSource != null) {
             logBuffer.append(LogSource.APP, "Network changed ($reason), reconnecting to follow $dnsSource")
+            val resolvedConfig = resolveConfigForNetworkReconnect(latestConfig)
             stopProcessWatchdog()
             connectionStateCoordinator.startConnection(ConnectionState.Connecting)
-            restartRuntime(latestConfig)
+            restartRuntime(resolvedConfig)
             return@runConnectionCommand NetworkRetargetResult.Done
         }
         connectionManager.followOtherVpnRouting(latestState, sessionRuntimeSettings())
@@ -2280,9 +2280,10 @@ class XrayService(
             "Network changed ($reason): ${previousNetwork.describe()} -> ${currentNetwork.describe()}, " +
                 "restarting the core to drop connections on the old network",
         )
+        val resolvedConfig = resolveConfigForNetworkReconnect(config)
         stopProcessWatchdog()
         connectionStateCoordinator.startConnection(ConnectionState.Connecting)
-        restartRuntime(config)
+        restartRuntime(resolvedConfig)
         return NetworkRetargetResult.Done
     }
 
@@ -2366,6 +2367,7 @@ class XrayService(
         previousState: ConnectionState.Connected,
         currentRoute: TunManager.PhysicalRoute,
     ) {
+        val resolvedConfig = resolveConfigForNetworkReconnect(config)
         updateNotification(
             localizedString(
                 R.string.notification_status_pinning_interface,
@@ -2375,7 +2377,18 @@ class XrayService(
         )
         stopProcessWatchdog()
         connectionStateCoordinator.startConnection(ConnectionState.Connecting)
-        restartRuntime(config)
+        restartRuntime(resolvedConfig)
+    }
+
+    /** Settles per-network server selection before a network-driven restart so a handover restarts once. */
+    private suspend fun resolveConfigForNetworkReconnect(currentConfig: ServerConfig): ServerConfig {
+        val selected = networkServerManager.selectForConnection() ?: return currentConfig
+        val resolved = selected.withProfileDnsOverride(settingsRepo.lastServerId.first())
+        if (resolved != currentConfig) {
+            logBuffer.append(LogSource.APP, "Network reconnect switching to ${resolved.name}")
+            connectionLifecycle.updateActiveConfig(resolved)
+        }
+        return resolved
     }
 
     private suspend fun setupVpnInterface(
@@ -2983,7 +2996,6 @@ class XrayService(
         private const val ROOT_ACCESS_FAILURE_THRESHOLD = 3
         private const val ROOT_ACCESS_RETRY_DELAY_MS = 1_000L
         private const val IDLE_HEALTH_INTERVAL_SCALE = 6L
-        private const val ROOTLESS_NETWORK_FOLLOW_DELAY_MS = 1_000L
         private const val PERIODIC_ROOT_ROUTE_VERIFICATION_REASON = "periodic root route verification"
         private val NETWORK_RETARGET_RETRY_DELAYS_MS = listOf(250L, 500L, 1_000L, 2_000L)
         private const val WAITING_FOR_NETWORK_FALLBACK_INTERVAL_MS = 10_000L
