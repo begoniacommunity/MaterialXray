@@ -27,12 +27,14 @@
         android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.MaterialXray"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="true">
+        android:enableOnBackInvokedCallback="true"
+        android:usesCleartextTraffic="true"
+        tools:targetApi="33">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.MaterialXray.Splash">
             <intent-filter>
@@ -46,6 +48,13 @@
                     android:scheme="mxray" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".DetailActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.MaterialXray" />
 
         <activity-alias
             android:name=".DefaultLauncherAlias"

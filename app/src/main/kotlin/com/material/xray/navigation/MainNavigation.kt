@@ -1,5 +1,6 @@
 package com.material.xray.navigation
 
+import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -10,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,9 +27,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
@@ -45,6 +49,8 @@ import androidx.navigation3.scene.rememberNavigationEventState
 import androidx.navigation3.scene.rememberSceneState
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.compose.NavigationBackHandler as NavigationEventBackHandler
+import com.material.xray.DetailActivity
+import com.material.xray.core.navigation.DetailKey
 import com.material.xray.core.navigation.HomeKey
 import com.material.xray.core.navigation.LogsKey
 import com.material.xray.core.navigation.NavigationState
@@ -64,7 +70,7 @@ import com.material.xray.core.ui.components.TopBarTint
 import com.material.xray.feature.home.HomeViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
-/** Persistent tab chrome with one display for tabs and a full-window overlay for details. */
+/** Persistent tab chrome with one display for tabs and a full-window overlay for wide-screen detail sheets. */
 @Composable
 fun MainNavigation(
     navigationState: NavigationState,
@@ -74,10 +80,11 @@ fun MainNavigation(
     addSubscriptionFocusRequester: FocusRequester,
 ) {
     val viewModel: MainNavigationViewModel = koinViewModel()
+    val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val loadedSettings = settings ?: return
-    val homeViewModel: HomeViewModel = koinViewModel(viewModelStoreOwner = requireNotNull(LocalActivity.current as? ViewModelStoreOwner))
+    val homeViewModel: HomeViewModel = koinViewModel(viewModelStoreOwner = requireNotNull(activity as? ViewModelStoreOwner))
     val showAdvancedOptions = loadedSettings.showAdvancedOptions
     val visibleTabs = remember(showAdvancedOptions) {
         if (showAdvancedOptions) TopLevelKeys else TopLevelKeys - LogsKey
@@ -128,6 +135,7 @@ fun MainNavigation(
     val topBarTint = remember { TopBarTint() }
     val layoutDirectionSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val interruptedDirection = navigator.latestTabDirection(visibleTabs)
+    val openDetailState = rememberOpenDetail(navigator = navigator, activity = activity)
     val detailSheetStrategy = rememberDetailSheetSceneStrategy(
         minWindowWidth = TwoPaneMinWidth,
         scrimClickLabel = stringResource(R.string.navigation_close_sheet),
@@ -136,6 +144,7 @@ fun MainNavigation(
     val entryProvider = remember(navigationState, navigator, homeViewModel) {
         val provider = appEntryProvider(
             navigator = navigator,
+            openDetail = openDetailState,
             homeViewModel = homeViewModel,
             settings = settingsState,
             routingSearchRevision = routingSearchRevisionState,
@@ -181,8 +190,8 @@ fun MainNavigation(
         .focusRestorer()
         .focusGroup()
 
-    // Keep the tab host's identity stable when selecting tabs. Full-screen details animate this
-    // actual page out and back, rather than moving over an unrelated stationary background.
+    // Keep the tab host's identity stable when selecting tabs. Wide-screen detail sheets dim this
+    // page in place, and any narrow-window fallback animates it out and back.
     val tabContent = rememberUpdatedState<@Composable () -> Unit> {
         CompositionLocalProvider(LocalLifecycleOwner provides backgroundLifecycle) {
             TabChrome(
@@ -251,5 +260,18 @@ private fun NavEntry<NavKey>.withTabLifecycle(key: NavKey, navigator: Navigator,
             maxLifecycle = if (retainedOrigin) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
         )
         CompositionLocalProvider(LocalLifecycleOwner provides tabLifecycle) { entry.Content() }
+    }
+}
+
+@Composable
+private fun rememberOpenDetail(navigator: Navigator, activity: Activity): State<(DetailKey) -> Unit> {
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val isWideWindow = windowWidth >= TwoPaneMinWidth
+    return rememberUpdatedState { key ->
+        if (isWideWindow) {
+            navigator.openDetail(key)
+        } else {
+            activity.startActivity(DetailActivity.createIntent(activity, key))
+        }
     }
 }

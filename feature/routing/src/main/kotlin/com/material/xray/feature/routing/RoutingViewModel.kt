@@ -34,6 +34,7 @@ import com.material.xray.core.xray.providerGeoDataNotice
 import com.material.xray.core.xray.providerGeoDataUrls
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.koin.core.annotation.KoinViewModel
 
 internal data class RoutingSubscriptionSource(val id: Long, val name: String)
@@ -86,7 +88,11 @@ class RoutingViewModel(
     private val mutationMutex = Mutex()
 
     private fun mutateRouting(block: suspend () -> Unit) {
-        viewModelScope.launch { mutationMutex.withLock { block() } }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                mutationMutex.withLock { block() }
+            }
+        }
     }
 
     val rules: StateFlow<List<RoutingRule>> = settingsRepository.customRoutingRules

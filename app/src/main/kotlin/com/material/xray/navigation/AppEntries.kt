@@ -13,6 +13,7 @@ import androidx.navigation3.runtime.entryProvider
 import com.material.xray.core.data.repository.SettingsSnapshot
 import com.material.xray.core.navigation.ConfigViewerKey
 import com.material.xray.core.navigation.ConfigViewerTarget
+import com.material.xray.core.navigation.DetailKey
 import com.material.xray.core.navigation.DnsSettingsKey
 import com.material.xray.core.navigation.HomeKey
 import com.material.xray.core.navigation.LocalProxySettingsKey
@@ -50,6 +51,7 @@ import org.koin.compose.viewmodel.koinViewModel
  */
 internal fun appEntryProvider(
     navigator: Navigator,
+    openDetail: State<(DetailKey) -> Unit>,
     homeViewModel: HomeViewModel,
     settings: State<SettingsSnapshot>,
     routingSearchRevision: State<Int>,
@@ -64,9 +66,9 @@ internal fun appEntryProvider(
             pendingSubscriptionLink = pendingSubscriptionLink.value,
             onSubscriptionLinkHandled = { onSubscriptionLinkHandled.value() },
             onOpenServerConfig = { serverId, name ->
-                navigator.openDetail(ConfigViewerKey(ConfigViewerTarget.Server(serverId, name)))
+                openDetail.value(ConfigViewerKey(ConfigViewerTarget.Server(serverId, name)))
             },
-            onViewRunningConfig = { navigator.openDetail(ConfigViewerKey(ConfigViewerTarget.Running)) },
+            onViewRunningConfig = { openDetail.value(ConfigViewerKey(ConfigViewerTarget.Running)) },
             addSubscriptionFocusRequester = addSubscriptionFocusRequester,
             viewModel = homeViewModel,
         )
@@ -74,8 +76,8 @@ internal fun appEntryProvider(
     entry<RoutingKey> {
         RoutingScreen(
             showTitleBarLogo = settings.value.showTitleBarLogo,
-            onViewRule = { request -> navigator.openDetail(RoutingRuleViewerKey(Json.encodeToString(request))) },
-            onEditRule = { rule -> navigator.openDetail(RoutingRuleEditorKey(Json.encodeToString(rule))) },
+            onViewRule = { request -> openDetail.value(RoutingRuleViewerKey(Json.encodeToString(request))) },
+            onEditRule = { rule -> openDetail.value(RoutingRuleEditorKey(Json.encodeToString(rule))) },
             searchRevision = routingSearchRevision.value,
             viewModel = activityRoutingViewModel(),
         )
@@ -84,37 +86,76 @@ internal fun appEntryProvider(
     entry<SettingsKey> {
         SettingsScreen(
             showTitleBarLogo = settings.value.showTitleBarLogo,
-            onOpenDnsSettings = { navigator.openDetail(DnsSettingsKey) },
-            onOpenLocalProxySettings = { navigator.openDetail(LocalProxySettingsKey) },
-            onOpenXrayCore = { navigator.openDetail(XrayCoreSettingsKey) },
+            onOpenDnsSettings = { openDetail.value(DnsSettingsKey) },
+            onOpenLocalProxySettings = { openDetail.value(LocalProxySettingsKey) },
+            onOpenXrayCore = { openDetail.value(XrayCoreSettingsKey) },
             xrayCorePage = xrayCoreSettingsPage,
             viewModel = activitySettingsViewModel(),
         )
     }
-    entry<DnsSettingsKey> {
-        DnsSettingsScreen(settings = settings.value, viewModel = activitySettingsViewModel(), onBack = navigator::closeDetail)
+    entry<DnsSettingsKey> { key ->
+        DetailKeyContent(key = key, settings = settings.value, onBack = navigator::closeDetail)
     }
-    entry<LocalProxySettingsKey> {
-        LocalProxySettingsScreen(settings = settings.value, viewModel = activitySettingsViewModel(), onBack = navigator::closeDetail)
+    entry<LocalProxySettingsKey> { key ->
+        DetailKeyContent(key = key, settings = settings.value, onBack = navigator::closeDetail)
     }
-    entry<XrayCoreSettingsKey> {
+    entry<XrayCoreSettingsKey> { key ->
         val settingsViewModel = activitySettingsViewModel()
-        DisposableEffect(settingsViewModel) {
-            onDispose { settingsViewModel.refreshXrayCoreVersion() }
-        }
-        xrayCoreSettingsPage.content(settings.value.useRootService, navigator::closeDetail)
+        DetailKeyContent(
+            key = key,
+            settings = settings.value,
+            onBack = navigator::closeDetail,
+            onXrayCoreDisposed = settingsViewModel::refreshXrayCoreVersion,
+        )
     }
     entry<ConfigViewerKey> { key ->
-        val request = remember(key) { key.request.toConfigViewerRequest() }
-        ConfigViewerScreen(request = request, onBack = navigator::closeDetail)
+        DetailKeyContent(key = key, settings = settings.value, onBack = navigator::closeDetail)
     }
     entry<RoutingRuleViewerKey> { key ->
-        val request = remember(key) { Json.decodeFromString<RoutingRuleViewerRequest>(key.payload) }
-        RoutingRuleViewerScreen(request = request, onBack = navigator::closeDetail)
+        DetailKeyContent(key = key, settings = settings.value, onBack = navigator::closeDetail)
     }
     entry<RoutingRuleEditorKey> { key ->
-        val rule = remember(key) { Json.decodeFromString<EditableRoutingRule>(key.payload) }
-        RoutingRuleEditorScreen(editableRule = rule, viewModel = activityRoutingViewModel(), onBack = navigator::closeDetail)
+        DetailKeyContent(key = key, settings = settings.value, onBack = navigator::closeDetail)
+    }
+}
+
+@Composable
+internal fun DetailKeyContent(
+    key: DetailKey,
+    settings: SettingsSnapshot,
+    onBack: () -> Unit,
+    onXrayCoreDisposed: () -> Unit = {},
+) {
+    when (key) {
+        DnsSettingsKey -> {
+            DnsSettingsScreen(settings = settings, viewModel = activitySettingsViewModel(), onBack = onBack)
+        }
+
+        LocalProxySettingsKey -> {
+            LocalProxySettingsScreen(settings = settings, viewModel = activitySettingsViewModel(), onBack = onBack)
+        }
+
+        XrayCoreSettingsKey -> {
+            DisposableEffect(onXrayCoreDisposed) {
+                onDispose(onXrayCoreDisposed)
+            }
+            xrayCoreSettingsPage.content(settings.useRootService, onBack)
+        }
+
+        is ConfigViewerKey -> {
+            val request = remember(key) { key.request.toConfigViewerRequest() }
+            ConfigViewerScreen(request = request, onBack = onBack)
+        }
+
+        is RoutingRuleViewerKey -> {
+            val request = remember(key) { Json.decodeFromString<RoutingRuleViewerRequest>(key.payload) }
+            RoutingRuleViewerScreen(request = request, onBack = onBack)
+        }
+
+        is RoutingRuleEditorKey -> {
+            val rule = remember(key) { Json.decodeFromString<EditableRoutingRule>(key.payload) }
+            RoutingRuleEditorScreen(editableRule = rule, viewModel = activityRoutingViewModel(), onBack = onBack)
+        }
     }
 }
 
