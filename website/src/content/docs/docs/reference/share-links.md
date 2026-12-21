@@ -50,7 +50,7 @@ Accepts the same transport and TLS parameters as VLESS. `security` defaults to `
 
 ## Shadowsocks
 
-SIP002 (`ss://base64(method:password)@host:port#name`), SIP022 / Shadowsocks-2022 (`ss://method:password@host:port#name`, plain or percent-encoded, including multi-user keys), and the legacy fully-base64 form.
+SIP002 (`ss://base64(method:password)@host:port#name`), SIP022 / Shadowsocks-2022 (`ss://method:password@host:port#name`, plain or percent-encoded, including multi-user keys), and the legacy fully-base64 form. SIP003 `?plugin=…` links are not supported.
 
 ## Hysteria2
 

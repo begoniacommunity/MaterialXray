@@ -106,6 +106,25 @@ class ShadowsocksParserTest {
     }
 
     @Test
+    fun `parse rejects unsupported SIP003 plugin links`() {
+        val methodPassword = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("aes-256-gcm:testpassword".toByteArray())
+        val legacyWithPlugin = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("aes-256-gcm:pass@1.2.3.4:8388/?plugin=obfs-local;obfs=http".toByteArray())
+        val legacyPlain = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("aes-256-gcm:pass@1.2.3.4:8388".toByteArray())
+
+        assertNull(ShadowsocksParser.parse("ss://$methodPassword@1.2.3.4:8388/?plugin=obfs-local%3Bobfs%3Dhttp#Obfs"))
+        assertNull(ShadowsocksParser.parse("ss://2022-blake3-aes-128-gcm:k+1/2==@1.2.3.4:8388/?outline=1&plugin=v2ray-plugin%3Btls#Plugin"))
+        assertNull(ShadowsocksParser.parse("ss://$methodPassword@1.2.3.4:8388?plugin#BarePlugin"))
+        assertNull(ShadowsocksParser.parse("ss://$legacyWithPlugin#LegacyPlugin"))
+        assertNull(ShadowsocksParser.parse("ss://$legacyPlain?plugin=v2ray-plugin#OuterPlugin"))
+
+        val emptyPlugin = ShadowsocksParser.parse("ss://$methodPassword@1.2.3.4:8388/?plugin=#NoPlugin")!!
+        assertEquals("1.2.3.4", emptyPlugin.address)
+    }
+
+    @Test
     fun `parse returns null for malformed links`() {
         assertNull(ShadowsocksParser.parse("ss://not-base64@example.com:8388"))
         assertNull(ShadowsocksParser.parse("ss://:pass@example.com:8388"))

@@ -16,6 +16,7 @@ object ShadowsocksParser {
             ""
         }
         val main = if (fragmentIdx >= 0) stripped.substring(0, fragmentIdx) else stripped
+        if (hasUnsupportedPlugin(main.substringAfter('?', ""))) return null
         val withoutQuery = main.substringBefore('?')
 
         val atIdx = withoutQuery.lastIndexOf('@')
@@ -64,7 +65,9 @@ object ShadowsocksParser {
         val atIdx = decoded.lastIndexOf('@')
         if (atIdx < 0) return null
         val methodPassword = decoded.substring(0, atIdx)
-        val hostPort = decoded.substring(atIdx + 1).substringBefore('?').substringBefore('/')
+        val endpointAndQuery = decoded.substring(atIdx + 1)
+        if (hasUnsupportedPlugin(endpointAndQuery.substringAfter('?', ""))) return null
+        val hostPort = endpointAndQuery.substringBefore('?').substringBefore('/')
         val colonIdx = methodPassword.indexOf(':')
         if (colonIdx <= 0) return null
         val method = methodPassword.substring(0, colonIdx).trim()
@@ -82,4 +85,14 @@ object ShadowsocksParser {
             rawUri = rawUri,
         )
     }.getOrNull()
+
+    private fun hasUnsupportedPlugin(rawQuery: String): Boolean {
+        if (rawQuery.isEmpty()) return false
+        return rawQuery.split('&').any { part ->
+            val segments = part.split('=', limit = 2)
+            val key = decodeUriComponentLeniently(segments[0]).trim()
+            key.equals("plugin", ignoreCase = true) &&
+                (segments.size == 1 || decodeUriComponentLeniently(segments[1]).isNotBlank())
+        }
+    }
 }
