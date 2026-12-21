@@ -370,6 +370,34 @@ class XrayConfigOutboundsTest {
             assertEquals("secret", settings.getValue("pass").jsonPrimitive.content)
         }
 
+        listOf(Protocol.HTTP, Protocol.SOCKS).forEach { protocol ->
+            val passwordOnly = buildProxyOutbound(
+                server = server(protocol.displayName).copy(
+                    protocol = protocol,
+                    password = "token-only",
+                    extra = emptyMap(),
+                ),
+                fwmark = 0,
+                physicalInterface = null,
+                tag = "proxy",
+            ).getValue("settings").jsonObject
+            assertEquals("", passwordOnly.getValue("user").jsonPrimitive.content)
+            assertEquals("token-only", passwordOnly.getValue("pass").jsonPrimitive.content)
+
+            val unauthenticated = buildProxyOutbound(
+                server = server(protocol.displayName).copy(
+                    protocol = protocol,
+                    password = "",
+                    extra = emptyMap(),
+                ),
+                fwmark = 0,
+                physicalInterface = null,
+                tag = "proxy",
+            ).getValue("settings").jsonObject
+            assertFalse("user" in unauthenticated)
+            assertFalse("pass" in unauthenticated)
+        }
+
         val wireGuard = buildProxyOutbound(
             server = server("WireGuard").copy(
                 protocol = Protocol.WIREGUARD,

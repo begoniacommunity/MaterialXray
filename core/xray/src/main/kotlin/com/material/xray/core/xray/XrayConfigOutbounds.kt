@@ -387,7 +387,8 @@ private fun buildOutboundSettings(server: ServerConfig): JsonObject = when (serv
     Protocol.HTTP, Protocol.SOCKS -> buildJsonObject {
         put("address", server.address)
         put("port", server.port)
-        server.extra[SERVER_EXTRA_USERNAME]?.takeIf { it.isNotEmpty() }?.let { username ->
+        val username = server.extra[SERVER_EXTRA_USERNAME].orEmpty()
+        if (username.isNotEmpty() || server.password.isNotEmpty()) {
             put("user", username)
             put("pass", server.password)
         }
