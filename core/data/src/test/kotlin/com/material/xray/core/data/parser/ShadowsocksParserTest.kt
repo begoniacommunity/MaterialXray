@@ -86,8 +86,30 @@ class ShadowsocksParserTest {
     }
 
     @Test
+    fun `parse SIP022 Shadowsocks-2022 plain and percent-encoded links including multi-user keys`() {
+        val plainUri = "ss://2022-blake3-aes-128-gcm:k+1/2==@1.2.3.4:8388#SS2022"
+        val plain = ShadowsocksParser.parse(plainUri)!!
+        assertEquals(Protocol.SHADOWSOCKS, plain.protocol)
+        assertEquals("SS2022", plain.name)
+        assertEquals("1.2.3.4", plain.address)
+        assertEquals(8388, plain.port)
+        assertEquals("2022-blake3-aes-128-gcm", plain.extra["method"])
+        assertEquals("k+1/2==", plain.password)
+
+        val encodedUri = "ss://2022-blake3-aes-256-gcm%3Asrv%2Bkey%3D%3D%3Ausr%2Fkey%3D%3D@ss.example:443/?outline=1#Multi%20User"
+        val encoded = ShadowsocksParser.parse(encodedUri)!!
+        assertEquals("Multi User", encoded.name)
+        assertEquals("ss.example", encoded.address)
+        assertEquals(443, encoded.port)
+        assertEquals("2022-blake3-aes-256-gcm", encoded.extra["method"])
+        assertEquals("srv+key==:usr/key==", encoded.password)
+    }
+
+    @Test
     fun `parse returns null for malformed links`() {
         assertNull(ShadowsocksParser.parse("ss://not-base64@example.com:8388"))
+        assertNull(ShadowsocksParser.parse("ss://:pass@example.com:8388"))
+        assertNull(ShadowsocksParser.parse("ss://2022-blake3-aes-128-gcm:@example.com:8388"))
         assertNull(ShadowsocksParser.parse("ss://YWVzLTI1Ni1nY206cGFzcw@example.com"))
         assertNull(ShadowsocksParser.parse("ss://YWVzLTI1Ni1nY20tcGFzcw"))
     }

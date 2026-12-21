@@ -11,7 +11,7 @@ enum class Protocol(
     VLESS("VLESS", "vless"),
     VMESS("VMess", "vmess"),
     TROJAN("Trojan", "trojan"),
-    SHADOWSOCKS("Shadowsocks", "ss"),
+    SHADOWSOCKS("Shadowsocks", "shadowsocks", setOf("ss")),
     HYSTERIA2("Hysteria2", "hysteria", setOf("hysteria2", "hy2")),
     HTTP("HTTP", "http", setOf("https")),
     SOCKS("SOCKS", "socks", setOf("socks5", "socks5h")),

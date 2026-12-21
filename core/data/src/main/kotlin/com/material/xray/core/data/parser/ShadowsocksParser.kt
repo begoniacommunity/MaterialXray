@@ -16,19 +16,14 @@ object ShadowsocksParser {
             ""
         }
         val main = if (fragmentIdx >= 0) stripped.substring(0, fragmentIdx) else stripped
+        val withoutQuery = main.substringBefore('?')
 
-        val atIdx = main.lastIndexOf('@')
-        if (atIdx < 0) return parseLegacy(main, name, uri)
+        val atIdx = withoutQuery.lastIndexOf('@')
+        if (atIdx < 0) return parseLegacy(withoutQuery, name, uri)
 
-        val userInfo = main.substring(0, atIdx)
-        val hostPort = main.substring(atIdx + 1)
-
-        val decoded = decodeLenientBase64ToUtf8(userInfo) ?: return null
-
-        val colonIdx = decoded.indexOf(':')
-        if (colonIdx < 0) return null
-        val method = decoded.substring(0, colonIdx)
-        val password = decoded.substring(colonIdx + 1)
+        val userInfo = withoutQuery.substring(0, atIdx)
+        val hostPort = withoutQuery.substring(atIdx + 1).substringBefore('/')
+        val (method, password) = parseCredentials(userInfo) ?: return null
 
         val parsed = URI("ss://x@$hostPort")
         val host = parsed.host ?: return null
@@ -45,16 +40,36 @@ object ShadowsocksParser {
         )
     }.getOrNull()
 
+    /**
+     * Parses both SIP022 plain/percent-encoded `method:password` (used by Shadowsocks-2022,
+     * including multi-user `serverKey:userKey`) and SIP002 base64-encoded userinfo.
+     */
+    private fun parseCredentials(rawUserInfo: String): Pair<String, String>? {
+        val decodedUri = decodeUriComponentLeniently(rawUserInfo)
+        val decoded = if (':' in decodedUri) {
+            decodedUri
+        } else {
+            decodeLenientBase64ToUtf8(decodedUri) ?: return null
+        }
+        val colonIdx = decoded.indexOf(':')
+        if (colonIdx <= 0) return null
+        val method = decoded.substring(0, colonIdx).trim()
+        val password = decoded.substring(colonIdx + 1)
+        if (method.isEmpty() || password.isEmpty()) return null
+        return method to password
+    }
+
     private fun parseLegacy(encoded: String, name: String, rawUri: String): ServerConfig? = runCatching {
         val decoded = decodeLenientBase64ToUtf8(encoded) ?: return null
         val atIdx = decoded.lastIndexOf('@')
         if (atIdx < 0) return null
         val methodPassword = decoded.substring(0, atIdx)
-        val hostPort = decoded.substring(atIdx + 1)
+        val hostPort = decoded.substring(atIdx + 1).substringBefore('?').substringBefore('/')
         val colonIdx = methodPassword.indexOf(':')
-        if (colonIdx < 0) return null
-        val method = methodPassword.substring(0, colonIdx)
+        if (colonIdx <= 0) return null
+        val method = methodPassword.substring(0, colonIdx).trim()
         val password = methodPassword.substring(colonIdx + 1)
+        if (method.isEmpty() || password.isEmpty()) return null
         val parsed = URI("ss://x@$hostPort")
 
         ServerConfig(
