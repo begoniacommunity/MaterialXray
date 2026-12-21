@@ -30,7 +30,7 @@ To better handle edge cases, check out [VPN Hide](https://github.com/okhsunrog/v
 
 ## Development
 
-This project is AI-assisted. The app is written in Kotlin with Jetpack Compose. Core logic lives in plain JVM modules so it can be reused in a future Compose Multiplatform desktop app.
+This project is AI-assisted. The app is written in Kotlin with Jetpack Compose. Core logic lives in plain JVM modules.
 
 ### Build yourself
 
