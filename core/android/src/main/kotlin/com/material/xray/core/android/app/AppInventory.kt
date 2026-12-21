@@ -1,5 +1,6 @@
 package com.material.xray.core.android.app
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -258,9 +259,7 @@ class AppInventory(
         includeRootProfileNames: Boolean,
     ): Map<Int, String> {
         val resolved = linkedMapOf<Int, String>()
-        val userManager = context.getSystemService(UserManager::class.java)
-        runCatching { userManager?.userName?.trim()?.takeIf(String::isNotEmpty) }
-            .getOrNull()
+        readCurrentUserName()
             ?.let { resolved[currentProfileId] = normalizeProfileDisplayName(it, workProfile = false) }
 
         profiles.forEach { handle ->
@@ -282,6 +281,14 @@ class AppInventory(
             }
         }
         return resolved
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readCurrentUserName(): String? {
+        val userManager = context.getSystemService(UserManager::class.java)
+        // UserManager.getUserName() is optional display metadata that may require privileged user
+        // permissions; fall back cleanly to the localized profile label when unavailable.
+        return runCatching { userManager?.userName?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
     }
 
     private fun userProfiles(): List<UserHandle> = runCatching {
