@@ -27,6 +27,7 @@ import com.material.xray.core.database.entity.toAppBypassEntity
 import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.SubscriptionAppRouting
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.appKey
 import com.material.xray.core.model.endpointSummary
 import com.material.xray.core.model.proxyOutboundCount
@@ -481,8 +482,9 @@ class AppsViewModel(
 
     internal suspend fun prepareClipboardExport(): AppClipboardExportSummary {
         val apps = resolvedInstalledApps.first { it.isNotEmpty() || installedApps.value.isEmpty() }
+        val defaultOutbound = settingsRepository.defaultOutbound.first()
         return withContext(defaultDispatcher) {
-            buildAppClipboardExportSummary(apps)
+            buildAppClipboardExportSummary(apps, defaultOutbound)
         }
     }
 

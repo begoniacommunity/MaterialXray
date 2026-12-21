@@ -4,6 +4,8 @@ import com.material.xray.core.database.entity.AppRouteAssignment
 import com.material.xray.core.database.entity.AppRouteMode
 import com.material.xray.core.database.entity.routeAssignment
 import com.material.xray.core.database.entity.toAppBypassEntity
+import com.material.xray.core.model.XrayOutbound
+import com.material.xray.core.model.appKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -176,6 +178,49 @@ class AppClipboardTransferTest {
     }
 
     @Test
+    fun `buildAppClipboardExportSummary classifies all route kinds including inherit by default outbound`() {
+        val apps = listOf(
+            appItem("com.default.app", AppRouteKind.DEFAULT),
+            appItem("com.server.app", AppRouteKind.SERVER),
+            appItem("com.always.app", AppRouteKind.DEFAULT, alwaysProxied = true),
+            appItem("com.direct.app", AppRouteKind.DIRECT),
+            appItem("com.direct.app", AppRouteKind.DIRECT, profileId = 10),
+            appItem("com.bypass.app", AppRouteKind.BYPASS),
+            appItem("com.inherit.app", AppRouteKind.INHERIT),
+        )
+
+        val withProxyDefault = buildAppClipboardExportSummary(apps, XrayOutbound.Proxy)
+        assertEquals(
+            listOf("com.always.app", "com.default.app", "com.inherit.app", "com.server.app"),
+            withProxyDefault.proxiedPackages,
+        )
+        assertEquals(
+            listOf("com.bypass.app", "com.direct.app"),
+            withProxyDefault.notProxiedPackages,
+        )
+
+        val withDirectDefault = buildAppClipboardExportSummary(apps, XrayOutbound.Direct)
+        assertEquals(
+            listOf("com.always.app", "com.default.app", "com.server.app"),
+            withDirectDefault.proxiedPackages,
+        )
+        assertEquals(
+            listOf("com.bypass.app", "com.direct.app", "com.inherit.app"),
+            withDirectDefault.notProxiedPackages,
+        )
+
+        val withBlockDefault = buildAppClipboardExportSummary(apps, XrayOutbound.Block)
+        assertEquals(
+            listOf("com.always.app", "com.default.app", "com.server.app"),
+            withBlockDefault.proxiedPackages,
+        )
+        assertEquals(
+            listOf("com.bypass.app", "com.direct.app", "com.inherit.app"),
+            withBlockDefault.notProxiedPackages,
+        )
+    }
+
+    @Test
     fun `buildImportedAppAssignments proxies matched apps and bypasses others when replacing`() {
         val installed = listOf(
             InstalledAppRecord("org.telegram.messenger", profileId = 0, uid = 10_001),
@@ -319,4 +364,26 @@ class AppClipboardTransferTest {
 
         assertEquals(first, second)
     }
+
+    private fun appItem(
+        packageName: String,
+        routeKind: AppRouteKind,
+        alwaysProxied: Boolean = false,
+        profileId: Int = 0,
+    ): AppItem = AppItem(
+        appKey = appKey(profileId, packageName),
+        packageName = packageName,
+        name = packageName,
+        uid = profileId * 100_000 + 10_000,
+        icon = null,
+        systemApp = false,
+        profileId = profileId,
+        workProfile = profileId != 0,
+        routeKey = routeKind.name,
+        routeKind = routeKind,
+        alwaysProxied = alwaysProxied,
+        customRouted = routeKind != AppRouteKind.DEFAULT || alwaysProxied,
+        routeTitle = AppRouteText.Raw(""),
+        routeDescription = AppRouteText.Raw(""),
+    )
 }
