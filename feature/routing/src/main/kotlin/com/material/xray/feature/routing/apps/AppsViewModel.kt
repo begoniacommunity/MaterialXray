@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.koin.core.annotation.KoinViewModel
 
 data class AppItem(
@@ -271,24 +272,6 @@ class AppsViewModel(
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    internal val exportSummary: StateFlow<AppClipboardExportSummary> = resolvedInstalledApps
-        .map { apps ->
-            AppClipboardExportSummary(
-                proxiedPackages = apps
-                    .filter { it.routeKind == AppRouteKind.DEFAULT || it.routeKind == AppRouteKind.SERVER || it.alwaysProxied }
-                    .map(AppItem::packageName)
-                    .distinct()
-                    .sorted(),
-                notProxiedPackages = apps
-                    .filter { it.routeKind == AppRouteKind.DIRECT || it.routeKind == AppRouteKind.BYPASS }
-                    .map(AppItem::packageName)
-                    .distinct()
-                    .sorted(),
-            )
-        }
-        .flowOn(defaultDispatcher)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppClipboardExportSummary())
-
     private val listedApps: StateFlow<List<AppItem>> = combine(
         resolvedInstalledApps,
         appListFilters,
@@ -494,6 +477,13 @@ class AppsViewModel(
     internal fun prepareClipboardImport(rawClipboard: String): AppClipboardImportPreview {
         val installedPackages = installedApps.value.mapTo(mutableSetOf()) { it.packageName }
         return matchClipboardImport(parseAppClipboardList(rawClipboard), installedPackages)
+    }
+
+    internal suspend fun prepareClipboardExport(): AppClipboardExportSummary {
+        val apps = resolvedInstalledApps.first { it.isNotEmpty() || installedApps.value.isEmpty() }
+        return withContext(defaultDispatcher) {
+            buildAppClipboardExportSummary(apps)
+        }
     }
 
     internal fun importAppRoutes(
