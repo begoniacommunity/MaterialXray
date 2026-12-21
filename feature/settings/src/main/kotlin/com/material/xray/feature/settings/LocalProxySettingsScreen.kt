@@ -33,8 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -65,6 +63,7 @@ import com.material.xray.core.ui.components.ScrolledTopAppBar
 import com.material.xray.core.ui.components.SettingsItemSpacing
 import com.material.xray.core.ui.components.SettingsSwitchRow
 import com.material.xray.core.ui.components.TooltipIconButton
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 
 /**
  * The local proxy subpage: whether the core opens its SOCKS5/HTTP port, who may reach it, and
@@ -77,7 +76,7 @@ fun LocalProxySettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val proxy = settings.localProxy
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     // Read again on every return to the page, since the network may have changed while away.

@@ -44,10 +44,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +96,7 @@ import com.material.xray.core.ui.components.ScrolledTopAppBar
 import com.material.xray.core.ui.components.SearchTabsPanel
 import com.material.xray.core.ui.components.ToolbarAction
 import com.material.xray.core.ui.components.TooltipIconButton
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.components.searchPanelFraction
 import com.material.xray.core.ui.components.tabScrollAnimationSpec
 import com.material.xray.core.ui.components.tabsPanelState
@@ -571,9 +570,13 @@ private fun RoutingLayout(
         label = "routingBottomPanel",
     )
     val searchFraction by bottomPanelTransition.searchPanelFraction()
-    val rulesScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
-    val appsScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
-    val networkScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val rulesScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
+    val appsScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
+    val networkScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
+    val searchingApps = search.visible && search.tab == RoutingTab.Apps.ordinal
+    LaunchedEffect(searchingApps, if (searchingApps) search.query.text.toString() else "") {
+        appsScrollBehavior.state.contentOffset = 0f
+    }
     val rulesLabel = stringResource(RoutingTab.Rules.titleResource)
     val appsLabel = stringResource(RoutingTab.Apps.titleResource)
     val networkLabel = stringResource(RoutingTab.Network.titleResource)

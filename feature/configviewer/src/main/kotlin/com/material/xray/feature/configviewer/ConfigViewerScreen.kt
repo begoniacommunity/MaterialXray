@@ -59,7 +59,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +101,7 @@ import com.material.xray.core.ui.components.MaskOutputTransformation
 import com.material.xray.core.ui.components.ScrolledTopAppBar
 import com.material.xray.core.ui.components.SettingsFieldSpacing
 import com.material.xray.core.ui.components.TooltipIconButton
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.components.selectedOptionFocusModifier
 import com.material.xray.core.ui.configviewer.JsonToken
 import com.material.xray.core.ui.configviewer.JsonTokenKind
@@ -171,7 +171,7 @@ fun ConfigViewerScreen(
         val editing = content.state.isEditing()
         val copyable = content.state.copyableText()
         val fixedEditorTopBar = editing
-        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
+        val scrollBehavior = rememberPinnedTopAppBarScrollBehavior(
             state = if (fixedEditorTopBar) editorScrollState else previewScrollState,
             canScroll = { !fixedEditorTopBar },
         )

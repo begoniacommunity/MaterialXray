@@ -54,7 +54,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +108,7 @@ import com.material.xray.core.ui.components.SearchTabsPanel
 import com.material.xray.core.ui.components.TabsPanelState
 import com.material.xray.core.ui.components.TooltipIconButton
 import com.material.xray.core.ui.components.rememberLazyListSelectionGesture
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.components.searchPanelFraction
 import com.material.xray.core.ui.components.tabScrollAnimationSpec
 import com.material.xray.core.ui.components.tabsPanelState
@@ -427,7 +427,7 @@ private fun LogsTopBar(
     val searchHasResults = !emptyQuery && header.resultCount > 0
     val entries = header.selectedEntries
     ScrolledTopAppBar(
-        scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+        scrollBehavior = rememberPinnedTopAppBarScrollBehavior(),
         highlighted = selecting,
         title = { LogsTitle(showLogo, header) },
         navigationIcon = {

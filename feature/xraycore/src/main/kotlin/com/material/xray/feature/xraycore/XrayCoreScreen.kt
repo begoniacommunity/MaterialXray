@@ -48,8 +48,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +90,7 @@ import com.material.xray.core.ui.components.SettingsSwitchRow
 import com.material.xray.core.ui.components.TooltipIconButton
 import com.material.xray.core.ui.components.UpdateChecksSetting
 import com.material.xray.core.ui.components.UpdateIntervalDialog
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.components.rememberUpdateAlarmPermissionRequest
 import com.material.xray.core.ui.components.updateIntervalLabel
 import com.material.xray.core.xray.InstalledXrayCore
@@ -130,7 +129,7 @@ fun XrayCoreScreen(
     val installFeedback by viewModel.installFeedback.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
     val updateSettings by viewModel.updateSettings.collectAsStateWithLifecycle()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
     var showFileWarning by rememberSaveable { mutableStateOf(false) }
     var showUpdateIntervalDialog by rememberSaveable { mutableStateOf(false) }

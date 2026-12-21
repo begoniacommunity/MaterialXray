@@ -32,7 +32,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +61,7 @@ import com.material.xray.core.ui.components.ScrolledTopAppBar
 import com.material.xray.core.ui.components.SettingsFieldSpacing
 import com.material.xray.core.ui.components.SettingsItemSpacing
 import com.material.xray.core.ui.components.TooltipIconButton
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.text.catchAllEffectResource
 import com.material.xray.core.ui.text.descriptionResource
 import java.util.Locale
@@ -120,7 +120,7 @@ fun RoutingRuleEditorScreen(
         }
     }
     val canSave = editableRule.profileOriginalRuleJson == null || profileRule != null
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val layoutDirection = LocalLayoutDirection.current
 
     fun saveRule(updatedRule: RoutingRule) {

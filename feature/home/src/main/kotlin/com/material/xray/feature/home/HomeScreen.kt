@@ -92,8 +92,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -211,6 +209,7 @@ import com.material.xray.core.ui.components.SettingsFieldSpacing
 import com.material.xray.core.ui.components.SettingsSwitchRow
 import com.material.xray.core.ui.components.TooltipIconButton
 import com.material.xray.core.ui.components.UpdateIntervalDropdown
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.components.rememberSystemState
 import com.material.xray.core.ui.components.rememberUpdateAlarmPermissionRequest
 import com.material.xray.core.ui.components.updateIntervalLabel
@@ -305,7 +304,7 @@ fun HomeScreen(
     }
     val unableToFetchLinkText = stringResource(R.string.home_unable_to_fetch_link)
     val lifecycleOwner = LocalLifecycleOwner.current
-    val topAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val topAppBarScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val openQrScanner = QrScannerPermissionGate { showQrScanner = true }
     val pasteFromClipboard = {
         val link = context.readClipboardText()

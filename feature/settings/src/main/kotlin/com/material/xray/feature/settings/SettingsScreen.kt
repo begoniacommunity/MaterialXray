@@ -72,8 +72,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -176,6 +174,7 @@ import com.material.xray.core.ui.components.TooltipIconButton
 import com.material.xray.core.ui.components.UpdateChecksSetting
 import com.material.xray.core.ui.components.UpdateIntervalDialog
 import com.material.xray.core.ui.components.rememberOptionValue
+import com.material.xray.core.ui.components.rememberPinnedTopAppBarScrollBehavior
 import com.material.xray.core.ui.components.rememberSystemState
 import com.material.xray.core.ui.components.rememberUpdateAlarmPermissionRequest
 import com.material.xray.core.ui.components.updateIntervalLabel
@@ -332,7 +331,7 @@ private fun SettingsScreenContent(
     val editingLatencyTestConcurrency = rememberSaveable(latencyTestConcurrency, saver = TextFieldState.Saver) {
         TextFieldState(latencyTestConcurrency.toString())
     }
-    val topAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val topAppBarScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val hasTunNameChanges by remember(editingTunName, tunName) { derivedStateOf { editingTunName.text.toString() != tunName } }
     val parsedXrayBufferSizeKiB by remember(editingXrayBufferSizeKiB) {
         derivedStateOf { editingXrayBufferSizeKiB.text.toString().toIntOrNull() }
@@ -1217,7 +1216,7 @@ private fun SettingsScreenContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsLoadingScreen(showTitleBarLogo: Boolean) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {

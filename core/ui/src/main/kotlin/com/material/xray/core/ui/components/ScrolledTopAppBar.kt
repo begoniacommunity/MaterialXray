@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -35,15 +37,20 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.material.xray.core.ui.R
@@ -68,6 +75,63 @@ class TopBarTint {
 
 /** `null` where nothing sits beside the top bars to follow their tint. */
 val LocalTopBarTint = compositionLocalOf<TopBarTint?> { null }
+
+/**
+ * A pinned [TopAppBarScrollBehavior] whose [TopAppBarState.contentOffset] is clamped to `<= 0f`.
+ *
+ * Material 3's default `pinnedScrollBehavior` accumulates `consumed.y` unboundedly and derives
+ * `overlappedFraction` from `abs(contentOffset)`. When a child like `pullToRefresh` consumes a
+ * downward drag at the top of a list (positive `consumed.y`), `contentOffset` turns positive and
+ * stays non-zero after release, tinting the top bar even though the list never scrolled.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberPinnedTopAppBarScrollBehavior(
+    state: TopAppBarState = rememberTopAppBarState(),
+    canScroll: () -> Boolean = { true },
+): TopAppBarScrollBehavior {
+    val currentCanScroll by rememberUpdatedState(canScroll)
+    val delegate = TopAppBarDefaults.pinnedScrollBehavior(
+        state = state,
+        canScroll = { currentCanScroll() },
+    )
+    return remember(delegate, state) {
+        object : TopAppBarScrollBehavior by delegate {
+            override val nestedScrollConnection: NestedScrollConnection = clampedPinnedNestedScrollConnection(
+                state = state,
+                canScroll = { currentCanScroll() },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun clampedPinnedNestedScrollConnection(
+    state: TopAppBarState,
+    canScroll: () -> Boolean = { true },
+): NestedScrollConnection = object : NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        if (!canScroll()) return Offset.Zero
+        if (consumed.y == 0f && available.y > 0f) {
+            // Reset at the top edge to clear any accumulated floating-point drift.
+            state.contentOffset = 0f
+        } else {
+            state.contentOffset = (state.contentOffset + consumed.y).coerceAtMost(0f)
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (available.y > 0f) {
+            state.contentOffset = 0f
+        }
+        return Velocity.Zero
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
