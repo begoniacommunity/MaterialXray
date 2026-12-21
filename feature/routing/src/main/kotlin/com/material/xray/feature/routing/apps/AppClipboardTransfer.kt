@@ -4,6 +4,7 @@ import com.material.xray.core.database.entity.AppBypassEntity
 import com.material.xray.core.database.entity.AppRouteAssignment
 import com.material.xray.core.database.entity.AppRouteMode
 import com.material.xray.core.database.entity.toAppBypassEntity
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.appKey
 
 private val CLIPBOARD_TOKEN_DELIMITER = Regex("""[,;\s]+""")
@@ -120,18 +121,32 @@ internal fun formatAppClipboardExport(packageNames: Collection<String>): String 
 
 internal fun buildAppClipboardExportSummary(
     apps: List<AppItem>,
-): AppClipboardExportSummary = AppClipboardExportSummary(
-    proxiedPackages = apps
-        .filter { it.routeKind == AppRouteKind.DEFAULT || it.routeKind == AppRouteKind.SERVER || it.alwaysProxied }
-        .map(AppItem::packageName)
-        .distinct()
-        .sorted(),
-    notProxiedPackages = apps
-        .filter { it.routeKind == AppRouteKind.DIRECT || it.routeKind == AppRouteKind.BYPASS }
-        .map(AppItem::packageName)
-        .distinct()
-        .sorted(),
-)
+    defaultOutbound: XrayOutbound,
+): AppClipboardExportSummary {
+    val inheritProxied = defaultOutbound == XrayOutbound.Proxy
+    val proxied = linkedSetOf<String>()
+    val notProxied = linkedSetOf<String>()
+    apps.forEach { app ->
+        val isProxied = if (app.alwaysProxied) {
+            true
+        } else {
+            when (app.routeKind) {
+                AppRouteKind.DEFAULT, AppRouteKind.SERVER -> true
+                AppRouteKind.INHERIT -> inheritProxied
+                AppRouteKind.DIRECT, AppRouteKind.BYPASS -> false
+            }
+        }
+        if (isProxied) {
+            proxied += app.packageName
+        } else {
+            notProxied += app.packageName
+        }
+    }
+    return AppClipboardExportSummary(
+        proxiedPackages = proxied.sorted(),
+        notProxiedPackages = notProxied.sorted(),
+    )
+}
 
 internal fun buildImportedAppAssignments(
     installedApps: List<InstalledAppRecord>,
