@@ -265,13 +265,16 @@ class ConfigGenerator {
 
         val patched = original.toMutableMap()
         patched["inbounds"] = buildJsonArray { effectiveInbounds.forEach { add(it.toJson(effectiveSniffingMode)) } }
-        if (outboundMark != null || clearOutboundInterfaces) {
-            (original["outbounds"] as? JsonArray)?.let { outbounds ->
-                patched["outbounds"] = patchSockoptRouting(
-                    outbounds = outbounds,
+        (original["outbounds"] as? JsonArray)?.let { outbounds ->
+            val migrated = migrateLegacyOutbounds(outbounds)
+            patched["outbounds"] = if (outboundMark != null || clearOutboundInterfaces) {
+                patchSockoptRouting(
+                    outbounds = migrated,
                     mark = outboundMark,
                     clearInterfaces = clearOutboundInterfaces,
                 )
+            } else {
+                migrated
             }
         }
         patched["api"] = buildStatsApi(

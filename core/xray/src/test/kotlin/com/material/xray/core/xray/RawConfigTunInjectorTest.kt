@@ -7,6 +7,7 @@ import com.material.xray.core.model.XrayLogLevel
 import com.material.xray.core.model.XrayOutbound
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -714,6 +715,155 @@ class RawConfigTunInjectorTest {
 
         val proxyRules = rules.filter { it["domain"]?.jsonArray?.singleOrNull()?.jsonPrimitive?.content == "domain:proxy.example" }
         assertEquals(listOf("192.0.2.0/24"), proxyRules.single().sourceAddresses())
+    }
+
+    @Test
+    fun `inject migrates legacy vnext, servers, alterId, and proxySettings outbounds for Xray v26_12`() {
+        val rawJson = """
+            {
+              "outbounds": [
+                {
+                  "tag": "vless-node",
+                  "protocol": "vless",
+                  "settings": {
+                    "vnext": [
+                      {
+                        "address": "vless.example",
+                        "port": 443,
+                        "users": [{"id": "uuid-1", "flow": "xtls-rprx-vision"}]
+                      }
+                    ]
+                  },
+                  "proxySettings": {"tag": "socks-relay"}
+                },
+                {
+                  "tag": "vmess-node",
+                  "protocol": "vmess",
+                  "settings": {
+                    "vnext": [
+                      {
+                        "address": "vmess.example",
+                        "port": 8443,
+                        "users": [{"id": "uuid-2", "alterId": 0, "security": "auto"}]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "tag": "trojan-node",
+                  "protocol": "trojan",
+                  "settings": {
+                    "servers": [{"address": "trojan.example", "port": 443, "password": "secret"}]
+                  }
+                },
+                {
+                  "tag": "ss-node",
+                  "protocol": "shadowsocks",
+                  "settings": {
+                    "servers": [{"address": "ss.example", "port": 8388, "method": "2022-blake3-aes-128-gcm", "password": "key", "uot": true}]
+                  }
+                },
+                {
+                  "tag": "socks-relay",
+                  "protocol": "socks",
+                  "settings": {
+                    "servers": [{"address": "relay.example", "port": 1080, "users": [{"user": "u", "pass": "p"}]}]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val injected = json.parseToJsonElement(
+            injector.inject(
+                rawJson = rawJson,
+                tunName = "xray0",
+                fwmark = 255,
+                dnsServers = "1.1.1.1",
+                domesticDnsServers = "",
+                logLevel = XrayLogLevel.Error,
+                defaultOutbound = XrayOutbound.Proxy,
+                bypassLan = false,
+                routingRules = emptyList(),
+                appProxyRoutes = listOf(
+                    AppProxyRoute(
+                        inboundTag = "app-in-7",
+                        routeIndex = 1,
+                        outboundTag = "app-proxy-7",
+                        server = ServerConfig(
+                            protocol = Protocol.RAW,
+                            name = "Raw App Route",
+                            address = "vless.example",
+                            port = 443,
+                            password = "",
+                            rawConfigJson = rawJson,
+                        ),
+                    ),
+                ),
+                physicalInterface = "wlan0",
+            ),
+        ).jsonObject
+
+        val byTag = injected.getValue("outbounds").jsonArray
+            .map { it.jsonObject }
+            .associateBy { it.getValue("tag").jsonPrimitive.content }
+
+        val vless = byTag.getValue("vless-node")
+        assertTrue("proxySettings" !in vless)
+        val vlessSettings = vless.getValue("settings").jsonObject
+        assertTrue("vnext" !in vlessSettings)
+        assertEquals("vless.example", vlessSettings.getValue("address").jsonPrimitive.content)
+        assertEquals(443, vlessSettings.getValue("port").jsonPrimitive.int)
+        assertEquals("uuid-1", vlessSettings.getValue("id").jsonPrimitive.content)
+        assertEquals("none", vlessSettings.getValue("encryption").jsonPrimitive.content)
+        assertEquals("xtls-rprx-vision", vlessSettings.getValue("flow").jsonPrimitive.content)
+        val vlessSockopt = vless.getValue("streamSettings").jsonObject.getValue("sockopt").jsonObject
+        assertEquals("socks-relay", vlessSockopt.getValue("dialerProxy").jsonPrimitive.content)
+        assertTrue("interface" !in vlessSockopt)
+
+        val vmessSettings = byTag.getValue("vmess-node").getValue("settings").jsonObject
+        assertTrue("vnext" !in vmessSettings)
+        assertTrue("alterId" !in vmessSettings)
+        assertEquals("vmess.example", vmessSettings.getValue("address").jsonPrimitive.content)
+        assertEquals("uuid-2", vmessSettings.getValue("id").jsonPrimitive.content)
+
+        val trojanSettings = byTag.getValue("trojan-node").getValue("settings").jsonObject
+        assertTrue("servers" !in trojanSettings)
+        assertEquals("trojan.example", trojanSettings.getValue("address").jsonPrimitive.content)
+        assertEquals("secret", trojanSettings.getValue("password").jsonPrimitive.content)
+
+        val ssSettings = byTag.getValue("ss-node").getValue("settings").jsonObject
+        assertTrue("servers" !in ssSettings)
+        assertEquals("ss.example", ssSettings.getValue("address").jsonPrimitive.content)
+        assertEquals("2022-blake3-aes-128-gcm", ssSettings.getValue("method").jsonPrimitive.content)
+        assertEquals("true", ssSettings.getValue("uot").jsonPrimitive.content)
+
+        val socksRelay = byTag.getValue("socks-relay")
+        val socksSettings = socksRelay.getValue("settings").jsonObject
+        assertTrue("servers" !in socksSettings)
+        assertEquals("relay.example", socksSettings.getValue("address").jsonPrimitive.content)
+        assertEquals("u", socksSettings.getValue("user").jsonPrimitive.content)
+        assertEquals("p", socksSettings.getValue("pass").jsonPrimitive.content)
+        assertEquals(
+            "wlan0",
+            socksRelay.getValue("streamSettings").jsonObject.getValue("sockopt").jsonObject.getValue("interface").jsonPrimitive.content,
+        )
+
+        // Also verifies buildRawProxyOutbound migration for per-app / Httping raw configs!
+        val appProxy = byTag.getValue("app-proxy-7")
+        assertTrue("vnext" !in appProxy.getValue("settings").jsonObject)
+        assertEquals(
+            "socks-relay",
+            appProxy.getValue("streamSettings").jsonObject.getValue("sockopt").jsonObject.getValue("dialerProxy").jsonPrimitive.content,
+        )
+
+        // Also verifies ConfigGenerator.applyRuntimeIdentity migration for saved override configs!
+        val patchedOverride = json.parseToJsonElement(
+            requireNotNull(ConfigGenerator().applyRuntimeIdentity(rawJson, tunName = "tun0")),
+        ).jsonObject
+        val overrideVless = patchedOverride.getValue("outbounds").jsonArray.first().jsonObject
+        assertTrue("vnext" !in overrideVless.getValue("settings").jsonObject)
+        assertEquals("vless.example", overrideVless.getValue("settings").jsonObject.getValue("address").jsonPrimitive.content)
     }
 
     private fun server(name: String) = ServerConfig(

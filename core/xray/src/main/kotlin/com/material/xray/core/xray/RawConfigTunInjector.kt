@@ -254,12 +254,13 @@ internal class RawConfigTunInjector(
         val proxyIndex = proxyCandidateIndex(existingOutbounds)
         if (proxyIndex < 0) error("Raw JSON config has no proxy outbound")
 
-        val normalized = existingOutbounds.mapIndexed { index, outbound ->
-            val obj = outbound.toMutableMap()
+        val normalized = existingOutbounds.mapIndexed { index, rawOutbound ->
+            val obj = migrateLegacyOutbound(rawOutbound).toMutableMap()
             val stream = (obj["streamSettings"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
-            val sockopt = buildSockopt(fwmark, physicalInterface, allowIpv6)
-            // A chained outbound dials through another one, so its chain survives the app's options.
+            // A chained outbound dials through another one, so its chain survives the app's options
+            // and must not bind directly to a physical network interface.
             val dialerProxy = (stream["sockopt"] as? JsonObject)?.get("dialerProxy")
+            val sockopt = buildSockopt(fwmark, physicalInterface.takeIf { dialerProxy == null }, allowIpv6)
             stream["sockopt"] = if (dialerProxy == null) sockopt else JsonObject(sockopt + ("dialerProxy" to dialerProxy))
             obj["streamSettings"] = JsonObject(stream)
             if (index == proxyIndex && obj["tag"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {

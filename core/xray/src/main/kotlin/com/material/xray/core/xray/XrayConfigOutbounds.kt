@@ -289,9 +289,16 @@ private fun buildRawProxyOutbound(
         protocol !in NON_PROXY_OUTBOUND_PROTOCOLS
     } ?: error("Raw JSON config has no proxy outbound")
 
-    val outbound = candidate.toMutableMap()
+    val outbound = migrateLegacyOutbound(candidate).toMutableMap()
     val stream = (outbound["streamSettings"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
-    stream["sockopt"] = buildSockopt(fwmark, physicalInterface, allowIpv6, domainStrategyOverride)
+    val dialerProxy = (stream["sockopt"] as? JsonObject)?.get("dialerProxy")
+    val sockopt = buildSockopt(
+        fwmark = fwmark,
+        physicalInterface = physicalInterface.takeIf { dialerProxy == null },
+        allowIpv6 = allowIpv6,
+        domainStrategyOverride = domainStrategyOverride,
+    )
+    stream["sockopt"] = if (dialerProxy == null) sockopt else JsonObject(sockopt + ("dialerProxy" to dialerProxy))
     outbound["tag"] = JsonPrimitive(tag)
     outbound["streamSettings"] = JsonObject(stream)
     return JsonObject(outbound)
