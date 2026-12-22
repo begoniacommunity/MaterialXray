@@ -7,6 +7,8 @@ Open **Routing → Apps** to choose a route for each app. Search by name from th
 
 Apps are grouped by route in the same order as the route picker, with unchanged apps last. Each group has a heading and a solid divider. **Always proxied** apps share one group, including those using a specific server; their label is **Always proxied with ServerName**. Apps within each group are sorted alphabetically.
 
+When the visible app list is non-empty, a row of filter chips above it displays app counts for **All**, **Proxied**, and **Not proxied**, and adds **Always proxied**, **Specific server**, **Bypass TUN**, and **Default outbound** when apps use those rootful routes. **Default server** appears when at least one app uses the default selected server alongside **Always proxied** or **Specific server** apps; while the list has apps, an active chip stays visible even if its count drops to zero. Selecting a chip filters the grouped list, search results, and recently installed apps; tapping an active chip again resets the filter to **All**.
+
 Opening search shows up to five recently installed apps, newest first, respecting the system-app and work-profile filters. Typing switches smoothly to search results; rows animate as the query changes. Clearing the query returns to recently installed apps, and closing search restores the grouped list.
 
 ## Routes

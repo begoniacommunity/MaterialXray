@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +71,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -95,21 +99,25 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel(), contentBottomPadding: Dp = 16.dp, searching: Boolean = false) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val apps by viewModel.apps.collectAsStateWithLifecycle()
+    val filteredListState by viewModel.filteredListState.collectAsStateWithLifecycle()
+    val apps = filteredListState.apps
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val listMode = when {
         !searching -> AppListMode.All
         searchQuery.isBlank() -> AppListMode.Recent
         else -> AppListMode.Results
     }
-    val recentApps by viewModel.recentApps.collectAsStateWithLifecycle()
+    val recentApps = filteredListState.recentApps
     val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
     val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
     val showAdvancedOptions by viewModel.showAdvancedOptions.collectAsStateWithLifecycle()
     val profileNames by viewModel.profileNames.collectAsStateWithLifecycle()
     val splitDefaultByProfile = hasWorkProfileApps && showWorkProfileApps
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
+    val hasLoadedApps by viewModel.hasLoadedApps.collectAsStateWithLifecycle()
     val appLoadProgress by viewModel.appLoadProgress.collectAsStateWithLifecycle()
+    val routeFilter = filteredListState.routeFilter
+    val routeFilterChips = filteredListState.routeFilterChips
     val routingPolicyControl by viewModel.routingPolicyControl.collectAsStateWithLifecycle()
     val automaticRoutingProviderName by viewModel.automaticRoutingProviderName.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -121,7 +129,7 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
     val iconCache = remember(iconPixelSize) { LruCache<String, ImageBitmap>(APP_ICON_CACHE_SIZE) }
     var editingApp by remember { mutableStateOf<AppItem?>(null) }
     val pullToRefreshState = rememberPullToRefreshState()
-    val showInitialLoading = isLoadingApps && apps.isEmpty()
+    val showInitialLoading = isLoadingApps && !hasLoadedApps
 
     val currentActive by rememberUpdatedState(active)
     LaunchedEffect(active) {
@@ -176,11 +184,19 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
                 SubscriptionRoutingBanner(automaticRoutingProviderName)
             }
 
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            if (routeFilterChips.isNotEmpty()) {
+                AppRouteFilterRow(
+                    chips = routeFilterChips,
+                    selectedFilter = routeFilter,
+                    onSelectFilter = viewModel::selectRouteFilter,
+                )
+            }
+
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val routeWidthLimit = ((maxWidth - 32.dp) * 0.45f).coerceAtLeast(28.dp)
                 Crossfade(targetState = listMode, animationSpec = tween(220), label = "appsSearch") { mode ->
                     val listState = rememberLazyListState()
-                    LaunchedEffect(mode, searchQuery) { listState.scrollToItem(0) }
+                    LaunchedEffect(mode, searchQuery, routeFilter) { listState.scrollToItem(0) }
                     val visibleApps = if (mode == AppListMode.Recent) recentApps else apps
                     val groupedApps = remember(visibleApps, mode, splitDefaultByProfile) {
                         visibleApps.groupBy { if (mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }
@@ -286,6 +302,51 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
             onAppChange = { editingApp = it },
             viewModel = viewModel,
         )
+    }
+}
+
+@Composable
+private fun AppRouteFilterRow(
+    chips: List<AppRouteFilterChip>,
+    selectedFilter: AppRouteFilter,
+    onSelectFilter: (AppRouteFilter) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(
+            items = chips,
+            key = { it.filter.name },
+            contentType = { "routeFilterChip" },
+        ) { chip ->
+            val selected = chip.filter == selectedFilter
+            val label = stringResource(chip.filter.labelResource)
+            FilterChip(
+                selected = selected,
+                onClick = { onSelectFilter(chip.filter) },
+                modifier = Modifier.animateItem(),
+                label = {
+                    Text(
+                        text = stringResource(R.string.apps_filter_chip_with_count, label, chip.count),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = if (selected) {
+                    {
+                        Icon(
+                            painter = painterResource(R.drawable.check_24px),
+                            contentDescription = null,
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
     }
 }
 
