@@ -76,7 +76,9 @@ class OtherVpnDnsTest {
         val vpnRule = rules.indexOfFirst { it["outboundTag"]?.jsonPrimitive?.content == OTHER_VPN_OUTBOUND_TAG }
         assertEquals(listOf("other-vpn-dns"), rules[vpnRule].getValue("inboundTag").jsonArray.map { it.jsonPrimitive.content })
         // The VPN's resolver is a private address, which the LAN rule would otherwise send direct.
-        val lanRule = rules.indexOfFirst { it["ip"]?.jsonArray?.any { ip -> ip.jsonPrimitive.content == "geoip:private" } == true }
+        val lanRule = rules.indexOfFirst {
+            it["ip"]?.jsonArray?.map { ip -> ip.jsonPrimitive.content } == LAN_BYPASS_IP_CIDRS
+        }
         assertTrue(vpnRule in 0 until lanRule)
     }
 
