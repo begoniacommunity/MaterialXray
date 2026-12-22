@@ -42,7 +42,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "platforms;android-37.2" "cmake;4.1.2"
+          sdkmanager "platform-tools" "platforms;android-37.2" "cmake;4.4.5"
 
       - name: Build debug APK
         # Universal and per-ABI APK packaging share the Gradle heap.
