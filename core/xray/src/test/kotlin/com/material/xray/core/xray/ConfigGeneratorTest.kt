@@ -597,9 +597,8 @@ class ConfigGeneratorTest {
         val rules = json["routing"]!!.jsonObject["rules"]!!.jsonArray
 
         val lanIpRule = rules.firstOrNull {
-            it.jsonObject["ip"]?.jsonArray?.any { ip ->
-                ip.jsonPrimitive.content == "geoip:private"
-            } == true
+            it.jsonObject["outboundTag"]?.jsonPrimitive?.content == "direct" &&
+                it.jsonObject["ip"]?.jsonArray?.map { ip -> ip.jsonPrimitive.content } == LAN_BYPASS_IP_CIDRS
         }
         val lanDomainRule = rules.firstOrNull {
             it.jsonObject["domain"]?.jsonArray?.any { domain ->
@@ -635,9 +634,10 @@ class ConfigGeneratorTest {
         val rules = json["routing"]!!.jsonObject["rules"]!!.jsonArray
 
         val lanIpRule = rules.firstOrNull {
-            it.jsonObject["ip"]?.jsonArray?.any { ip ->
-                ip.jsonPrimitive.content == "geoip:private"
-            } == true
+            it.jsonObject["ip"]?.jsonArray?.map { ip -> ip.jsonPrimitive.content } == LAN_BYPASS_IP_CIDRS ||
+                it.jsonObject["ip"]?.jsonArray?.any { ip ->
+                    ip.jsonPrimitive.content == "geoip:private"
+                } == true
         }
         val lanDomainRule = rules.firstOrNull {
             it.jsonObject["domain"]?.jsonArray?.any { domain ->

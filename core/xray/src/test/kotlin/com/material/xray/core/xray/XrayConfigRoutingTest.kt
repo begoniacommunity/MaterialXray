@@ -4,11 +4,13 @@ import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleOperator
 import com.material.xray.core.model.ServerConfig
+import java.net.InetAddress
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -261,7 +263,7 @@ class XrayConfigRoutingTest {
         assertEquals("default-dns", rules[5].array("inboundTag").single())
         assertEquals("proxy", rules[5].getValue("outboundTag").jsonPrimitive.content)
         assertEquals("domestic-dns", rules[6].array("inboundTag").single())
-        assertEquals("geoip:private", rules[7].array("ip").single())
+        assertEquals(LAN_BYPASS_IP_CIDRS, rules[7].array("ip"))
         assertEquals("geosite:private", rules[8].array("domain").single())
         assertEquals(listOf("domain:one", "domain:two"), rules[9].array("domain"))
         assertEquals(listOf("geoip:one"), rules[10].array("ip"))
@@ -408,6 +410,100 @@ class XrayConfigRoutingTest {
             rule.jsonObject["inboundTag"]?.jsonArray?.singleOrNull()?.jsonPrimitive?.content
         }
         assertTrue("domestic-dns" !in inboundTags)
+    }
+
+    @Test
+    fun `lan IP bypass rule matches LAN prefixes and leaves TEST-NET and FakeDNS prefixes routable`() {
+        val happProxyRule = RoutingRule(
+            id = "happ-proxy",
+            name = "provider: Proxy",
+            outboundTag = "proxy",
+            domains = listOf("service-a.example", "service-b.example", "service-c.example"),
+            ips = listOf("192.0.2.10/32", "192.0.2.11/32", "192.0.2.12/32"),
+            operator = RoutingRuleOperator.OR,
+        )
+        val happDirectRule = RoutingRule(
+            id = "happ-direct",
+            name = "provider: Direct",
+            outboundTag = "direct",
+            domains = listOf("geosite:private"),
+            ips = listOf("geoip:private"),
+            operator = RoutingRuleOperator.OR,
+        )
+
+        val routing = buildRouting(
+            routingRules = listOf(happProxyRule, happDirectRule),
+            bypassLan = true,
+            domainStrategy = "IPOnDemand",
+        )
+        val rules = routing.getValue("rules").jsonArray.map { it.jsonObject }
+        val proxyDomainIndex = rules.indexOfFirst {
+            it["outboundTag"]?.jsonPrimitive?.content == "proxy" &&
+                it.array("domain") == listOf("service-a.example", "service-b.example", "service-c.example")
+        }
+        val proxyIpIndex = rules.indexOfFirst {
+            it["outboundTag"]?.jsonPrimitive?.content == "proxy" &&
+                it.array("ip") == listOf("192.0.2.10/32", "192.0.2.11/32", "192.0.2.12/32")
+        }
+        val firstProxyIndex = minOf(proxyDomainIndex, proxyIpIndex)
+        val lanIpIndex = rules.indexOfFirst {
+            it["outboundTag"]?.jsonPrimitive?.content == "direct" &&
+                it.array("ip") == LAN_BYPASS_IP_CIDRS
+        }
+
+        assertTrue(proxyDomainIndex >= 0)
+        assertTrue(proxyIpIndex >= 0)
+        assertTrue(lanIpIndex in 0 until firstProxyIndex)
+        assertTrue(rules.take(firstProxyIndex).none { "geoip:private" in it.array("ip") })
+
+        val lanCidrs = rules[lanIpIndex].array("ip")
+        val expectedLanIps = listOf(
+            "0.0.0.1",
+            "10.0.0.1",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "ff02::1",
+        )
+        val expectedRoutableIps = listOf(
+            "192.0.2.10",
+            "192.0.2.11",
+            "192.0.2.12",
+            "198.51.100.1",
+            "203.0.113.1",
+            "198.18.0.1",
+            "2001:db8::1",
+        )
+        expectedLanIps.forEach { ip ->
+            assertTrue("Expected LAN IP rule to match $ip", lanCidrs.matchesIp(ip))
+        }
+        expectedRoutableIps.forEach { ip ->
+            assertFalse("Expected LAN IP rule not to match $ip", lanCidrs.matchesIp(ip))
+        }
+    }
+
+    private fun List<String>.matchesIp(ipLiteral: String): Boolean = any { cidr ->
+        val networkPart = cidr.substringBefore('/')
+        val prefixLength = cidr.substringAfter('/').toInt()
+        val networkBytes = InetAddress.getByName(networkPart).address
+        val addressBytes = InetAddress.getByName(ipLiteral).address
+        if (networkBytes.size != addressBytes.size) return@any false
+        val fullBytes = prefixLength / Byte.SIZE_BITS
+        for (index in 0 until fullBytes) {
+            if (networkBytes[index] != addressBytes[index]) return@any false
+        }
+        val remainingBits = prefixLength % Byte.SIZE_BITS
+        if (remainingBits == 0) return@any true
+        val mask = (0xff shl (Byte.SIZE_BITS - remainingBits)) and 0xff
+        (networkBytes[fullBytes].toInt() and mask) == (addressBytes[fullBytes].toInt() and mask)
     }
 
     private fun JsonObject.array(key: String): List<String> = this[key]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()

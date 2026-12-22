@@ -26,6 +26,23 @@ private const val SYSTEM_DNS_TAG = "system-dns"
 private const val SYSTEM_DNS_SERVER = "localhost"
 private const val FAKEDNS_SERVER = "fakedns"
 
+internal val LAN_BYPASS_IP_CIDRS = listOf(
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
+    "::/128",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+    "ff00::/8",
+)
+
 internal sealed interface XrayRouteTarget {
     data class Outbound(val tag: String) : XrayRouteTarget
 
@@ -375,9 +392,11 @@ private fun appProxyRoutingRule(matcher: Map<String, JsonElement>, target: XrayR
     }
 }
 
+// Match LAN and local ranges explicitly so non-LAN special-purpose blocks
+// (such as RFC 5737 TEST-NET and RFC 2544) remain routable by user and subscription rules.
 private fun lanIpRoutingRule() = buildJsonObject {
     put("type", "field")
-    put("ip", buildJsonArray { add("geoip:private") })
+    put("ip", buildJsonArray { LAN_BYPASS_IP_CIDRS.forEach { add(it) } })
     put("outboundTag", "direct")
 }
 
