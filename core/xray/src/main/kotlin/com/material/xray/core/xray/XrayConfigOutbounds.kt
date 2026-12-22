@@ -299,86 +299,31 @@ private fun buildRawProxyOutbound(
 
 private fun buildOutboundSettings(server: ServerConfig): JsonObject = when (server.protocol) {
     Protocol.VLESS -> buildJsonObject {
-        put(
-            "vnext",
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("address", server.address)
-                        put("port", server.port)
-                        put(
-                            "users",
-                            buildJsonArray {
-                                add(
-                                    buildJsonObject {
-                                        put("id", server.password)
-                                        put("encryption", server.extra["encryption"] ?: "none")
-                                        server.extra["flow"]?.let { put("flow", it) }
-                                    },
-                                )
-                            },
-                        )
-                    },
-                )
-            },
-        )
+        put("address", server.address)
+        put("port", server.port)
+        put("id", server.password)
+        put("encryption", server.extra["encryption"] ?: "none")
+        server.extra["flow"]?.let { put("flow", it) }
     }
 
     Protocol.VMESS -> buildJsonObject {
-        put(
-            "vnext",
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("address", server.address)
-                        put("port", server.port)
-                        put(
-                            "users",
-                            buildJsonArray {
-                                add(
-                                    buildJsonObject {
-                                        put("id", server.password)
-                                        put("alterId", server.extra["alterId"]?.toIntOrNull() ?: 0)
-                                        put("security", "auto")
-                                    },
-                                )
-                            },
-                        )
-                    },
-                )
-            },
-        )
+        put("address", server.address)
+        put("port", server.port)
+        put("id", server.password)
+        put("security", "auto")
     }
 
     Protocol.TROJAN -> buildJsonObject {
-        put(
-            "servers",
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("address", server.address)
-                        put("port", server.port)
-                        put("password", server.password)
-                    },
-                )
-            },
-        )
+        put("address", server.address)
+        put("port", server.port)
+        put("password", server.password)
     }
 
     Protocol.SHADOWSOCKS -> buildJsonObject {
-        put(
-            "servers",
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("address", server.address)
-                        put("port", server.port)
-                        put("method", server.extra["method"] ?: "aes-256-gcm")
-                        put("password", server.password)
-                    },
-                )
-            },
-        )
+        put("address", server.address)
+        put("port", server.port)
+        put("method", server.extra["method"] ?: "aes-256-gcm")
+        put("password", server.password)
     }
 
     Protocol.HYSTERIA2 -> buildJsonObject {

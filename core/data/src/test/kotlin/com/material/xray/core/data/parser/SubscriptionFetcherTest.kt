@@ -461,6 +461,66 @@ class SubscriptionFetcherTest {
     }
 
     @Test
+    fun `parseJsonConfig derives metadata from flat Xray v26_12 outbound settings`() {
+        val fetcher = SubscriptionFetcher(DirectHttpClient(OkHttpClient()), testDeviceIdentity, testPlatform)
+
+        val vless = requireNotNull(
+            fetcher.parseJsonConfig(
+                """{"remarks":"Flat VLESS","outbounds":[{"protocol":"vless","settings":{"address":"vless.example","port":443,"id":"uuid-1","encryption":"mlkem768x25519plus.native.0rtt.key","flow":"xtls-rprx-vision"},"streamSettings":{"network":"raw","security":"none"}}]}""",
+            ),
+        )
+        assertEquals(Protocol.VLESS, vless.protocol)
+        assertEquals("vless.example", vless.address)
+        assertEquals(443, vless.port)
+        assertEquals("uuid-1", vless.password)
+        assertEquals("mlkem768x25519plus.native.0rtt.key", vless.extra["encryption"])
+        assertEquals("xtls-rprx-vision", vless.extra["flow"])
+        assertEquals("vlessenc • native • raw", vless.endpointSummary())
+
+        val vmess = requireNotNull(
+            fetcher.parseJsonConfig(
+                """{"outbounds":[{"protocol":"vmess","settings":{"address":"vmess.example","port":8443,"id":"uuid-2","security":"auto"}}]}""",
+            ),
+        )
+        assertEquals(Protocol.VMESS, vmess.protocol)
+        assertEquals("vmess.example", vmess.address)
+        assertEquals(8443, vmess.port)
+        assertEquals("uuid-2", vmess.password)
+
+        val trojan = requireNotNull(
+            fetcher.parseJsonConfig(
+                """{"outbounds":[{"protocol":"trojan","settings":{"address":"trojan.example","port":443,"password":"secret"}}]}""",
+            ),
+        )
+        assertEquals(Protocol.TROJAN, trojan.protocol)
+        assertEquals("trojan.example", trojan.address)
+        assertEquals(443, trojan.port)
+        assertEquals("secret", trojan.password)
+
+        val ss = requireNotNull(
+            fetcher.parseJsonConfig(
+                """{"outbounds":[{"protocol":"shadowsocks","settings":{"address":"ss.example","port":8388,"method":"2022-blake3-aes-128-gcm","password":"key"}}]}""",
+            ),
+        )
+        assertEquals(Protocol.SHADOWSOCKS, ss.protocol)
+        assertEquals("ss.example", ss.address)
+        assertEquals(8388, ss.port)
+        assertEquals("key", ss.password)
+        assertEquals("2022-blake3-aes-128-gcm", ss.extra["method"])
+
+        val socks = requireNotNull(
+            fetcher.parseJsonConfig(
+                """{"outbounds":[{"protocol":"socks","settings":{"address":"socks.example","port":1080,"pass":"token-only"}}]}""",
+            ),
+        )
+        assertEquals(Protocol.SOCKS, socks.protocol)
+        assertEquals("socks.example", socks.address)
+        assertEquals(1080, socks.port)
+        assertEquals("token-only", socks.password)
+        assertNull(socks.extra[SERVER_EXTRA_USERNAME])
+    }
+
+    @Test
     fun `fetch labels configs with multiple proxy outbounds as multiconnect`() = runTest {
         val body = """
             {

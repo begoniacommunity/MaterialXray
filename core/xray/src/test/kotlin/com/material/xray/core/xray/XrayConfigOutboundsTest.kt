@@ -426,8 +426,65 @@ class XrayConfigOutboundsTest {
     }
 
     @Test
-    fun `buildProxyOutbound emits shadowsocks protocol for Shadowsocks and SS-2022`() {
-        val outbound = buildProxyOutbound(
+    fun `buildProxyOutbound emits flat settings for VLESS, VMess, Trojan, and Shadowsocks`() {
+        val vless = buildProxyOutbound(
+            server = ServerConfig(
+                protocol = Protocol.VLESS,
+                name = "VLESS",
+                address = "203.0.113.1",
+                port = 443,
+                password = "vless-uuid",
+                extra = mapOf("encryption" to "mlkem768x25519plus.native.0rtt.key", "flow" to "xtls-rprx-vision"),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        ).getValue("settings").jsonObject
+        assertFalse("vnext" in vless)
+        assertEquals("203.0.113.1", vless.getValue("address").jsonPrimitive.content)
+        assertEquals(443, vless.getValue("port").jsonPrimitive.int)
+        assertEquals("vless-uuid", vless.getValue("id").jsonPrimitive.content)
+        assertEquals("mlkem768x25519plus.native.0rtt.key", vless.getValue("encryption").jsonPrimitive.content)
+        assertEquals("xtls-rprx-vision", vless.getValue("flow").jsonPrimitive.content)
+
+        val vmess = buildProxyOutbound(
+            server = ServerConfig(
+                protocol = Protocol.VMESS,
+                name = "VMess",
+                address = "203.0.113.2",
+                port = 8443,
+                password = "vmess-uuid",
+                extra = mapOf("alterId" to "0"),
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        ).getValue("settings").jsonObject
+        assertFalse("vnext" in vmess)
+        assertFalse("alterId" in vmess)
+        assertEquals("203.0.113.2", vmess.getValue("address").jsonPrimitive.content)
+        assertEquals(8443, vmess.getValue("port").jsonPrimitive.int)
+        assertEquals("vmess-uuid", vmess.getValue("id").jsonPrimitive.content)
+        assertEquals("auto", vmess.getValue("security").jsonPrimitive.content)
+
+        val trojan = buildProxyOutbound(
+            server = ServerConfig(
+                protocol = Protocol.TROJAN,
+                name = "Trojan",
+                address = "203.0.113.3",
+                port = 443,
+                password = "trojan-password",
+            ),
+            fwmark = 0,
+            physicalInterface = null,
+            tag = "proxy",
+        ).getValue("settings").jsonObject
+        assertFalse("servers" in trojan)
+        assertEquals("203.0.113.3", trojan.getValue("address").jsonPrimitive.content)
+        assertEquals(443, trojan.getValue("port").jsonPrimitive.int)
+        assertEquals("trojan-password", trojan.getValue("password").jsonPrimitive.content)
+
+        val ssOutbound = buildProxyOutbound(
             server = ServerConfig(
                 protocol = Protocol.SHADOWSOCKS,
                 name = "SS2022",
@@ -440,9 +497,9 @@ class XrayConfigOutboundsTest {
             physicalInterface = null,
             tag = "proxy",
         )
-
-        assertEquals("shadowsocks", outbound.getValue("protocol").jsonPrimitive.content)
-        val ssServer = outbound.getValue("settings").jsonObject.getValue("servers").jsonArray.single().jsonObject
+        assertEquals("shadowsocks", ssOutbound.getValue("protocol").jsonPrimitive.content)
+        val ssServer = ssOutbound.getValue("settings").jsonObject
+        assertFalse("servers" in ssServer)
         assertEquals("203.0.113.10", ssServer.getValue("address").jsonPrimitive.content)
         assertEquals(8388, ssServer.getValue("port").jsonPrimitive.int)
         assertEquals("2022-blake3-aes-128-gcm", ssServer.getValue("method").jsonPrimitive.content)

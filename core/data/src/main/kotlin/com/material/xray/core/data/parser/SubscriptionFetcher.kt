@@ -512,11 +512,14 @@ class SubscriptionFetcher(
 
     private fun deriveVlessOutbound(outbound: JsonObject, settings: JsonObject?): DerivedOutbound {
         val vnext = settings?.findArray("vnext")?.firstObject()
-        val user = vnext?.findArray("users")?.firstObject()
+        val endpoint = settings?.takeIf { it.findString("address") != null } ?: vnext
+        val user = settings?.takeIf { it.findString("id") != null }
+            ?: vnext?.findArray("users")?.firstObject()
+            ?: settings
         return DerivedOutbound(
             protocol = Protocol.VLESS,
-            address = firstString(vnext, outbound, "address"),
-            port = firstInt(vnext, outbound, "port"),
+            address = firstString(endpoint, outbound, "address"),
+            port = firstInt(endpoint, outbound, "port"),
             password = firstString(user, outbound, "id"),
             extra = buildMap {
                 user?.findString("encryption")?.takeIf { it.isNotBlank() }?.let { put("encryption", it) }
@@ -527,11 +530,14 @@ class SubscriptionFetcher(
 
     private fun deriveVmessOutbound(outbound: JsonObject, settings: JsonObject?): DerivedOutbound {
         val vnext = settings?.findArray("vnext")?.firstObject()
-        val user = vnext?.findArray("users")?.firstObject()
+        val endpoint = settings?.takeIf { it.findString("address") != null } ?: vnext
+        val user = settings?.takeIf { it.findString("id") != null }
+            ?: vnext?.findArray("users")?.firstObject()
+            ?: settings
         return DerivedOutbound(
             protocol = Protocol.VMESS,
-            address = firstString(vnext, outbound, "address"),
-            port = firstInt(vnext, outbound, "port"),
+            address = firstString(endpoint, outbound, "address"),
+            port = firstInt(endpoint, outbound, "port"),
             password = firstString(user, outbound, "id"),
             extra = buildMap {
                 user?.findString("alterId")?.takeIf { it.isNotBlank() }?.let { put("alterId", it) }
@@ -540,7 +546,8 @@ class SubscriptionFetcher(
     }
 
     private fun deriveShadowsocksOutbound(outbound: JsonObject, settings: JsonObject?): DerivedOutbound {
-        val server = settings?.findArray("servers")?.firstObject()
+        val server = settings?.takeIf { it.findString("address") != null || it.findString("method") != null }
+            ?: settings?.findArray("servers")?.firstObject()
         return deriveServerOutbound(
             outbound = outbound,
             settings = settings,
@@ -591,7 +598,7 @@ class SubscriptionFetcher(
     ): DerivedOutbound {
         val server = settings?.findArray("servers")?.firstObject()
         val endpoint = settings?.takeIf { it.findString("address") != null } ?: server
-        val account = settings?.takeIf { it.findString("user") != null }
+        val account = settings?.takeIf { it.findString("user") != null || it.findString("pass") != null }
             ?: server?.findArray("users")?.firstObject()
         return DerivedOutbound(
             protocol = protocol,
@@ -635,7 +642,9 @@ class SubscriptionFetcher(
         passwordKey: String,
         extra: Map<String, String> = emptyMap(),
     ): DerivedOutbound {
-        val server = settings?.findArray("servers")?.firstObject()
+        val server = settings?.takeIf { it.findString("address") != null }
+            ?: settings?.findArray("servers")?.firstObject()
+            ?: settings
         return DerivedOutbound(
             protocol = protocol,
             address = firstString(server, outbound, "address"),

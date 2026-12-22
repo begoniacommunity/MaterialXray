@@ -494,12 +494,11 @@ class ConfigGeneratorTest {
             it.jsonObject["tag"]?.jsonPrimitive?.content == "proxy"
         }.jsonObject
         assertEquals("vless", proxy["protocol"]?.jsonPrimitive?.content)
-        val vnext = proxy["settings"]!!.jsonObject["vnext"]!!.jsonArray[0].jsonObject
-        assertEquals("1.2.3.4", vnext["address"]?.jsonPrimitive?.content)
-        assertEquals(443, vnext["port"]?.jsonPrimitive?.int)
-        val user = vnext["users"]!!.jsonArray[0].jsonObject
-        assertEquals("test-uuid", user["id"]?.jsonPrimitive?.content)
-        assertEquals("xtls-rprx-vision", user["flow"]?.jsonPrimitive?.content)
+        val settings = proxy["settings"]!!.jsonObject
+        assertEquals("1.2.3.4", settings["address"]?.jsonPrimitive?.content)
+        assertEquals(443, settings["port"]?.jsonPrimitive?.int)
+        assertEquals("test-uuid", settings["id"]?.jsonPrimitive?.content)
+        assertEquals("xtls-rprx-vision", settings["flow"]?.jsonPrimitive?.content)
         val stream = proxy["streamSettings"]!!.jsonObject
         assertEquals("reality", stream["security"]?.jsonPrimitive?.content)
         val reality = stream["realitySettings"]!!.jsonObject
@@ -672,7 +671,7 @@ class ConfigGeneratorTest {
         val appOutbound = json["outbounds"]!!.jsonArray.first {
             it.jsonObject["tag"]?.jsonPrimitive?.content == "app-proxy-42"
         }.jsonObject
-        assertEquals("5.6.7.8", appOutbound["settings"]!!.jsonObject["vnext"]!!.jsonArray[0].jsonObject["address"]!!.jsonPrimitive.content)
+        assertEquals("5.6.7.8", appOutbound["settings"]!!.jsonObject["address"]!!.jsonPrimitive.content)
 
         val appRoute = json["routing"]!!.jsonObject["rules"]!!.jsonArray.first {
             it.jsonObject["outboundTag"]?.jsonPrimitive?.content == "app-proxy-42"
