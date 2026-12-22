@@ -150,6 +150,8 @@ internal class RawConfigTunInjector(
                 otherVpnDns = managedOtherVpnDns,
                 systemDnsServers = systemDnsServers,
                 fakeDnsEnabled = fakeDnsEnabled,
+                fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                fakeDnsIpv6Pool = fakeDnsIpv6Pool,
                 dnsProxyInboundTags = dnsProxyInboundTags,
             ),
             raw = rawRouting,

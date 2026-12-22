@@ -183,6 +183,8 @@ internal fun buildRouting(
     otherVpnDns: OtherVpnDns? = null,
     systemDnsServers: List<String> = emptyList(),
     fakeDnsEnabled: Boolean = false,
+    fakeDnsIpv4Pool: String = FakeDnsSettings.DEFAULT_IPV4_POOL,
+    fakeDnsIpv6Pool: String = FakeDnsSettings.DEFAULT_IPV6_POOL,
     dnsProxyInboundTags: List<String> = emptyList(),
 ) = buildJsonObject {
     val hasDomesticDomains = directDomains(routingRules, bypassLan).isNotEmpty()
@@ -225,6 +227,9 @@ internal fun buildRouting(
                     hasDomesticDomains = hasDomesticDomains,
                     hasDomesticServers = hasDomesticServers,
                 )
+            }
+            if (fakeDnsEnabled) {
+                add(staleFakeDnsBlockRule(fakeDnsIpv4Pool, fakeDnsIpv6Pool, allowIpv6))
             }
             if (bypassLan) {
                 add(lanIpRoutingRule())
@@ -390,6 +395,25 @@ private fun appProxyRoutingRule(matcher: Map<String, JsonElement>, target: XrayR
         is XrayRouteTarget.Outbound -> put("outboundTag", target.tag)
         is XrayRouteTarget.Balancer -> put("balancerTag", target.tag)
     }
+}
+
+// Connections whose FakeDNS entry is live are rewritten to a domain by the inbound sniffer before
+// routing; an IP still inside the FakeDNS pool here missed a cold FakeDNS table (e.g. after a core
+// restart) and must be dropped rather than sent to `direct` (`fc00::/7`) or `proxy`.
+private fun staleFakeDnsBlockRule(
+    ipv4Pool: String,
+    ipv6Pool: String,
+    allowIpv6: Boolean,
+) = buildJsonObject {
+    put("type", "field")
+    put(
+        "ip",
+        buildJsonArray {
+            add(FakeDnsSettings.normalizeIpv4Pool(ipv4Pool))
+            if (allowIpv6) add(FakeDnsSettings.normalizeIpv6Pool(ipv6Pool))
+        },
+    )
+    put("outboundTag", "block")
 }
 
 // Match LAN and local ranges explicitly so non-LAN special-purpose blocks

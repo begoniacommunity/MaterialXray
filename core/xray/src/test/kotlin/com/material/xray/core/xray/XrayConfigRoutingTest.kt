@@ -344,6 +344,18 @@ class XrayConfigRoutingTest {
         }
         val dotIndex = rules.indexOf(dotRule)
         assertTrue(forcedIndex in 0 until dotIndex)
+
+        val fakeDnsRules = buildRouting(
+            routingRules = emptyList(),
+            allowIpv6 = true,
+            fakeDnsEnabled = true,
+        ).getValue("rules").jsonArray.map { it.jsonObject }
+        val staleFakeDnsIndex = fakeDnsRules.indexOfFirst {
+            it["outboundTag"]?.jsonPrimitive?.content == "block" &&
+                it.array("ip") == listOf("198.18.0.0/15", "fc00::/18")
+        }
+        val fakeDnsLanIndex = fakeDnsRules.indexOfFirst { it.array("ip") == LAN_BYPASS_IP_CIDRS }
+        assertTrue(staleFakeDnsIndex in 0 until fakeDnsLanIndex)
     }
 
     @Test

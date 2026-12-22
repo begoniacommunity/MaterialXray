@@ -163,6 +163,8 @@ class ConfigGenerator {
                     otherVpnDns = otherVpnDns,
                     systemDnsServers = systemDnsServers,
                     fakeDnsEnabled = fakeDnsEnabled,
+                    fakeDnsIpv4Pool = fakeDnsIpv4Pool,
+                    fakeDnsIpv6Pool = fakeDnsIpv6Pool,
                     dnsProxyInboundTags = dnsProxyInboundTags,
                 ).withLatencyProbeRoute(probeInbounds.map { it.tag }),
             )
