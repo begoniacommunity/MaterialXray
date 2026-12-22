@@ -258,4 +258,8 @@
         <item quantity="many">Скопировано %1$d приложений</item>
         <item quantity="other">Скопировано %1$d приложения</item>
     </plurals>
+    <string name="apps_filter_all">Все</string>
+    <string name="apps_filter_proxied">Проксируемые</string>
+    <string name="apps_filter_default_server">Сервер по умолчанию</string>
+    <string name="apps_filter_chip_with_count">%1$s (%2$d)</string>
 </resources>
