@@ -1,10 +1,72 @@
 name: Release
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - app/build.gradle.kts
   workflow_dispatch:
 
+# Releases queue rather than cancel so tag creation and asset uploads are never cut off halfway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  check-release:
+    name: "Release: Check version"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.version.outputs.should_release }}
+      version_tag: ${{ steps.version.outputs.version_tag }}
+
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          fetch-tags: true
+
+      - name: Inspect version and release state
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          version_name="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [[ ! "$version_name" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "Invalid or missing versionName in app/build.gradle.kts: '$version_name'" >&2
+            exit 1
+          fi
+          version_tag="v${version_name}"
+
+          subject="$(git log -1 --format=%s)"
+          bump_version="$(python3 ./scripts/generate-release-notes.py --extract-bump-version "$subject")"
+          if [[ -n "$bump_version" && "$bump_version" != "$version_name" ]]; then
+            echo "Commit subject '$subject' names version $bump_version, but app/build.gradle.kts has versionName = \"$version_name\"" >&2
+            exit 1
+          fi
+
+          should_release="true"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if gh release view "$version_tag" >/dev/null 2>&1 || \
+              git ls-remote --exit-code --tags origin "refs/tags/${version_tag}" >/dev/null 2>&1; then
+              echo "Release ${version_tag} already exists; skipping automatic release build."
+              should_release="false"
+            fi
+          fi
+
+          echo "should_release=${should_release}" >> "$GITHUB_OUTPUT"
+          echo "version_tag=${version_tag}" >> "$GITHUB_OUTPUT"
+
   release-build:
+    name: "Release: Build and publish"
+    needs: check-release
+    if: needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -14,6 +76,9 @@ jobs:
     steps:
       - name: Check out sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -170,10 +235,29 @@ jobs:
           path: ${{ steps.xray-source.outputs.source_path }}
           if-no-files-found: error
 
+      - name: Generate release notes
+        id: notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ steps.artifact.outputs.version_tag }}
+        run: |
+          set -euo pipefail
+          notes_file="$RUNNER_TEMP/release-notes-${VERSION_TAG}.md"
+          python3 ./scripts/generate-release-notes.py \
+            --version-tag "$VERSION_TAG" \
+            --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --output "$notes_file"
+          cat "$notes_file"
+          echo "notes_file=$notes_file" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ steps.artifact.outputs.version_tag }}
+          RELEASE_TITLE: "Material Xray ${{ steps.artifact.outputs.version_tag }}"
+          NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
           APK_DIR: ${{ steps.artifact.outputs.apk_dir }}
           XRAY_SOURCE_PATH: ${{ steps.xray-source.outputs.source_path }}
           XRAY_SOURCE_NAME: ${{ steps.xray-source.outputs.source_name }}
@@ -187,10 +271,11 @@ jobs:
               echo "$VERSION_TAG already points to $tag_commit, not $GITHUB_SHA" >&2
               exit 1
             fi
+            gh release edit "$VERSION_TAG" --title "$RELEASE_TITLE" --notes-file "$NOTES_FILE"
             gh release upload "$VERSION_TAG" "${assets[@]}" --clobber
           else
             gh release create "$VERSION_TAG" "${assets[@]}" \
               --target "$GITHUB_SHA" \
-              --title "$VERSION_TAG" \
-              --generate-notes
+              --title "$RELEASE_TITLE" \
+              --notes-file "$NOTES_FILE"
           fi

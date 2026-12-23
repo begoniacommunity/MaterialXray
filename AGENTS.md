@@ -72,7 +72,7 @@
 ## CI
 - `.github/workflows/ci.yml` only builds and uploads the debug APK, on pull requests and on pushes to master. It ignores changes under `website/`.
 - `.github/workflows/website.yml` builds the site for changes under `website/` and, on master, deploys it to the VPS with rsync.
-- `.github/workflows/release.yml` manually builds, signs, uploads, and publishes a release APK.
+- `.github/workflows/release.yml` automatically builds, signs, attests, and publishes a release APK when `app/build.gradle.kts` bumps `versionName` to an unreleased tag on `master` (or manually via `workflow_dispatch`), generating grouped Conventional Commits release notes with `scripts/generate-release-notes.py`.
 
 ## QA
 - Finish all source edits, then run `./gradlew test :app:assembleDebug ktlintCheck detekt` first.
