@@ -415,8 +415,8 @@ android {
     defaultConfig {
         applicationId = "com.material.xray"
         targetSdk = 36
-        versionCode = 1130
-        versionName = "0.11.3"
+        versionCode = 1140
+        versionName = "0.11.4"
     }
 
     // A universal APK plus one per ABI, all with the same versionCode so an install can move
