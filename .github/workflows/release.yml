@@ -256,7 +256,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ steps.artifact.outputs.version_tag }}
-          RELEASE_TITLE: "Material Xray ${{ steps.artifact.outputs.version_tag }}"
           NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
           APK_DIR: ${{ steps.artifact.outputs.apk_dir }}
           XRAY_SOURCE_PATH: ${{ steps.xray-source.outputs.source_path }}
@@ -271,11 +270,11 @@ jobs:
               echo "$VERSION_TAG already points to $tag_commit, not $GITHUB_SHA" >&2
               exit 1
             fi
-            gh release edit "$VERSION_TAG" --title "$RELEASE_TITLE" --notes-file "$NOTES_FILE"
+            gh release edit "$VERSION_TAG" --title "$VERSION_TAG" --notes-file "$NOTES_FILE"
             gh release upload "$VERSION_TAG" "${assets[@]}" --clobber
           else
             gh release create "$VERSION_TAG" "${assets[@]}" \
               --target "$GITHUB_SHA" \
-              --title "$RELEASE_TITLE" \
+              --title "$VERSION_TAG" \
               --notes-file "$NOTES_FILE"
           fi
