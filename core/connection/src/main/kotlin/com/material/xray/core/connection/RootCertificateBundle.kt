@@ -1,9 +1,8 @@
 package com.material.xray.core.connection
 
+import com.material.xray.core.common.io.replaceAtomically
 import java.io.File
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.Base64
@@ -70,12 +69,7 @@ class AndroidRootCertificateBundle(
             temporaryFile.writeBytes(pem)
             // The root-mode core reads it as the app's group; the app's directories keep everyone else out.
             temporaryFile.setReadable(true, false)
-            Files.move(
-                temporaryFile.toPath(),
-                file.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+            replaceAtomically(temporaryFile, file)
         } finally {
             temporaryFile.delete()
         }

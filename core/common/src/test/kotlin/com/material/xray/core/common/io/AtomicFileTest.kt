@@ -121,4 +121,19 @@ class AtomicFileTest {
         assertEquals("new", target.readText())
         assertFalse(source.exists())
     }
+
+    @Test
+    fun `replace turns a missing NIO linkage error into an IOException`() {
+        val source = folder.newFile("source").apply { writeText("new") }
+        val target = folder.newFile("target").apply { writeText("old") }
+
+        assertThrows(IOException::class.java) {
+            replaceAtomically(
+                source = source,
+                target = target,
+                rename = { _, _ -> false },
+                fallbackMove = { _, _ -> throw NoClassDefFoundError("java/nio/file/Files") },
+            )
+        }
+    }
 }

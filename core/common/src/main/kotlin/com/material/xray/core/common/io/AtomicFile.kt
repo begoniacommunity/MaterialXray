@@ -3,6 +3,7 @@ package com.material.xray.core.common.io
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -64,13 +65,30 @@ class AtomicFile(val baseFile: File) {
 /**
  * Renames [source] over [target]. `File.renameTo` is an atomic replace on POSIX and works on every
  * Android API level, while `java.nio.file` needs API 26 (minSdk is 24), so it goes first.
- * `Files.move` covers hosts whose rename refuses to replace, such as Windows.
+ * `Files.move` covers hosts whose rename refuses to replace, such as Windows; on API 24-25 where
+ * `java.nio.file` is absent, a failed `File.renameTo` surfaces as an [IOException].
  */
 fun replaceAtomically(
     source: File,
     target: File,
     rename: (File, File) -> Boolean = File::renameTo,
+    fallbackMove: (File, File) -> Unit = NioAtomicMove::move,
 ) {
     if (rename(source, target)) return
-    Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    try {
+        fallbackMove(source, target)
+    } catch (error: LinkageError) {
+        throw IOException("Failed to atomically replace $target from $source", error)
+    }
+}
+
+private object NioAtomicMove {
+    fun move(source: File, target: File) {
+        Files.move(
+            source.toPath(),
+            target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    }
 }

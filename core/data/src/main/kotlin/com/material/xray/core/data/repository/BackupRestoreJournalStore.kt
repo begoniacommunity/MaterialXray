@@ -1,11 +1,10 @@
 package com.material.xray.core.data.repository
 
+import com.material.xray.core.common.io.replaceAtomically
 import com.material.xray.core.model.BackupData
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
@@ -56,12 +55,7 @@ internal class BackupRestoreJournalStore(
             output.write(bytes)
             output.fd.sync()
         }
-        Files.move(
-            temporary.toPath(),
-            journalFile.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING,
-        )
+        replaceAtomically(temporary, journalFile)
     }
 
     fun delete() {
@@ -71,7 +65,7 @@ internal class BackupRestoreJournalStore(
     private fun quarantineCorruptJournal(cause: Exception): IOException {
         val quarantined = File(journalFile.parentFile, QUARANTINE_FILE_NAME)
         val moved = runCatching {
-            Files.move(journalFile.toPath(), quarantined.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            replaceAtomically(journalFile, quarantined)
         }.isSuccess
         val disposition = if (moved) {
             "it was moved to $QUARANTINE_FILE_NAME for manual inspection"

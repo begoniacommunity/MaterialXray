@@ -44,7 +44,7 @@ internal fun Project.configureAndroidCommon() {
         // about shipped code.
         lint.ignoreTestSources = true
     }
-    dependencies.add("coreLibraryDesugaring", libs.lib("desugar-jdk-libs-nio"))
+    dependencies.add("coreLibraryDesugaring", libs.lib("desugar-jdk-libs"))
     alignAndroidXVersions()
     if (!layout.projectDirectory.dir("src/androidTest").asFile.isDirectory) {
         extensions.configure<AndroidComponentsExtension<*, *, *>>("androidComponents") {
