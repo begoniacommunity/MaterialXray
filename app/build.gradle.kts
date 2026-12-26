@@ -1,3 +1,4 @@
+import com.android.build.api.variant.VariantOutputConfiguration.OutputType
 import io.sentry.android.gradle.sourcecontext.GenerateBundleIdTask
 import io.sentry.android.gradle.sourcecontext.UploadSourceBundleTask
 import io.sentry.android.gradle.tasks.SentryGenerateProguardUuidTask
@@ -539,6 +540,12 @@ tasks.withType<UploadSourceBundleTask>().configureEach {
 
 androidComponents {
     onVariants { variant ->
+        if (variant.buildType == "debug") {
+            // Debug builds only need the universal APK; per-ABI splits are for releases.
+            variant.outputs
+                .filter { it.outputType == OutputType.ONE_OF_MANY }
+                .forEach { it.enabled.set(false) }
+        }
         variant.sources.assets?.addGeneratedSourceDirectory(
             generateLegalAssets,
             GenerateLegalAssets::outputDirectory,
