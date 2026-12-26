@@ -143,12 +143,15 @@ class AppsViewModel(
     private var routingRefreshJob: Job? = null
     private val routeWriteMutex = Mutex()
 
-    private val effectiveUseRootService = combine(
-        settingsRepository.useRootService,
-        alwaysOnVpnState.active,
-    ) { useRootService, alwaysOnVpn -> useRootService && !alwaysOnVpn }
+    private val routeFilterController = AppRouteFilterController(
+        scope = viewModelScope,
+        useRootService = combine(
+            settingsRepository.useRootService,
+            alwaysOnVpnState.active,
+        ) { useRootService, alwaysOnVpn -> useRootService && !alwaysOnVpn },
+    )
+    private val effectiveUseRootService: StateFlow<Boolean> = routeFilterController.effectiveUseRootService
     val alwaysProxiedAvailable: StateFlow<Boolean> = effectiveUseRootService
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val appSpecificServerNoteShown: StateFlow<Boolean> = settingsRepository.appSpecificServerNoteShown
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -286,13 +289,13 @@ class AppsViewModel(
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val recentApps: StateFlow<List<AppItem>> = listedApps.map { it.recentlyInstalled() }
-        .flowOn(defaultDispatcher)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val apps: StateFlow<List<AppItem>> = combine(listedApps, _searchQuery, _profileNames) { apps, searchQuery, names ->
+    private val appListSnapshot: StateFlow<AppListSnapshot> = combine(
+        listedApps,
+        _searchQuery,
+        _profileNames,
+    ) { apps, searchQuery, names ->
         val query = searchQuery.trim()
-        if (query.isEmpty()) {
+        val matched = if (query.isEmpty()) {
             apps
         } else {
             apps.filter {
@@ -303,8 +306,22 @@ class AppsViewModel(
                         .contains(query, ignoreCase = true)
             }
         }
+        AppListSnapshot(listed = apps, searchMatched = matched)
     }.flowOn(defaultDispatcher)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppListSnapshot())
+
+    internal val filteredListState: StateFlow<AppsFilteredListState> = routeFilterController.observeFilteredState(
+        snapshots = appListSnapshot,
+        dispatcher = defaultDispatcher,
+    )
+
+    val recentApps: StateFlow<List<AppItem>> = filteredListState
+        .map { it.recentApps }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val apps: StateFlow<List<AppItem>> = filteredListState
+        .map { it.apps }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun refreshApps() {
         refreshProviderRouting()
@@ -440,6 +457,8 @@ class AppsViewModel(
     fun setShowWorkProfileApps(show: Boolean) {
         _showWorkProfileApps.value = show
     }
+
+    internal fun selectRouteFilter(filter: AppRouteFilter) = routeFilterController.select(filter)
 
     fun setAppSpecificServerNoteShown() {
         viewModelScope.launch {
