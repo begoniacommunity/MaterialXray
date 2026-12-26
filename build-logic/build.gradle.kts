@@ -23,4 +23,8 @@ dependencies {
     implementation(libs.compose.compiler.gradle.plugin)
     implementation(libs.ksp.gradle.plugin)
     implementation(libs.koin.compiler.gradle.plugin)
+    compileOnly(libs.detekt.cli)
+    compileOnly(libs.detekt.tooling)
+    compileOnly(libs.ktlint.rule.engine)
+    compileOnly(libs.ktlint.ruleset.standard)
 }
