@@ -32,10 +32,11 @@ fun SearchTabsPanel(
     state: TextFieldState,
     requested: Boolean,
     hint: String,
+    modifier: Modifier = Modifier,
     tabs: @Composable () -> Unit,
 ) {
     // Keep the animated keyboard spacer outside the transition between the two small panels.
-    Box(modifier = Modifier.fillMaxWidth().imePadding()) {
+    Box(modifier = modifier.fillMaxWidth().imePadding()) {
         transition.AnimatedContent(
             contentAlignment = Alignment.BottomCenter,
             transitionSpec = {

@@ -35,7 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 
 @Composable
-fun SearchPanel(state: TextFieldState, open: Boolean, hint: String) {
+fun SearchPanel(state: TextFieldState, open: Boolean, hint: String, modifier: Modifier = Modifier) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeInsets = WindowInsets.ime
@@ -51,7 +51,7 @@ fun SearchPanel(state: TextFieldState, open: Boolean, hint: String) {
             keyboard?.show()
         }
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+    Surface(modifier = modifier, color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -162,7 +163,7 @@ private data class LogsHeaderState(
 )
 
 @Composable
-fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewModel()) {
+fun LogsScreen(showTitleBarLogo: Boolean, modifier: Modifier = Modifier, viewModel: LogsViewModel = koinViewModel()) {
     val allEntries by viewModel.entries.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { LogFilter.entries.size })
     val coroutineScope = rememberCoroutineScope()
@@ -300,7 +301,7 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
             searchRequested = true
         },
     )
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0.dp),
             topBar = {
@@ -331,7 +332,7 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
                     FloatingTabRow(
                         tabs = floatingTabs,
                         pagerState = pagerState,
-                        onSelected = onSelectTab,
+                        onSelect = onSelectTab,
                         modifier = Modifier.onSizeChanged { tabsPanelHeight = with(density) { it.height.toDp() } },
                     )
                 }
@@ -354,7 +355,7 @@ fun LogsScreen(showTitleBarLogo: Boolean, viewModel: LogsViewModel = koinViewMod
                     LogEntriesList(
                         entries = entries,
                         listState = listStates[page],
-                        followTail = followTailStates[page],
+                        followTail = followTailStates[page].value,
                         contentBottomPadding = bottomPadding,
                         selectedIds = selectedIds,
                         searching = searching,
@@ -556,7 +557,7 @@ private fun LogSearchNavigation(
     selecting: Boolean,
     imeBottom: Int,
     onClose: () -> Unit,
-    onClosed: () -> Unit,
+    onFinishClosing: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -570,13 +571,15 @@ private fun LogSearchNavigation(
         }
     }
     var keyboardSeen by remember { mutableStateOf(false) }
+    val currentOnClose by rememberUpdatedState(onClose)
+    val currentOnFinishClosing by rememberUpdatedState(onFinishClosing)
     LaunchedEffect(searching, imeBottom) {
         if (searching && imeBottom > 0) keyboardSeen = true
         if (imeBottom == 0 && keyboardSeen) {
             keyboardSeen = false
-            onClosed()
+            currentOnFinishClosing()
             // A focusable export menu can hide the IME without ending the selection.
-            if (searchRequested && !hasQueryOrSelection) onClose()
+            if (searchRequested && !hasQueryOrSelection) currentOnClose()
         }
     }
 }
@@ -599,7 +602,7 @@ private fun FollowLatestLogEntry(state: LazyListState, entries: List<LogEntry>, 
 private fun LogEntriesList(
     entries: List<LogEntry>,
     listState: LazyListState,
-    followTail: MutableState<Boolean>,
+    followTail: Boolean,
     contentBottomPadding: Dp,
     selectedIds: Set<Long>,
     searching: Boolean,
@@ -615,7 +618,7 @@ private fun LogEntriesList(
     )
 
     val selectionMode = selectedIds.isNotEmpty()
-    val autoScroll = followTail.value && !selectionMode && !selectionGesture.dragging && !searching
+    val autoScroll = followTail && !selectionMode && !selectionGesture.dragging && !searching
     FollowLatestLogEntry(listState, entries, autoScroll)
 
     ScrollToFirstSearchResult(listState, searchQuery, searching, entries.isNotEmpty())

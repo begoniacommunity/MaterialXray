@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -139,6 +140,7 @@ fun RoutingScreen(
     showTitleBarLogo: Boolean,
     onViewRule: (RoutingRuleViewerRequest) -> Unit,
     onEditRule: (EditableRoutingRule) -> Unit,
+    modifier: Modifier = Modifier,
     searchRevision: Int = 0,
     viewModel: RoutingViewModel = koinViewModel(),
 ) {
@@ -349,6 +351,7 @@ fun RoutingScreen(
     }
 
     RoutingLayout(
+        modifier = modifier,
         pagerState = pagerState,
         showTitleBarLogo = showTitleBarLogo,
         selectedRuleIds = selectedRuleIds,
@@ -473,20 +476,15 @@ private fun rememberRoutingSearch(
         bottomBarVisibility?.value = !searching
         onDispose { bottomBarVisibility?.value = true }
     }
-    RoutingSearchKeyboardDismissEffect(
-        searching = searching,
-        keyboardVisible = keyboardVisible,
-        requestRevision = requestRevision,
-        currentRequestRevision = { requestRevision },
-        isClosing = { searchClosing },
-        isRequested = { searchRequested },
-        isQueryBlank = { searchQuery.text.isBlank() },
-        onFinishClosing = {
+    RoutingSearchKeyboardDismissEffect(searching, keyboardVisible, searchClosing, requestRevision) { dismissalRevision ->
+        if (dismissalRevision != requestRevision) return@RoutingSearchKeyboardDismissEffect
+        if (searchClosing) {
             clearQueries()
             searchClosing = false
-        },
-        onCloseSearch = ::closeSearch,
-    )
+        } else if (searchRequested && searchQuery.text.isBlank()) {
+            closeSearch()
+        }
+    }
     BackHandler(enabled = currentSearch && searchRequested) {
         if (keyboardVisible && searchQuery.text.isNotBlank()) {
             focusManager.clearFocus(force = true)
@@ -517,28 +515,19 @@ private fun rememberRoutingSearch(
 private fun RoutingSearchKeyboardDismissEffect(
     searching: Boolean,
     keyboardVisible: Boolean,
+    closing: Boolean,
     requestRevision: Int,
-    currentRequestRevision: () -> Int,
-    isClosing: () -> Boolean,
-    isRequested: () -> Boolean,
-    isQueryBlank: () -> Boolean,
-    onFinishClosing: () -> Unit,
-    onCloseSearch: () -> Unit,
+    onDismiss: (Int) -> Unit,
 ) {
     var keyboardSeen by remember { mutableStateOf(false) }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(searching, keyboardVisible, requestRevision) {
         if (searching && keyboardVisible) keyboardSeen = true
-        if (!keyboardVisible && (keyboardSeen || isClosing())) {
+        if (!keyboardVisible && (keyboardSeen || closing)) {
             keyboardSeen = false
-            val dismissalRevision = requestRevision
             // Let the final IME frame settle before rebuilding the app list and restoring bars.
             withFrameNanos { }
-            if (dismissalRevision != currentRequestRevision()) return@LaunchedEffect
-            if (isClosing()) {
-                onFinishClosing()
-            } else if (isRequested() && isQueryBlank()) {
-                onCloseSearch()
-            }
+            currentOnDismiss(requestRevision)
         }
     }
 }
@@ -564,6 +553,7 @@ private fun RoutingLayout(
     ruleActions: @Composable (Set<String>) -> List<ToolbarAction?>,
     rulesTab: @Composable (Dp) -> Unit,
     search: RoutingSearchState,
+    modifier: Modifier = Modifier,
 ) {
     val bottomPanelTransition = updateTransition(
         tabsPanelState(search.visible, selectedRuleIds.isNotEmpty()),
@@ -587,7 +577,7 @@ private fun RoutingLayout(
             FloatingTab(networkLabel, R.drawable.globe_24px),
         )
     }
-    BoxWithConstraints {
+    BoxWithConstraints(modifier = modifier) {
         val sideBySide = maxWidth >= TwoPaneMinWidth
         val networkSelectedInTwoPane = sideBySide && pagerState.targetPage == RoutingTab.Network.ordinal
         val activeScrollConnection = remember(pagerState, sideBySide, rulesScrollBehavior, appsScrollBehavior, networkScrollBehavior) {
@@ -649,7 +639,7 @@ private fun RoutingLayout(
                     FloatingTabRow(
                         tabs = floatingTabs,
                         pagerState = pagerState,
-                        onSelected = onTabSelected,
+                        onSelect = onTabSelected,
                     )
                 }
             },

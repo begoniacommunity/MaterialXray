@@ -346,7 +346,7 @@ private fun ProviderManagedBanner(hasCustomRules: Boolean, providerName: String?
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RoutingRuleCard(row: RuleRow, shape: RoundedCornerShape, selected: Boolean, selectionMode: Boolean, drag: RoutingReorderState, modifier: Modifier, actions: RoutingRuleActions) {
+private fun RoutingRuleCard(row: RuleRow, shape: RoundedCornerShape, selected: Boolean, selectionMode: Boolean, drag: RoutingReorderState, actions: RoutingRuleActions, modifier: Modifier = Modifier) {
     val containerColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.selectedCardContainer else MaterialTheme.colorScheme.surfaceContainer, label = "routingRuleContainerColor")
     val profile = row.profile
     val rule = row.rule

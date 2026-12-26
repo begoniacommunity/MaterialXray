@@ -50,7 +50,6 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,7 +92,7 @@ import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel(), contentBottomPadding: Dp = 16.dp, searching: Boolean = false) {
+fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: AppsViewModel = koinViewModel(), contentBottomPadding: Dp = 16.dp, searching: Boolean = false) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val apps by viewModel.apps.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -141,7 +140,7 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
     // On TV, focus scrolls the list as if it were dragged, which reads as a pull that never ends at the
     // top. Without touch the header's refresh button does the job.
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .pullToRefresh(
                 isRefreshing = isRefreshing,
@@ -281,10 +280,23 @@ fun AppBypassContent(active: Boolean, viewModel: AppsViewModel = koinViewModel()
     }
 
     editingApp?.let { app ->
+        val routeOptions by viewModel.routeOptions.collectAsStateWithLifecycle()
+        val alwaysProxiedAvailable by viewModel.alwaysProxiedAvailable.collectAsStateWithLifecycle()
+        val appSpecificServerNoteShown by viewModel.appSpecificServerNoteShown.collectAsStateWithLifecycle()
+        val providerAppRouting by viewModel.providerAppRouting.collectAsStateWithLifecycle()
         AppRouteEditor(
             app = app,
+            routeOptions = routeOptions,
+            alwaysProxiedAvailable = alwaysProxiedAvailable,
+            appSpecificServerNoteShown = appSpecificServerNoteShown,
+            routingPolicyControl = routingPolicyControl,
+            automaticRoutingProviderName = automaticRoutingProviderName,
+            providerManaged = providerAppRouting?.assignmentModeFor(app.packageName) != null,
             onAppChange = { editingApp = it },
-            viewModel = viewModel,
+            onSetRoute = viewModel::setAppRoute,
+            onAlwaysProxiedChange = viewModel::setAlwaysProxied,
+            onSwitchToManual = viewModel::switchToManualRouting,
+            onAcknowledgeServerNote = viewModel::setAppSpecificServerNoteShown,
         )
     }
 }
@@ -338,29 +350,30 @@ private fun AppSectionHeading(title: String, modifier: Modifier = Modifier, show
 @Composable
 private fun AppRouteEditor(
     app: AppItem,
+    routeOptions: List<AppRouteOption>,
+    alwaysProxiedAvailable: Boolean,
+    appSpecificServerNoteShown: Boolean,
+    routingPolicyControl: RoutingPolicyControl,
+    automaticRoutingProviderName: String?,
+    providerManaged: Boolean,
     onAppChange: (AppItem?) -> Unit,
-    viewModel: AppsViewModel,
+    onSetRoute: (AppItem, AppRouteOption) -> Unit,
+    onAlwaysProxiedChange: (AppItem, Boolean) -> Unit,
+    onSwitchToManual: () -> Unit,
+    onAcknowledgeServerNote: () -> Unit,
 ) {
-    val routeOptions by viewModel.routeOptions.collectAsStateWithLifecycle()
-    val alwaysProxiedAvailable by viewModel.alwaysProxiedAvailable.collectAsStateWithLifecycle()
-    val appSpecificServerNoteShown by viewModel.appSpecificServerNoteShown.collectAsStateWithLifecycle()
-    val routingPolicyControl by viewModel.routingPolicyControl.collectAsStateWithLifecycle()
-    val automaticRoutingProviderName by viewModel.automaticRoutingProviderName.collectAsStateWithLifecycle()
-    val providerAppRouting by viewModel.providerAppRouting.collectAsStateWithLifecycle()
-    val visibleRouteOptions by remember(routeOptions) {
-        derivedStateOf {
-            if (routeOptions.count { it.kind == AppRouteKind.SERVER } == 1) {
-                routeOptions.filterNot { it.kind == AppRouteKind.SERVER }
-            } else {
-                routeOptions
-            }
+    val visibleRouteOptions = remember(routeOptions) {
+        if (routeOptions.count { it.kind == AppRouteKind.SERVER } == 1) {
+            routeOptions.filterNot { it.kind == AppRouteKind.SERVER }
+        } else {
+            routeOptions
         }
     }
     var pendingProviderEdit by remember { mutableStateOf<ProviderManagedAppEdit?>(null) }
     var pendingSpecificServerRoute by remember { mutableStateOf<AppRouteSelection?>(null) }
 
     fun applyRouteSelection(target: AppItem, option: AppRouteOption) {
-        viewModel.setAppRoute(target, option)
+        onSetRoute(target, option)
         onAppChange(target.withSelectedRoute(option))
     }
 
@@ -373,7 +386,7 @@ private fun AppRouteEditor(
     }
 
     fun applyAlwaysProxied(target: AppItem, enabled: Boolean) {
-        viewModel.setAlwaysProxied(target, enabled)
+        onAlwaysProxiedChange(target, enabled)
         val proxied = target.routeKind == AppRouteKind.DEFAULT || target.routeKind == AppRouteKind.SERVER
         onAppChange(
             if (proxied || !enabled) {
@@ -393,7 +406,7 @@ private fun AppRouteEditor(
 
     // Only apps the provider assigns a route to need automatic updates turned off before editing.
     fun requestEdit(edit: ProviderManagedAppEdit) {
-        if (providerAppRouting?.assignmentModeFor(edit.app.packageName) != null) {
+        if (providerManaged) {
             pendingProviderEdit = edit
         } else {
             applyEdit(edit)
@@ -415,17 +428,15 @@ private fun AppRouteEditor(
         singleServerRouteHidden = visibleRouteOptions.size != routeOptions.size,
         showAlwaysProxied = alwaysProxiedAvailable,
         onDismiss = { onAppChange(null) },
-        onAlwaysProxiedChanged = { enabled -> requestEdit(ProviderManagedAppEdit.AlwaysProxied(app, enabled)) },
-        onSelected = { option -> requestEdit(ProviderManagedAppEdit.Route(app, option)) },
+        onAlwaysProxiedChange = { enabled -> requestEdit(ProviderManagedAppEdit.AlwaysProxied(app, enabled)) },
+        onSelect = { option -> requestEdit(ProviderManagedAppEdit.Route(app, option)) },
     )
 
     if (pendingProviderEdit != null) {
         AutomaticRoutingDialog(
             providerName = automaticRoutingProviderName,
             onDismiss = { pendingProviderEdit = null },
-            onSwitchToManual = {
-                viewModel.switchToManualRouting()
-            },
+            onSwitchToManual = onSwitchToManual,
         )
     }
 
@@ -433,7 +444,7 @@ private fun AppRouteEditor(
         SpecificServerRouteNoteDialog(
             onDismiss = { pendingSpecificServerRoute = null },
             onConfirm = {
-                viewModel.setAppSpecificServerNoteShown()
+                onAcknowledgeServerNote()
                 applyRouteSelection(selection.app, selection.option)
                 pendingSpecificServerRoute = null
             },
@@ -829,8 +840,8 @@ private fun AppRoutePickerDialog(
     singleServerRouteHidden: Boolean,
     showAlwaysProxied: Boolean,
     onDismiss: () -> Unit,
-    onAlwaysProxiedChanged: (Boolean) -> Unit,
-    onSelected: (AppRouteOption) -> Unit,
+    onAlwaysProxiedChange: (Boolean) -> Unit,
+    onSelect: (AppRouteOption) -> Unit,
 ) {
     val query = remember(app.appKey) { TextFieldState() }
     val presetOptions = remember(routeOptions) { routeOptions.filter { it.kind != AppRouteKind.SERVER } }
@@ -858,7 +869,7 @@ private fun AppRoutePickerDialog(
                                 option = option,
                                 selected = option.key == app.routeKey ||
                                     (singleServerRouteHidden && app.routeKind == AppRouteKind.SERVER && option.kind == AppRouteKind.DEFAULT),
-                                onSelected = { onSelected(option) },
+                                onSelect = { onSelect(option) },
                             )
                         }
                         if (showAlwaysProxied) {
@@ -869,7 +880,7 @@ private fun AppRoutePickerDialog(
                                         .clickable(
                                             interactionSource = null,
                                             indication = OptionFocusHighlight,
-                                        ) { onAlwaysProxiedChanged(!app.alwaysProxied) }
+                                        ) { onAlwaysProxiedChange(!app.alwaysProxied) }
                                         .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -904,7 +915,7 @@ private fun AppRoutePickerDialog(
                                 option.key == app.routeKey ||
                                     (singleServerRouteHidden && app.routeKind == AppRouteKind.SERVER && option.kind == AppRouteKind.DEFAULT)
                             },
-                            onSelected = onSelected,
+                            onSelect = onSelect,
                         )
                     }
                     ScrollFadeEdges(fadeColor = AlertDialogDefaults.containerColor)
@@ -918,14 +929,14 @@ private fun AppRoutePickerDialog(
 private fun RouteOptionRow(
     option: AppRouteOption,
     selected: Boolean,
-    onSelected: () -> Unit,
+    onSelect: () -> Unit,
 ) {
     val context = LocalContext.current
     SelectableOptionRow(
         title = option.title.resolve(context),
         description = option.description.resolve(context),
         selected = selected,
-        onSelected = onSelected,
+        onSelect = onSelect,
     )
 }
 

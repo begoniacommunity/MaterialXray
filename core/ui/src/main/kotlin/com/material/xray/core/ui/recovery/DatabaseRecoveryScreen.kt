@@ -36,11 +36,12 @@ fun DatabaseRecoveryScreen(
     resetting: Boolean,
     onRetry: () -> Unit,
     onReset: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var showConfirmation by remember { mutableStateOf(false) }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(PaddingValues(24.dp)),

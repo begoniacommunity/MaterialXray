@@ -54,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -119,6 +120,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun XrayCoreScreen(
     useRootService: Boolean,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: XrayCoreViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -147,10 +149,10 @@ fun XrayCoreScreen(
     DisposableEffect(viewModel) {
         onDispose { if (activity?.isChangingConfigurations != true) viewModel.onScreenLeft() }
     }
-    OperationResultSnackbar(result, snackbarHostState, onSelect = viewModel::select, onShown = viewModel::clearResult)
+    OperationResultSnackbar(result, snackbarHostState, onSelect = viewModel::select, onConsumeResult = viewModel::clearResult)
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.navigationBars,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -219,7 +221,7 @@ fun XrayCoreScreen(
                     onDelete = viewModel::delete,
                     onInstall = viewModel::install,
                     onCancel = viewModel::cancel,
-                    modifier = if (entry.key == firstNewKey) Modifier.focusRequester(firstNewFocus) else Modifier,
+                    focusRequester = firstNewFocus.takeIf { entry.key == firstNewKey },
                 )
             }
             if (loaded?.hasMore == true && !loaded.refreshing) {
@@ -272,7 +274,7 @@ fun XrayCoreScreen(
                             viewModel.setPeriodicChecks(enabled)
                         },
                         onIntervalClick = { showUpdateIntervalDialog = true },
-                        onActionSelected = viewModel::setUpdateAction,
+                        onSelectAction = viewModel::setUpdateAction,
                         onFollowProviderRequirementsChange = viewModel::setFollowProviderRequirements,
                     )
                 }
@@ -342,7 +344,7 @@ fun xrayCoreSummary(viewModel: XrayCoreViewModel = koinViewModel()): String {
 private fun UpdateSettings(
     settings: XrayCoreUpdateSettings,
     onPeriodicChecksChange: (Boolean) -> Unit,
-    onActionSelected: (XrayCoreUpdateAction) -> Unit,
+    onSelectAction: (XrayCoreUpdateAction) -> Unit,
     onIntervalClick: () -> Unit,
     onFollowProviderRequirementsChange: (Boolean) -> Unit,
 ) {
@@ -368,7 +370,7 @@ private fun UpdateSettings(
                 label = stringResource(R.string.settings_xray_core_update_action),
                 selectedText = updateActionLabel(settings.action),
                 options = XrayCoreUpdateAction.entries.map { DropdownOption(it, updateActionLabel(it)) },
-                onSelected = onActionSelected,
+                onSelect = onSelectAction,
                 modifier = Modifier.padding(start = 16.dp, top = SettingsFieldSpacing, end = 16.dp, bottom = SettingsFieldSpacing),
             )
         }
@@ -481,7 +483,7 @@ private fun CoreEntryRow(
     onDelete: (String) -> Unit,
     onInstall: (XrayCoreRelease) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester?,
 ) {
     val installed = entry.installed
     val release = entry.release
@@ -500,14 +502,14 @@ private fun CoreEntryRow(
     ) {
         SelectableOptionRow(
             selected = selected,
-            onSelected = {
+            onSelect = {
                 when {
                     entry.builtIn -> onSelect(null)
                     installed != null -> onSelect(installed.id)
                     release != null && !state.isBusy -> onInstall(release)
                 }
             },
-            modifier = modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
         ) {
             Text(
                 text = entry.version?.let(::versionLabel) ?: "—",
@@ -663,7 +665,7 @@ private fun OperationResultSnackbar(
     operation: XrayCoreOperation?,
     snackbarHostState: SnackbarHostState,
     onSelect: (String) -> Unit,
-    onShown: () -> Unit,
+    onConsumeResult: () -> Unit,
 ) {
     val message = when (operation) {
         is XrayCoreOperation.Installed -> stringResource(R.string.settings_xray_core_installed_result, versionLabel(operation.core.version))
@@ -671,6 +673,8 @@ private fun OperationResultSnackbar(
         else -> null
     }
     val useLabel = stringResource(R.string.settings_xray_core_use)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnConsumeResult by rememberUpdatedState(onConsumeResult)
     LaunchedEffect(operation) {
         if (message == null) return@LaunchedEffect
         val installed = (operation as? XrayCoreOperation.Installed)?.core
@@ -679,9 +683,9 @@ private fun OperationResultSnackbar(
             actionLabel = useLabel.takeIf { installed != null },
             withDismissAction = true,
         )
-        if (result == SnackbarResult.ActionPerformed && installed != null) onSelect(installed.id)
+        if (result == SnackbarResult.ActionPerformed && installed != null) currentOnSelect(installed.id)
         // Cleared only once shown: clearing changes the key and would cancel this effect.
-        onShown()
+        currentOnConsumeResult()
     }
 }
 

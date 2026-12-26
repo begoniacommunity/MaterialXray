@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,6 +113,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun ConfigViewerScreen(
     request: ConfigViewerRequest,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: ConfigViewerViewModel = koinViewModel(),
 ) {
     LaunchedEffect(request) { viewModel.load(request) }
@@ -158,11 +160,13 @@ fun ConfigViewerScreen(
             }
         }
     }
-    LaunchedEffect(viewModel) { viewModel.closed.collect { onBack() } }
+    val currentOnBack by rememberUpdatedState(onBack)
+    LaunchedEffect(viewModel) { viewModel.closed.collect { currentOnBack() } }
 
     val editorScrollState = rememberTopAppBarState()
     val previewScrollState = rememberTopAppBarState()
     AnimatedContent(
+        modifier = modifier,
         targetState = ConfigViewerContent(uiState, jsonDraft, paramsDraft),
         contentKey = { it.state.isEditing() },
         transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) using null },

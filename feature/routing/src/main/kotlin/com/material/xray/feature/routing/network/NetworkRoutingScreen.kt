@@ -85,7 +85,7 @@ import com.material.xray.core.ui.components.rememberOptionValue
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun NetworkRoutingContent(contentBottomPadding: Dp, viewModel: NetworkRoutingViewModel = koinViewModel()) {
+fun NetworkRoutingContent(contentBottomPadding: Dp, modifier: Modifier = Modifier, viewModel: NetworkRoutingViewModel = koinViewModel()) {
     val policy by viewModel.policy.collectAsStateWithLifecycle()
     val network by viewModel.network.collectAsStateWithLifecycle()
     val choices by viewModel.choices.collectAsStateWithLifecycle()
@@ -138,7 +138,7 @@ fun NetworkRoutingContent(contentBottomPadding: Dp, viewModel: NetworkRoutingVie
         null -> resources.getString(R.string.network_server_unchanged)
         else -> choices.firstOrNull { it.id == id }?.name ?: resources.getString(R.string.network_server_unavailable)
     }
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentBottomPadding)) {
+    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentBottomPadding)) {
         item {
             NetworkMainSwitch(checked = policy.enabled, onCheckedChange = viewModel::setEnabled)
         }
@@ -289,7 +289,7 @@ private fun SsidDialog(current: String?, onDismiss: () -> Unit, onConfirm: (Stri
 }
 
 @Composable
-private fun NetworkServerPicker(choices: List<NetworkServerChoice>, selected: Long?, ssidRule: Boolean, onDismiss: () -> Unit, onSelected: (Long?) -> Unit) {
+private fun NetworkServerPicker(choices: List<NetworkServerChoice>, selected: Long?, ssidRule: Boolean, onDismiss: () -> Unit, onSelect: (Long?) -> Unit) {
     val query = remember { TextFieldState() }
     val filtered = choices.filter { it.name.contains(query.text, ignoreCase = true) || it.subscription.contains(query.text, ignoreCase = true) }
     AppAlertDialog(
@@ -300,12 +300,12 @@ private fun NetworkServerPicker(choices: List<NetworkServerChoice>, selected: Lo
                 OutlinedTextField(state = query, label = { Text(stringResource(R.string.apps_find_servers)) }, leadingIcon = { Icon(painterResource(R.drawable.search_24px), contentDescription = null) }, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
                 Box(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                     LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                        item { SelectableOptionRow(selected = selected == null, onSelected = { onSelected(null) }) { Text(stringResource(if (ssidRule) R.string.network_remove_ssid else R.string.network_server_unchanged)) } }
+                        item { SelectableOptionRow(selected = selected == null, onSelect = { onSelect(null) }) { Text(stringResource(if (ssidRule) R.string.network_remove_ssid else R.string.network_server_unchanged)) } }
                         filtered.groupBy { it.subscriptionId }.forEach { (_, servers) ->
                             val name = servers.first().subscription
                             item { Text(name, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                             items(servers, key = { it.id }) { server ->
-                                SelectableOptionRow(selected = selected == server.id, onSelected = { onSelected(server.id) }) { Text(server.name) }
+                                SelectableOptionRow(selected = selected == server.id, onSelect = { onSelect(server.id) }) { Text(server.name) }
                             }
                         }
                     }

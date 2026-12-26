@@ -75,6 +75,7 @@ fun LocalProxySettingsScreen(
     settings: SettingsSnapshot,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val proxy = settings.localProxy
@@ -87,7 +88,7 @@ fun LocalProxySettingsScreen(
     var editing by rememberSaveable { mutableStateOf<LocalProxyField?>(null) }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             ScrolledTopAppBar(

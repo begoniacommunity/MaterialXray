@@ -183,48 +183,28 @@ import com.material.xray.core.ui.text.labelResource
 import com.material.xray.core.xray.TproxyCompatibility
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import org.koin.compose.viewmodel.koinViewModel
 import org.xmlpull.v1.XmlPullParser
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun SettingsScreen(
     showTitleBarLogo: Boolean,
     onOpenDnsSettings: () -> Unit,
     onOpenLocalProxySettings: () -> Unit,
     onOpenXrayCore: () -> Unit,
+    modifier: Modifier = Modifier,
     xrayCorePage: OptionalSettingsPage? = null,
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val loaded = settings
-    if (loaded == null) {
-        SettingsLoadingScreen(showTitleBarLogo)
+    val settings = viewModel.settings.collectAsStateWithLifecycle().value
+    if (settings == null) {
+        SettingsLoadingScreen(showTitleBarLogo, modifier)
         return
     }
-    Box(modifier = Modifier.focusRestorer().focusGroup()) {
-        SettingsScreenContent(
-            viewModel = viewModel,
-            settings = loaded,
-            onOpenDnsSettings = onOpenDnsSettings,
-            onOpenLocalProxySettings = onOpenLocalProxySettings,
-            xrayCorePage = xrayCorePage,
-            onOpenXrayCore = onOpenXrayCore,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Suppress("CyclomaticComplexMethod")
-@Composable
-private fun SettingsScreenContent(
-    viewModel: SettingsViewModel,
-    settings: SettingsSnapshot,
-    onOpenDnsSettings: () -> Unit,
-    onOpenLocalProxySettings: () -> Unit,
-    xrayCorePage: OptionalSettingsPage?,
-    onOpenXrayCore: () -> Unit,
-) {
     val rootAvailable by viewModel.rootAvailable.collectAsStateWithLifecycle()
     val rootAccessChecking by viewModel.rootAccessChecking.collectAsStateWithLifecycle()
     val tproxyCompatibility by viewModel.tproxyCompatibility.collectAsStateWithLifecycle()
@@ -261,7 +241,6 @@ private fun SettingsScreenContent(
     val geoDataClearingAllowed = canClearGeoData(connectionState) && !geoDataClearing
     val defaultOutbound = settings.defaultOutbound
     val launcherIcon = settings.launcherIcon
-    val showTitleBarLogo = settings.showTitleBarLogo
     val floatingConnectButton = settings.floatingConnectButton
     val showAdvancedOptions = settings.showAdvancedOptions
     val routeMxrayTrafficThroughXray = settings.routeMxrayTrafficThroughXray
@@ -414,7 +393,7 @@ private fun SettingsScreenContent(
         }
     }
 
-    BackupOperationEventEffect(viewModel)
+    BackupOperationEventEffect(viewModel.backupEvents)
 
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -425,13 +404,13 @@ private fun SettingsScreenContent(
     }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
+        modifier = modifier.focusRestorer().focusGroup().nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             ScrolledTopAppBar(
                 title = stringResource(R.string.settings_title),
                 scrollBehavior = topAppBarScrollBehavior,
-                showLogo = showTitleBarLogo,
+                showLogo = settings.showTitleBarLogo,
             )
         },
     ) { padding ->
@@ -444,6 +423,11 @@ private fun SettingsScreenContent(
         ) {
             settingsItem(key = "service") {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_section_service),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     SettingsServiceSection(
                         settings = settings,
                         rootAvailable = rootAvailable,
@@ -497,7 +481,7 @@ private fun SettingsScreenContent(
 
                     SettingsSwitchRow(
                         title = stringResource(R.string.settings_show_title_bar_logo),
-                        checked = showTitleBarLogo,
+                        checked = settings.showTitleBarLogo,
                         onCheckedChange = viewModel::setShowTitleBarLogo,
                     )
 
@@ -617,7 +601,7 @@ private fun SettingsScreenContent(
                                     enabled = ipv6Selectable || mode == Ipv6Mode.Off,
                                 )
                             },
-                            onSelected = viewModel::setIpv6Mode,
+                            onSelect = viewModel::setIpv6Mode,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
 
@@ -792,7 +776,7 @@ private fun SettingsScreenContent(
                             description = stringResource(outbound.descriptionResource),
                         )
                     },
-                    onSelected = viewModel::setDefaultOutbound,
+                    onSelect = viewModel::setDefaultOutbound,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
@@ -817,7 +801,7 @@ private fun SettingsScreenContent(
                     options = XrayLogLevel.entries.map { level ->
                         DropdownOption(value = level, label = stringResource(level.labelResource))
                     },
-                    onSelected = viewModel::setXrayLogLevel,
+                    onSelect = viewModel::setXrayLogLevel,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
@@ -1215,9 +1199,10 @@ private fun SettingsScreenContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsLoadingScreen(showTitleBarLogo: Boolean) {
+private fun SettingsLoadingScreen(showTitleBarLogo: Boolean, modifier: Modifier = Modifier) {
     val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     Scaffold(
+        modifier = modifier,
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             ScrolledTopAppBar(
@@ -1238,13 +1223,13 @@ private fun SettingsLoadingScreen(showTitleBarLogo: Boolean) {
 }
 
 @Composable
-private fun BackupOperationEventEffect(viewModel: SettingsViewModel) {
+private fun BackupOperationEventEffect(events: Flow<BackupOperationMessage>) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(viewModel, context, resources) {
+    LaunchedEffect(events, lifecycleOwner, context, resources) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            viewModel.backupEvents.collect { message ->
+            events.collect { message ->
                 val text = message.detail?.let { detail ->
                     resources.getString(message.messageResId, detail)
                 } ?: resources.getString(message.messageResId)
@@ -1281,12 +1266,6 @@ private fun SettingsServiceSection(
     rootTunNameSetting: @Composable () -> Unit,
     actions: SettingsServiceActions,
 ) {
-    Text(
-        text = stringResource(R.string.settings_section_service),
-        modifier = Modifier.padding(horizontal = 16.dp),
-        style = MaterialTheme.typography.titleMedium,
-    )
-
     Column {
         SettingsSwitchRow(
             title = stringResource(R.string.settings_device_tunnel_title),
@@ -1885,7 +1864,7 @@ private fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
                     options = legalDocuments.map { document ->
                         DropdownOption(value = document.assetPath, label = document.label)
                     },
-                    onSelected = { selectedDocumentPath = it },
+                    onSelect = { selectedDocumentPath = it },
                 )
                 key(selectedDocument) {
                     Text(
@@ -2109,8 +2088,8 @@ private fun GeoDataDownloadStatus(progress: GeoDataDownloadProgress?) {
 @Composable
 private fun SettingsActionRow(
     title: String,
-    subtitle: String? = null,
     onClick: () -> Unit,
+    subtitle: String? = null,
     enabled: Boolean = true,
     inProgress: Boolean = false,
     feedback: ActionFeedback? = null,
@@ -2458,7 +2437,7 @@ private fun NotificationFieldsDialog(
                     order = order,
                     isEnabled = settings::isFieldEnabled,
                     onToggle = onFieldEnabledChange,
-                    onReordered = { onReorder(order.toList()) },
+                    onCommitReorder = { onReorder(order.toList()) },
                 )
             }
         },
@@ -2473,7 +2452,7 @@ private fun ReorderableFieldList(
     order: SnapshotStateList<NotificationField>,
     isEnabled: (NotificationField) -> Boolean,
     onToggle: (NotificationField, Boolean) -> Unit,
-    onReordered: () -> Unit,
+    onCommitReorder: () -> Unit,
 ) {
     var draggingField by remember { mutableStateOf<NotificationField?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -2535,7 +2514,7 @@ private fun ReorderableFieldList(
                                     onDragEnd = {
                                         draggingField = null
                                         dragOffsetY = 0f
-                                        onReordered()
+                                        onCommitReorder()
                                     },
                                     onDragCancel = {
                                         draggingField = null

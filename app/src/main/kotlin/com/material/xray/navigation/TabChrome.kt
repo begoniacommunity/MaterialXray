@@ -132,7 +132,7 @@ internal fun TabChrome(state: TabChromeState, modifier: Modifier = Modifier, con
 private val CompactNavigationBarHeight = 68.dp
 
 @Composable
-private fun AppNavigationBar(state: TabChromeState, height: Dp, modifier: Modifier) {
+private fun AppNavigationBar(state: TabChromeState, height: Dp, modifier: Modifier = Modifier) {
     AnimatedContent(
         targetState = state.visibleTabs,
         modifier = modifier,
@@ -155,7 +155,7 @@ private fun AppNavigationBar(state: TabChromeState, height: Dp, modifier: Modifi
 }
 
 @Composable
-private fun AppNavigationRail(state: TabChromeState, modifier: Modifier) {
+private fun AppNavigationRail(state: TabChromeState, modifier: Modifier = Modifier) {
     val surface = MaterialTheme.colorScheme.surface
     val scrolledSurface = MaterialTheme.colorScheme.surfaceContainer
     Box(modifier = modifier.background(surface)) {

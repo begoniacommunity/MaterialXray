@@ -105,6 +105,7 @@ private val matchModeOptions = listOf(
 fun RoutingRuleEditorScreen(
     editableRule: EditableRoutingRule,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: RoutingViewModel = koinViewModel(),
 ) {
     val rule = editableRule.rule
@@ -178,7 +179,7 @@ fun RoutingRuleEditorScreen(
     )
 
     Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             ScrolledTopAppBar(
@@ -242,7 +243,7 @@ fun RoutingRuleEditorScreen(
                 selectedText = outboundOption.tag,
                 supportingText = outboundDescription,
                 options = outboundOptions,
-                onSelected = { selectedOutbound = it },
+                onSelect = { selectedOutbound = it },
             )
 
             ReadOnlyDropdownField(
@@ -250,7 +251,7 @@ fun RoutingRuleEditorScreen(
                 selectedText = matchModeLabel,
                 supportingText = matchModeDescription,
                 options = localizedMatchModeOptions,
-                onSelected = { selectedOperator = RoutingRuleOperator.valueOf(it) },
+                onSelect = { selectedOperator = RoutingRuleOperator.valueOf(it) },
             )
 
             OutlinedTextField(

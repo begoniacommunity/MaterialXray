@@ -59,7 +59,7 @@ internal fun RoutingRulesResetDialog(target: RoutingResetTarget?, sources: List<
                         label = stringResource(R.string.routing_reset_subscription_source),
                         selectedText = selectedSource?.name.orEmpty(),
                         options = sources.map { DropdownOption(it.id, it.name) },
-                        onSelected = { chosenSource = it },
+                        onSelect = { chosenSource = it },
                     )
                 }
             }

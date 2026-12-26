@@ -14,12 +14,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.material.xray.core.ui.R
 
 @Composable
-fun SearchClearButton(state: TextFieldState, enabled: Boolean = true) {
+fun SearchClearButton(state: TextFieldState, modifier: Modifier = Modifier, enabled: Boolean = true) {
     AnimatedVisibility(
+        modifier = modifier,
         visible = state.text.isNotEmpty(),
         enter = fadeIn(tween(180)) + expandHorizontally(tween(180), expandFrom = Alignment.End) +
             slideInHorizontally(tween(180)) { it },

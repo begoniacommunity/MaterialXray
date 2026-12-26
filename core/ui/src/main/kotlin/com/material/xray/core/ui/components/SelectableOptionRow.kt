@@ -32,11 +32,11 @@ fun SelectableOptionRow(
     title: String,
     description: String,
     selected: Boolean,
-    onSelected: () -> Unit,
+    onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    SelectableOptionRow(selected = selected, onSelected = onSelected, modifier = modifier, enabled = enabled) {
+    SelectableOptionRow(selected = selected, onSelect = onSelect, modifier = modifier, enabled = enabled) {
         Text(
             text = title,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -53,7 +53,7 @@ fun SelectableOptionRow(
 @Composable
 fun SelectableOptionRow(
     selected: Boolean,
-    onSelected: () -> Unit,
+    onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -68,7 +68,7 @@ fun SelectableOptionRow(
                 enabled = enabled,
                 interactionSource = null,
                 indication = OptionFocusHighlight,
-                onClick = onSelected,
+                onClick = onSelect,
                 role = Role.RadioButton,
             )
             .padding(vertical = 8.dp),

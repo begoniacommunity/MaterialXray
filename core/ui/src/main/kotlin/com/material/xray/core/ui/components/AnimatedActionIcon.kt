@@ -34,8 +34,8 @@ private const val FEEDBACK_DURATION_MS = 2_000L
 @Composable
 fun AnimatedActionIcon(
     loading: Boolean,
-    feedback: ActionFeedback? = null,
     modifier: Modifier = Modifier.size(24.dp),
+    feedback: ActionFeedback? = null,
     tint: Color = LocalContentColor.current,
     loadingContent: @Composable () -> Unit = {
         CircularProgressIndicator(modifier = Modifier.fillMaxSize(), strokeWidth = 2.dp)

@@ -76,8 +76,9 @@ fun MainNavigation(
     navigationState: NavigationState,
     navigator: Navigator,
     pendingSubscriptionLink: String?,
-    onSubscriptionLinkHandled: () -> Unit,
+    onConsumeSubscriptionLink: () -> Unit,
     addSubscriptionFocusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
 ) {
     val viewModel: MainNavigationViewModel = koinViewModel()
     val activity = LocalActivity.current
@@ -132,7 +133,7 @@ fun MainNavigation(
     val settingsState = rememberUpdatedState(loadedSettings)
     val routingSearchRevisionState = rememberUpdatedState(routingSearchRevision)
     val subscriptionLinkState = rememberUpdatedState(pendingSubscriptionLink)
-    val onSubscriptionLinkHandledState = rememberUpdatedState(onSubscriptionLinkHandled)
+    val onConsumeSubscriptionLinkState = rememberUpdatedState(onConsumeSubscriptionLink)
     val topBarTint = remember { TopBarTint() }
     val layoutDirectionSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val interruptedDirection = navigator.latestTabDirection(visibleTabs)
@@ -150,7 +151,7 @@ fun MainNavigation(
             settings = settingsState,
             routingSearchRevision = routingSearchRevisionState,
             pendingSubscriptionLink = subscriptionLinkState,
-            onSubscriptionLinkHandled = onSubscriptionLinkHandledState,
+            onConsumeSubscriptionLink = onConsumeSubscriptionLinkState,
             addSubscriptionFocusRequester = addSubscriptionFocusRequester,
         )
         return@remember { key: NavKey -> provider(key).withTabLifecycle(key, navigator, navigationState.startKey) }
@@ -238,7 +239,7 @@ fun MainNavigation(
         onBack = navigator::closeDetail,
     )
     val pageBack = rememberNavigationEventState(pageScene)
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         NavigationBackHandler(pageScene, pageBack, onBackCompleted = navigator::closeDetail)
         NavDisplay(
             sceneState = pageScene,

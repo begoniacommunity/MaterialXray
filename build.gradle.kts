@@ -34,6 +34,7 @@ val detektClasspath = configurations.createCliClasspath("detektClasspath")
 dependencies {
     ktlintClasspath(libs.ktlint.cli)
     detektClasspath(libs.detekt.cli)
+    detektClasspath(libs.detekt.compose)
 }
 
 val ktlintSources = files(

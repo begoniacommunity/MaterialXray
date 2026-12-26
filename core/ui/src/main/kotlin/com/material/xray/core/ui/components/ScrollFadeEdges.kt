@@ -25,39 +25,41 @@ import androidx.compose.ui.unit.dp
  * Defaults to the screen's surface colour; dialogs can supply their own container colour.
  */
 @Composable
-fun BoxScope.ScrollFadeEdges(fadeColor: Color = MaterialTheme.colorScheme.surface, bottom: Boolean = true, top: Boolean = true) {
+fun BoxScope.ScrollFadeEdges(modifier: Modifier = Modifier, fadeColor: Color = MaterialTheme.colorScheme.surface, bottom: Boolean = true, top: Boolean = true) {
     val topAlpha by animateFloatAsState(if (top) 1f else 0f, tween(180), label = "scrollTopFade")
-    Box(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .fillMaxWidth()
-            .height(12.dp)
-            .graphicsLayer { alpha = topAlpha }
-            .background(
-                Brush.verticalGradient(
-                    0f to fadeColor,
-                    0.25f to fadeColor.copy(alpha = 0.65f),
-                    0.55f to fadeColor.copy(alpha = 0.24f),
-                    0.8f to fadeColor.copy(alpha = 0.06f),
-                    1f to fadeColor.copy(alpha = 0f),
-                ),
-            ),
-    )
-    if (bottom) {
+    Box(modifier = modifier.matchParentSize()) {
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(16.dp)
+                .height(12.dp)
+                .graphicsLayer { alpha = topAlpha }
                 .background(
                     Brush.verticalGradient(
-                        0f to fadeColor.copy(alpha = 0f),
-                        0.2f to fadeColor.copy(alpha = 0.06f),
-                        0.45f to fadeColor.copy(alpha = 0.24f),
-                        0.75f to fadeColor.copy(alpha = 0.65f),
-                        1f to fadeColor,
+                        0f to fadeColor,
+                        0.25f to fadeColor.copy(alpha = 0.65f),
+                        0.55f to fadeColor.copy(alpha = 0.24f),
+                        0.8f to fadeColor.copy(alpha = 0.06f),
+                        1f to fadeColor.copy(alpha = 0f),
                     ),
                 ),
         )
+        if (bottom) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to fadeColor.copy(alpha = 0f),
+                            0.2f to fadeColor.copy(alpha = 0.06f),
+                            0.45f to fadeColor.copy(alpha = 0.24f),
+                            0.75f to fadeColor.copy(alpha = 0.65f),
+                            1f to fadeColor,
+                        ),
+                    ),
+            )
+        }
     }
 }

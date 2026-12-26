@@ -229,10 +229,11 @@ fun HomeScreen(
     showTitleBarLogo: Boolean,
     floatingConnectButton: Boolean,
     pendingSubscriptionLink: String?,
-    onSubscriptionLinkHandled: () -> Unit,
+    onConsumeSubscriptionLink: () -> Unit,
     onOpenServerConfig: (Long, String) -> Unit,
     onViewRunningConfig: () -> Unit,
     addSubscriptionFocusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val uiState = collectHomeUiState(viewModel)
@@ -242,9 +243,10 @@ fun HomeScreen(
         alwaysOnVpn = uiState.alwaysOnVpn,
     )
 
+    val currentOnConsumeLink by rememberUpdatedState(onConsumeSubscriptionLink)
     LaunchedEffect(pendingSubscriptionLink) {
         pendingSubscriptionLink?.let {
-            onSubscriptionLinkHandled()
+            currentOnConsumeLink()
             viewModel.addLink(it)
         }
     }
@@ -305,7 +307,7 @@ fun HomeScreen(
     val unableToFetchLinkText = stringResource(R.string.home_unable_to_fetch_link)
     val lifecycleOwner = LocalLifecycleOwner.current
     val topAppBarScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
-    val openQrScanner = QrScannerPermissionGate { showQrScanner = true }
+    val openQrScanner = rememberQrScannerLauncher { showQrScanner = true }
     val pasteFromClipboard = {
         val link = context.readClipboardText()
         if (link == null) {
@@ -485,7 +487,7 @@ fun HomeScreen(
         }
     }
 
-    BoxWithConstraints {
+    BoxWithConstraints(modifier = modifier) {
         val screenWidth = maxWidth
         val twoPane = screenWidth >= TwoPaneMinWidth
         Scaffold(
@@ -592,7 +594,7 @@ fun HomeScreen(
         keepDialog = keepQrScannerDialog,
         visible = showQrScanner,
         onVisibleChange = { showQrScanner = it },
-        onLinkScanned = { link ->
+        onScanLink = { link ->
             val trimmed = link.trim()
             if (trimmed.isEmpty()) {
                 Toast.makeText(context, unableToFetchLinkText, Toast.LENGTH_SHORT).show()
@@ -873,7 +875,7 @@ private fun QrScannerDialogHost(
     keepDialog: Boolean,
     visible: Boolean,
     onVisibleChange: (Boolean) -> Unit,
-    onLinkScanned: (String) -> Unit,
+    onScanLink: (String) -> Unit,
 ) {
     if (!keepDialog) return
 
@@ -890,9 +892,9 @@ private fun QrScannerDialogHost(
             exit = fadeOut(animationSpec = tween(durationMillis = QR_SCANNER_TRANSITION_MS)),
         ) {
             QrScannerOverlay(
-                onQrCodeScanned = { link ->
+                onScanQrCode = { link ->
                     onVisibleChange(false)
-                    onLinkScanned(link)
+                    onScanLink(link)
                 },
                 onClose = { onVisibleChange(false) },
             )
@@ -901,7 +903,7 @@ private fun QrScannerDialogHost(
 }
 
 @Composable
-private fun QrScannerPermissionGate(onGranted: () -> Unit): () -> Unit {
+private fun rememberQrScannerLauncher(onGrant: () -> Unit): () -> Unit {
     val context = LocalContext.current
     var promptAccess by remember { mutableStateOf<CameraPermissionAccess?>(null) }
     val accessState = rememberSystemState { cameraPermissionAccess(it) }
@@ -913,7 +915,7 @@ private fun QrScannerPermissionGate(onGranted: () -> Unit): () -> Unit {
         accessState.refresh()
         if (granted) {
             promptAccess = null
-            onGranted()
+            onGrant()
         } else {
             promptAccess = cameraPermissionAccess(context)
         }
@@ -957,7 +959,7 @@ private fun QrScannerPermissionGate(onGranted: () -> Unit): () -> Unit {
 
     return {
         when (access) {
-            CameraPermissionAccess.Granted -> onGranted()
+            CameraPermissionAccess.Granted -> onGrant()
             else -> promptAccess = access
         }
     }
@@ -1945,10 +1947,10 @@ private fun EmptySubscriptionsCard(
 
 @Composable
 private fun AddSubscriptionActionButton(
-    modifier: Modifier = Modifier,
     onPasteFromClipboard: () -> Unit,
     onScanQrCode: () -> Unit,
     onAddManually: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -2032,7 +2034,6 @@ private data class SubscriptionCardActions(
 @Suppress("LongParameterList")
 @Composable
 private fun SubscriptionCard(
-    modifier: Modifier = Modifier,
     subscription: SubscriptionEntity,
     isRefreshing: Boolean,
     refreshFeedback: ActionFeedback?,
@@ -2045,11 +2046,8 @@ private fun SubscriptionCard(
     reorderState: SubscriptionReorderState?,
     focusRequester: FocusRequester,
     actions: SubscriptionCardActions,
+    modifier: Modifier = Modifier,
 ) {
-    val container = LocalPinnableContainer.current
-    val hapticFeedback = LocalHapticFeedback.current
-    val moveUp = stringResource(R.string.home_subscription_move_up)
-    val moveDown = stringResource(R.string.home_subscription_move_down)
     val resources = LocalResources.current
     val locale = resources.configuration.locales[0]
     val metadata = remember(
@@ -2063,30 +2061,6 @@ private fun SubscriptionCard(
         locale,
     ) {
         buildSubscriptionMetadataUiState(subscription, resources)
-    }
-
-    val reorderModifier = if (reorderState != null) {
-        Modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction(moveUp) { reorderState.moveAccessible(subscription.id, -1) },
-                CustomAccessibilityAction(moveDown) { reorderState.moveAccessible(subscription.id, 1) },
-            )
-        }.pointerInput(subscription.id, reorderState) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    reorderState.start(subscription.id, it.y + 6.dp.toPx(), container)
-                },
-                onDragEnd = { reorderState.finish() },
-                onDragCancel = { reorderState.finish(cancelled = true) },
-                onDrag = { change, amount ->
-                    change.consume()
-                    reorderState.drag(amount.y)
-                },
-            )
-        }
-    } else {
-        Modifier
     }
 
     val subscriptionElevation by animateDpAsState(
@@ -2152,8 +2126,7 @@ private fun SubscriptionCard(
                 latencyTest = latencyTest,
                 canCollapse = canCollapse,
                 expanded = expanded,
-                reorderModifier = reorderModifier,
-                reordering = reorderState?.draggingId != null,
+                reorderState = reorderState,
                 canApplyRouting = canApplyRouting,
                 actions = cardActions,
             )
@@ -2444,6 +2417,34 @@ private fun SubscriptionRefreshButton(
 }
 
 @Composable
+private fun subscriptionDragHandleModifier(id: Long, reorderState: SubscriptionReorderState?): Modifier {
+    if (reorderState == null) return Modifier
+    val container = LocalPinnableContainer.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val moveUp = stringResource(R.string.home_subscription_move_up)
+    val moveDown = stringResource(R.string.home_subscription_move_down)
+    return Modifier.semantics {
+        customActions = listOf(
+            CustomAccessibilityAction(moveUp) { reorderState.moveAccessible(id, -1) },
+            CustomAccessibilityAction(moveDown) { reorderState.moveAccessible(id, 1) },
+        )
+    }.pointerInput(id, reorderState) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                reorderState.start(id, it.y + 6.dp.toPx(), container)
+            },
+            onDragEnd = { reorderState.finish() },
+            onDragCancel = { reorderState.finish(cancelled = true) },
+            onDrag = { change, amount ->
+                change.consume()
+                reorderState.drag(amount.y)
+            },
+        )
+    }
+}
+
+@Composable
 private fun SubscriptionHeader(
     subscription: SubscriptionEntity,
     isRefreshing: Boolean,
@@ -2452,11 +2453,12 @@ private fun SubscriptionHeader(
     latencyTest: LatencyTestSettings,
     canCollapse: Boolean,
     expanded: Boolean,
-    reorderModifier: Modifier,
-    reordering: Boolean,
+    reorderState: SubscriptionReorderState?,
     canApplyRouting: Boolean,
     actions: SubscriptionCardActions,
 ) {
+    val reordering = reorderState?.draggingId != null
+    val reorderModifier = subscriptionDragHandleModifier(subscription.id, reorderState)
     var showMenu by remember { mutableStateOf(false) }
     var pendingDescriptionHidden by remember { mutableStateOf<Boolean?>(null) }
     var showPingMethodDialog by remember { mutableStateOf(false) }
@@ -2619,7 +2621,7 @@ private fun SubscriptionHeader(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
                     immediateExit = pendingDescriptionHidden != null,
-                    onDismissed = {
+                    onDismissComplete = {
                         val pending = pendingDescriptionHidden ?: return@AnimatedDropdownMenu
                         pendingDescriptionHidden = null
                         // Start the card animation on the next clean frame after Popup window
@@ -2730,7 +2732,7 @@ private fun SubscriptionHeader(
             testBoth = latencyTest.testBoth,
             onTestBothChange = actions.onShowBothLatencyResultsChange,
             onDismiss = { showPingMethodDialog = false },
-            onSelected = { method ->
+            onSelect = { method ->
                 actions.onDefaultPingMethodSelected(method)
                 showPingMethodDialog = false
             },
@@ -2744,7 +2746,7 @@ private fun PingMethodDialog(
     testBoth: Boolean,
     onTestBothChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onSelected: (PingMethod) -> Unit,
+    onSelect: (PingMethod) -> Unit,
 ) {
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -2762,7 +2764,7 @@ private fun PingMethodDialog(
                         description = stringResource(method.descriptionResource),
                         selected = method == selectedMethod,
                         enabled = !testBoth,
-                        onSelected = { onSelected(method) },
+                        onSelect = { onSelect(method) },
                     )
                 }
                 Row(
@@ -3358,7 +3360,7 @@ private fun EditSubscriptionDialog(
                                 label = updateIntervalLabel(option.intervalHours * 3600),
                             )
                         },
-                        onSelected = { autoUpdateIntervalSeconds = it },
+                        onSelect = { autoUpdateIntervalSeconds = it },
                         onDismissAll = onDismiss,
                     )
                 }
@@ -3626,7 +3628,7 @@ private fun SubscriptionFetchTypeDropdown(
                 description = stringResource(R.string.home_fetch_type_compatibility_description),
             ),
         ),
-        onSelected = onPreferJsonChange,
+        onSelect = onPreferJsonChange,
     )
 }
 
@@ -3647,7 +3649,7 @@ private fun SubscriptionUserAgentSection(
                 description = stringResource(mode.descriptionResource),
             )
         },
-        onSelected = onModeChange,
+        onSelect = onModeChange,
     )
     AnimatedOptionContent(visible = selectedMode == SubscriptionUserAgentMode.CUSTOM) {
         Spacer(modifier = Modifier.height(SettingsFieldSpacing))

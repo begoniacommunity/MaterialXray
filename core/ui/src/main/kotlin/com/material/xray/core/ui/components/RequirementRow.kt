@@ -40,7 +40,7 @@ fun RequirementList(modifier: Modifier = Modifier, content: @Composable ColumnSc
  * for an earlier step.
  */
 @Composable
-fun RequirementRow(title: String, summary: String, done: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
+fun RequirementRow(title: String, summary: String, done: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val actionable = !done && enabled
     ListItem(
         headlineContent = { Text(title) },
@@ -51,7 +51,7 @@ fun RequirementRow(title: String, summary: String, done: Boolean, onClick: () ->
         } else {
             null
         },
-        modifier = Modifier.clickable(enabled = actionable, onClick = onClick).alpha(if (done || enabled) 1f else 0.6f),
+        modifier = modifier.clickable(enabled = actionable, onClick = onClick).alpha(if (done || enabled) 1f else 0.6f),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
     )
 }

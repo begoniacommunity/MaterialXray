@@ -208,7 +208,7 @@ class MainActivity : AppCompatActivity() {
                 navigationState = navigationState,
                 navigator = navigator,
                 pendingSubscriptionLink = pendingSubscriptionLink,
-                onSubscriptionLinkHandled = { pendingSubscriptionLink = null },
+                onConsumeSubscriptionLink = { pendingSubscriptionLink = null },
                 addSubscriptionFocusRequester = addSubscriptionFocusRequester,
             )
             DiagnosticsNotice(

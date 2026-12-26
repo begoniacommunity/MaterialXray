@@ -68,11 +68,12 @@ fun DnsSettingsScreen(
     settings: SettingsSnapshot,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = rememberPinnedTopAppBarScrollBehavior()
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             ScrolledTopAppBar(
@@ -221,7 +222,7 @@ private fun SniffingSection(
                     description = stringResource(option.descriptionResource),
                 )
             },
-            onSelected = onModeChange,
+            onSelect = onModeChange,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
@@ -349,7 +350,7 @@ private fun DnsResolverSection(
                     description = option.description(emptyDescription),
                 )
             },
-            onSelected = { picked ->
+            onSelect = { picked ->
                 customPicked = picked == DnsPreset.Custom
                 if (picked != DnsPreset.Custom) {
                     onServersChange(picked.servers(encryptionWanted && picked.supportsEncryption))

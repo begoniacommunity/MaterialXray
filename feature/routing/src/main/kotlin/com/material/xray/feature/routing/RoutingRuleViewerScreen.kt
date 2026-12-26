@@ -67,8 +67,9 @@ enum class RoutingRuleViewerTargetKind {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoutingRuleViewerScreen(request: RoutingRuleViewerRequest, onBack: () -> Unit) {
+fun RoutingRuleViewerScreen(request: RoutingRuleViewerRequest, onBack: () -> Unit, modifier: Modifier = Modifier) {
     Scaffold(
+        modifier = modifier,
         topBar = {
             TopAppBar(
                 title = { Text(request.name) },

@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,9 +61,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun QrScannerOverlay(
-    onQrCodeScanned: (String) -> Unit,
+    onScanQrCode: (String) -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val currentOnScanQrCode by rememberUpdatedState(onScanQrCode)
     var scanner by remember { mutableStateOf<Camera2QrScanner?>(null) }
     var cameraUnavailable by remember { mutableStateOf(false) }
 
@@ -73,15 +76,15 @@ fun QrScannerOverlay(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         AndroidView(
             factory = { viewContext ->
                 ScannerTextureView(viewContext).also { textureView ->
                     scanner = Camera2QrScanner(
                         context = viewContext.applicationContext,
                         textureView = textureView,
-                        onQrCodeScanned = { result ->
-                            textureView.post { onQrCodeScanned(result) }
+                        onScanQrCode = { result ->
+                            textureView.post { currentOnScanQrCode(result) }
                         },
                         onCameraUnavailable = {
                             textureView.post { cameraUnavailable = true }
@@ -180,7 +183,7 @@ private class ScannerTextureView(context: Context) : TextureView(context) {
 private class Camera2QrScanner(
     private val context: Context,
     private val textureView: ScannerTextureView,
-    private val onQrCodeScanned: (String) -> Unit,
+    private val onScanQrCode: (String) -> Unit,
     private val onCameraUnavailable: () -> Unit,
 ) {
     private val cameraManager = context.getSystemService(CameraManager::class.java)
@@ -453,7 +456,7 @@ private class Camera2QrScanner(
         ) ?: return
         if (stopped.get() || resultDelivered) return
         resultDelivered = true
-        onQrCodeScanned(result)
+        onScanQrCode(result)
     }
 
     private fun releaseCameraHandles() {

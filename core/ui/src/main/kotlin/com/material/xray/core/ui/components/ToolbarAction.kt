@@ -39,8 +39,8 @@ data class ToolbarAction(
 
 /** Keep empty slots as null; each slot transitions only when its visible symbol changes. */
 @Composable
-fun AnimatedToolbarActions(actions: List<ToolbarAction?>) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+fun AnimatedToolbarActions(actions: List<ToolbarAction?>, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         actions.forEachIndexed { index, action ->
             AnimatedToolbarActionSlot(index = index, action = action)
         }

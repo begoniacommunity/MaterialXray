@@ -44,6 +44,7 @@ fun UpdateIntervalDialog(
     options: List<DropdownOption<Int>>,
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
+    modifier: Modifier = Modifier,
     onDismissAll: () -> Unit = onDismiss,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(current) }
@@ -52,6 +53,7 @@ fun UpdateIntervalDialog(
     val requestAlarms = rememberUpdateAlarmPermissionRequest()
     if (showCustom) {
         CustomUpdateIntervalDialog(
+            modifier = modifier,
             current = selected.takeIf { it > 0 } ?: default,
             onDismiss = { showCustom = false },
             onDismissRequest = onDismissAll,
@@ -64,6 +66,7 @@ fun UpdateIntervalDialog(
         return
     }
     AppAlertDialog(
+        modifier = modifier,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_app_update_interval_title)) },
         text = {
@@ -106,7 +109,7 @@ fun UpdateIntervalDropdown(
     label: String,
     current: Int,
     options: List<DropdownOption<Int>>,
-    onSelected: (Int) -> Unit,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onDismissAll: () -> Unit = {},
 ) {
@@ -115,7 +118,7 @@ fun UpdateIntervalDropdown(
         label = label,
         selectedText = updateIntervalLabel(current),
         options = options.map { it.copy(label = updateIntervalLabel(it.value)) } + DropdownOption(-1, stringResource(R.string.update_custom_date)),
-        onSelected = { if (it == -1) showCustom = true else onSelected(it) },
+        onSelect = { if (it == -1) showCustom = true else onSelect(it) },
         modifier = modifier,
     )
     if (showCustom) {
@@ -128,14 +131,14 @@ fun UpdateIntervalDropdown(
             },
             onConfirm = {
                 showCustom = false
-                onSelected(it)
+                onSelect(it)
             },
         )
     }
 }
 
 @Composable
-private fun CustomUpdateIntervalDialog(current: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit, onDismissRequest: () -> Unit) {
+private fun CustomUpdateIntervalDialog(current: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit, onDismissRequest: () -> Unit, modifier: Modifier = Modifier) {
     val pickers = remember { mutableMapOf<String, NumberPicker>() }
     var hours by rememberSaveable { mutableIntStateOf(current / 3600) }
     var minutes by rememberSaveable { mutableIntStateOf(current % 3600 / 60) }
@@ -146,6 +149,7 @@ private fun CustomUpdateIntervalDialog(current: Int, onDismiss: () -> Unit, onCo
     }
     val requestAlarms = rememberUpdateAlarmPermissionRequest()
     AppAlertDialog(
+        modifier = modifier,
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(R.string.update_custom_date)) },
         text = {
@@ -173,9 +177,9 @@ private fun CustomUpdateIntervalDialog(current: Int, onDismiss: () -> Unit, onCo
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DurationPicker(stringResource(R.string.update_hours), hours, 0, UpdateInterval.MAX_SECONDS / 3600, { hours = it }, Modifier.weight(1f), { pickers["hours"] = it })
-                    DurationPicker(stringResource(R.string.update_minutes), minutes, 0, 59, { minutes = it }, Modifier.weight(1f), { pickers["minutes"] = it })
-                    DurationPicker(stringResource(R.string.update_seconds), seconds, 0, 59, { seconds = it }, Modifier.weight(1f), { pickers["seconds"] = it })
+                    DurationPicker(stringResource(R.string.update_hours), hours, 0, UpdateInterval.MAX_SECONDS / 3600, { hours = it }, onBind = { pickers["hours"] = it }, modifier = Modifier.weight(1f))
+                    DurationPicker(stringResource(R.string.update_minutes), minutes, 0, 59, { minutes = it }, onBind = { pickers["minutes"] = it }, modifier = Modifier.weight(1f))
+                    DurationPicker(stringResource(R.string.update_seconds), seconds, 0, 59, { seconds = it }, onBind = { pickers["seconds"] = it }, modifier = Modifier.weight(1f))
                 }
             }
         },
@@ -191,7 +195,7 @@ private fun CustomUpdateIntervalDialog(current: Int, onDismiss: () -> Unit, onCo
 }
 
 @Composable
-private fun DurationPicker(label: String, value: Int, minimum: Int, maximum: Int, onChanged: (Int) -> Unit, modifier: Modifier, onBound: (NumberPicker) -> Unit) {
+private fun DurationPicker(label: String, value: Int, minimum: Int, maximum: Int, onChange: (Int) -> Unit, onBind: (NumberPicker) -> Unit, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -205,11 +209,11 @@ private fun DurationPicker(label: String, value: Int, minimum: Int, maximum: Int
                 }
             },
             update = { picker ->
-                onBound(picker)
+                onBind(picker)
                 picker.contentDescription = label
                 picker.value = value
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) picker.textColor = color
-                picker.setOnValueChangedListener { _, _, newValue -> onChanged(newValue) }
+                picker.setOnValueChangedListener { _, _, newValue -> onChange(newValue) }
             },
         )
     }

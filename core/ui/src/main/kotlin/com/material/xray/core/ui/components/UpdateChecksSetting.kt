@@ -28,11 +28,12 @@ fun UpdateChecksSetting(
     description: String,
     onClick: () -> Unit,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
     val layoutDirection = LocalLayoutDirection.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

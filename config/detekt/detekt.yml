@@ -3,6 +3,13 @@
 config:
   validation: true
 
+Compose:
+  CompositionLocalAllowlist:
+    allowedCompositionLocals: LocalBottomBarVisibility,LocalTopBarTint
+  MultipleEmitters:
+    # Like AlertDialog, this wrapper draws in a separate window.
+    contentEmittersDenylist: AppAlertDialog
+
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']

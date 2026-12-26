@@ -52,7 +52,7 @@ internal fun OtherVpnModeSetting(mode: OtherVpnMode, onModeChange: (OtherVpnMode
                 description = stringResource(option.descriptionResource),
             )
         },
-        onSelected = onModeChange,
+        onSelect = onModeChange,
         modifier = Modifier.padding(horizontal = 16.dp),
     )
 

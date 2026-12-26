@@ -49,17 +49,17 @@ fun AnimatedDropdownMenu(
     onDismissRequest: () -> Unit,
     focusable: Boolean = true,
     immediateExit: Boolean = false,
-    onDismissed: (() -> Unit)? = null,
+    onDismissComplete: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = remember(expanded || !immediateExit) { MutableTransitionState(false) }
     state.targetState = expanded
     if (!state.currentState && !state.targetState) return
 
-    val currentOnDismissed = rememberUpdatedState(onDismissed)
+    val currentOnDismissComplete = rememberUpdatedState(onDismissComplete)
     DisposableEffect(Unit) {
         onDispose {
-            currentOnDismissed.value?.invoke()
+            currentOnDismissComplete.value?.invoke()
         }
     }
 

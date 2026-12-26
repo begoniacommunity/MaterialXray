@@ -39,7 +39,7 @@ fun <T> ReadOnlyDropdownField(
     label: String,
     selectedText: String,
     options: List<DropdownOption<T>>,
-    onSelected: (T) -> Unit,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     supportingAction: (@Composable () -> Unit)? = null,
@@ -101,7 +101,7 @@ fun <T> ReadOnlyDropdownField(
                     },
                     onClick = {
                         expanded = false
-                        onSelected(option.value)
+                        onSelect(option.value)
                     },
                     modifier = if (option.label == selectedText) selectedOptionFocus else Modifier,
                     enabled = option.enabled,

@@ -59,7 +59,7 @@ val FloatingTabFadeHeight = 32.dp
 
 /** FloatingToolbar-style tabs: the selected background and icon grow together with the pager. */
 @Composable
-fun FloatingTabRow(tabs: List<FloatingTab>, pagerState: PagerState, onSelected: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun FloatingTabRow(tabs: List<FloatingTab>, pagerState: PagerState, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val dragging by pagerState.interactionSource.collectIsDraggedAsState()
     var gestureInProgress by remember(pagerState) { mutableStateOf(false) }
     var pendingTargetPage by remember(pagerState) { mutableStateOf<Int?>(null) }
@@ -136,7 +136,7 @@ fun FloatingTabRow(tabs: List<FloatingTab>, pagerState: PagerState, onSelected: 
                         if (index != pagerState.settledPage || pagerState.isScrollInProgress) {
                             pendingTargetPage = index
                         }
-                        onSelected(index)
+                        onSelect(index)
                     },
                 )
             }

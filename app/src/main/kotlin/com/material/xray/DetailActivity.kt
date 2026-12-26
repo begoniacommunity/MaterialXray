@@ -69,7 +69,7 @@ class DetailActivity : AppCompatActivity() {
                         key = activeKey,
                         settings = loadedSettings,
                         onBack = ::finish,
-                        onXrayCoreDisposed = {
+                        onXrayCoreDispose = {
                             appScope.launch { settingsRuntimeManager.refreshXrayCoreVersion() }
                         },
                     )

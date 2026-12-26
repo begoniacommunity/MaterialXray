@@ -139,12 +139,14 @@ fun ScrolledTopAppBar(
     title: String,
     scrollBehavior: TopAppBarScrollBehavior,
     showLogo: Boolean,
+    modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     highlighted: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     ScrolledTopAppBar(
         title = { AppBarTitle(title, showLogo) },
+        modifier = modifier,
         scrollBehavior = scrollBehavior,
         navigationIcon = navigationIcon,
         highlighted = highlighted,
@@ -157,6 +159,7 @@ fun ScrolledTopAppBar(
 fun ScrolledTopAppBar(
     title: @Composable () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
+    modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     highlighted: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
@@ -205,7 +208,7 @@ fun ScrolledTopAppBar(
         title = title,
         // The bar paints its own background in the draw phase instead of letting TopAppBar animate
         // the colour privately, so a rail band reading the same fraction matches it frame for frame.
-        modifier = Modifier.drawBehind { drawRect(lerp(surface, scrolledSurface, fraction())) },
+        modifier = modifier.drawBehind { drawRect(lerp(surface, scrolledSurface, fraction())) },
         navigationIcon = navigationIcon,
         actions = actions,
         expandedHeight = AppTopBarHeight,
@@ -219,8 +222,9 @@ fun ScrolledTopAppBar(
 }
 
 @Composable
-fun AppBarTitle(title: String, showLogo: Boolean) {
+fun AppBarTitle(title: String, showLogo: Boolean, modifier: Modifier = Modifier) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AnimatedVisibility(

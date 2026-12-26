@@ -138,7 +138,7 @@ internal fun ImportAppRoutesDialog(
                     label = stringResource(R.string.apps_import_action_label),
                     selectedText = actionOptions.first { it.value == effectiveAction }.label,
                     options = actionOptions,
-                    onSelected = { action = it },
+                    onSelect = { action = it },
                 )
 
                 if (showServerSelector) {
@@ -147,7 +147,7 @@ internal fun ImportAppRoutesDialog(
                         selectedOption = selectedProxyOption,
                         pickerExpanded = showServerPicker,
                         onOpenPicker = { showServerPicker = true },
-                        onSelected = { selectedProxyKey = it.key },
+                        onSelect = { selectedProxyKey = it.key },
                     )
                 }
 
@@ -200,7 +200,7 @@ internal fun ImportAppRoutesDialog(
             serverOptions = serverOptions,
             selectedKey = selectedProxyOption.key,
             onDismiss = { showServerPicker = false },
-            onSelected = { option ->
+            onSelect = { option ->
                 selectedProxyKey = option.key
                 showServerPicker = false
             },
@@ -241,7 +241,7 @@ private fun ImportProxyServerField(
     selectedOption: AppRouteOption,
     pickerExpanded: Boolean,
     onOpenPicker: () -> Unit,
-    onSelected: (AppRouteOption) -> Unit,
+    onSelect: (AppRouteOption) -> Unit,
 ) {
     val context = LocalContext.current
     val selectedText = selectedOption.title.resolve(context)
@@ -264,7 +264,7 @@ private fun ImportProxyServerField(
             label = stringResource(R.string.apps_import_server_label),
             selectedText = selectedText,
             options = dropdownOptions,
-            onSelected = onSelected,
+            onSelect = onSelect,
         )
     } else {
         ExposedDropdownMenuBox(
@@ -318,7 +318,7 @@ private fun ImportServerPickerDialog(
     serverOptions: List<AppRouteOption>,
     selectedKey: String,
     onDismiss: () -> Unit,
-    onSelected: (AppRouteOption) -> Unit,
+    onSelect: (AppRouteOption) -> Unit,
 ) {
     val context = LocalContext.current
     val query = remember { TextFieldState() }
@@ -340,7 +340,7 @@ private fun ImportServerPickerDialog(
                             title = AppsViewModel.DEFAULT_ROUTE_OPTION.title.resolve(context),
                             description = AppsViewModel.DEFAULT_ROUTE_OPTION.description.resolve(context),
                             selected = selectedKey == AppsViewModel.DEFAULT_ROUTE_OPTION.key,
-                            onSelected = { onSelected(AppsViewModel.DEFAULT_ROUTE_OPTION) },
+                            onSelect = { onSelect(AppsViewModel.DEFAULT_ROUTE_OPTION) },
                         )
                     }
                     item(contentType = "divider") {
@@ -351,7 +351,7 @@ private fun ImportServerPickerDialog(
                         query = query,
                         showSearch = true,
                         isSelected = { it.key == selectedKey },
-                        onSelected = onSelected,
+                        onSelect = onSelect,
                     )
                 }
                 ScrollFadeEdges(fadeColor = AlertDialogDefaults.containerColor)
@@ -388,7 +388,7 @@ internal fun LazyListScope.serverRoutePickerItems(
     query: TextFieldState,
     showSearch: Boolean,
     isSelected: (AppRouteOption) -> Boolean,
-    onSelected: (AppRouteOption) -> Unit,
+    onSelect: (AppRouteOption) -> Unit,
 ) {
     if (showSearch) {
         item(key = "serverSearch", contentType = "serverSearch") {
@@ -423,7 +423,7 @@ internal fun LazyListScope.serverRoutePickerItems(
                 title = option.title.resolve(context),
                 description = option.description.resolve(context),
                 selected = isSelected(option),
-                onSelected = { onSelected(option) },
+                onSelect = { onSelect(option) },
             )
         }
     }
@@ -451,14 +451,14 @@ internal fun ExportAppRoutesDialog(
                     description = pluralStringResource(R.plurals.apps_export_app_count, proxiedCount, proxiedCount),
                     selected = selectedCategory == AppClipboardExportCategory.Proxied,
                     enabled = proxiedCount > 0,
-                    onSelected = { selectedCategory = AppClipboardExportCategory.Proxied },
+                    onSelect = { selectedCategory = AppClipboardExportCategory.Proxied },
                 )
                 SelectableOptionRow(
                     title = stringResource(R.string.apps_export_not_proxied_title),
                     description = pluralStringResource(R.plurals.apps_export_app_count, notProxiedCount, notProxiedCount),
                     selected = selectedCategory == AppClipboardExportCategory.NotProxied,
                     enabled = notProxiedCount > 0,
-                    onSelected = { selectedCategory = AppClipboardExportCategory.NotProxied },
+                    onSelect = { selectedCategory = AppClipboardExportCategory.NotProxied },
                 )
             }
         },

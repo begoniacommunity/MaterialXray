@@ -56,7 +56,7 @@ internal fun appEntryProvider(
     settings: State<SettingsSnapshot>,
     routingSearchRevision: State<Int>,
     pendingSubscriptionLink: State<String?>,
-    onSubscriptionLinkHandled: State<() -> Unit>,
+    onConsumeSubscriptionLink: State<() -> Unit>,
     addSubscriptionFocusRequester: FocusRequester,
 ): (NavKey) -> NavEntry<NavKey> = entryProvider {
     entry<HomeKey> {
@@ -64,7 +64,7 @@ internal fun appEntryProvider(
             showTitleBarLogo = settings.value.showTitleBarLogo,
             floatingConnectButton = settings.value.floatingConnectButton,
             pendingSubscriptionLink = pendingSubscriptionLink.value,
-            onSubscriptionLinkHandled = { onSubscriptionLinkHandled.value() },
+            onConsumeSubscriptionLink = { onConsumeSubscriptionLink.value() },
             onOpenServerConfig = { serverId, name ->
                 openDetail.value(ConfigViewerKey(ConfigViewerTarget.Server(serverId, name)))
             },
@@ -105,7 +105,7 @@ internal fun appEntryProvider(
             key = key,
             settings = settings.value,
             onBack = navigator::closeDetail,
-            onXrayCoreDisposed = settingsViewModel::refreshXrayCoreVersion,
+            onXrayCoreDispose = settingsViewModel::refreshXrayCoreVersion,
         )
     }
     entry<ConfigViewerKey> { key ->
@@ -124,7 +124,7 @@ internal fun DetailKeyContent(
     key: DetailKey,
     settings: SettingsSnapshot,
     onBack: () -> Unit,
-    onXrayCoreDisposed: () -> Unit = {},
+    onXrayCoreDispose: () -> Unit = {},
 ) {
     when (key) {
         DnsSettingsKey -> {
@@ -136,8 +136,8 @@ internal fun DetailKeyContent(
         }
 
         XrayCoreSettingsKey -> {
-            DisposableEffect(onXrayCoreDisposed) {
-                onDispose(onXrayCoreDisposed)
+            DisposableEffect(onXrayCoreDispose) {
+                onDispose(onXrayCoreDispose)
             }
             xrayCoreSettingsPage.content(settings.useRootService, onBack)
         }
