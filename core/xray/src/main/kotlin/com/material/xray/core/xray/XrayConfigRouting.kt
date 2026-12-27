@@ -3,6 +3,7 @@ package com.material.xray.core.xray
 import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.SubscriptionRouting
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.isIpv4DnsServerLiteral
 import com.material.xray.core.model.isIpv6DnsServerLiteral
 import com.material.xray.core.model.resolveDnsServersForIpv6
@@ -177,6 +178,8 @@ internal fun buildRouting(
     domainStrategy: String = SubscriptionRouting.DEFAULT_DOMAIN_STRATEGY,
     domainMatcher: String? = null,
     defaultRouteTarget: XrayRouteTarget = XrayRouteTarget.Outbound("proxy"),
+    proxyRouteTarget: XrayRouteTarget = defaultRouteTarget,
+    fallbackOutbound: XrayOutbound = XrayOutbound.Proxy,
     allowIpv6: Boolean = false,
     dataInboundTags: List<String> = listOf(TUN_INBOUND_TAG),
     manageDns: Boolean = true,
@@ -251,7 +254,17 @@ internal fun buildRouting(
                 }
             }
             appProxyRoutes.filter { it.applyRoutingRules }.forEach { route ->
-                val target = if (route.outboundTag == "proxy") defaultRouteTarget else XrayRouteTarget.Outbound(route.outboundTag)
+                val target = when {
+                    route.inheritDefaultFallback -> when (fallbackOutbound) {
+                        XrayOutbound.Proxy -> if (route.outboundTag == "proxy") proxyRouteTarget else XrayRouteTarget.Outbound(route.outboundTag)
+                        XrayOutbound.Direct -> XrayRouteTarget.Outbound("direct")
+                        XrayOutbound.Block -> XrayRouteTarget.Outbound("block")
+                    }
+
+                    route.outboundTag == "proxy" -> proxyRouteTarget
+
+                    else -> XrayRouteTarget.Outbound(route.outboundTag)
+                }
                 add(appProxyRoutingRule(matchers.getValue(route), target))
             }
         },

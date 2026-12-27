@@ -170,7 +170,7 @@ class ConnectionManager(
                         includeProxyRoutes = managesSystemRouting,
                         includeTunRoutes = managesSystemRouting,
                         includeDefaultSelectedRoute = rootBackend != RootConnectionBackend.Tproxy ||
-                            !runtimeSettings.usesProxyAsRoutingDefault(),
+                            !runtimeSettings.usesProxyAsRoutingDefault(xrayServer),
                         defaultProxyServer = xrayServer,
                         allowIpv6 = runtimeSettings.allowIpv6,
                     )
@@ -344,7 +344,8 @@ class ConnectionManager(
     }
 
     private fun hasConfiguredAppRouting(plan: AppRoutingPlan): Boolean = plan.proxyRoutes.isNotEmpty() ||
-        plan.directUids.isNotEmpty()
+        plan.directUids.isNotEmpty() ||
+        plan.blockedUids.isNotEmpty()
 
     private suspend fun prepareRuntime(
         strategy: XrayRuntimeStrategy,
@@ -465,6 +466,7 @@ class ConnectionManager(
             otherVpnNetId = environment.otherVpnDns()?.netId ?: 0,
             profileIds = appRoutingPlan.routeProfileIds,
             bypassUids = runtimeBypassUids(appRoutingPlan.directUids),
+            blockedUids = appRoutingPlan.blockedUids - environment.appUid,
         )
         val pid = rootDnsProxy.start(inactivePolicy)
         if (pid <= 0) {
@@ -727,7 +729,8 @@ class ConnectionManager(
             LogSource.APP,
             "App routing: ${appRoutingPlan.proxyRoutes.sumOf { route ->
                 appRoutingPlan.tunRoutes.firstOrNull { it.index == route.routeIndex }?.uids?.size ?: 0
-            }} apps assigned to ${appRoutingPlan.proxyRoutes.size} proxy route(s), ${appRoutingPlan.directUids.size} apps direct",
+            }} apps assigned to ${appRoutingPlan.proxyRoutes.size} proxy route(s), " +
+                "${appRoutingPlan.directUids.size} apps direct, ${appRoutingPlan.blockedUids.size} apps blocked",
         )
     }
 
@@ -1028,6 +1031,7 @@ class ConnectionManager(
                         cleanExistingState = !rootRoutingKnownCleanForConnect,
                         fakeDnsIpv4Pool = fakeDnsIpv4Pool,
                         fakeDnsIpv6Pool = fakeDnsIpv6Pool,
+                        blockedUids = appRoutingPlan.blockedUids - environment.appUid,
                     )
                 },
             ),
@@ -1403,6 +1407,7 @@ class ConnectionManager(
                 com.material.xray.core.connection.routing.TproxyTrafficGroup(group, emptySet(), isBase = index == 0)
             },
             bypassUids = runtimeBypassUids(appRoutingPlan.directUids),
+            blockedUids = appRoutingPlan.blockedUids - environment.appUid,
             routeProfileIds = appRoutingPlan.routeProfileIds,
         )
         val result = tproxyGateway.installGuard(plan)

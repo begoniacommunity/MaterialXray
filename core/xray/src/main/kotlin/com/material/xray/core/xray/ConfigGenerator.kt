@@ -21,6 +21,8 @@ import kotlinx.serialization.json.put
 class ConfigGenerator {
     private val json = Json
 
+    fun rawConfigDefaultOutbound(rawJson: String): XrayOutbound? = RawConfigTunInjector(json).rawConfigDefaultOutbound(rawJson)
+
     fun generate(
         server: ServerConfig,
         tunName: String = "xray0",
@@ -158,6 +160,7 @@ class ConfigGenerator {
                     syntheticDnsAddress = syntheticDnsAddress,
                     domainStrategy = routingDomainStrategy,
                     domainMatcher = routingDomainMatcher,
+                    fallbackOutbound = routingFallbackOutbound ?: defaultOutbound,
                     allowIpv6 = allowIpv6,
                     dataInboundTags = dataInboundTags,
                     otherVpnDns = otherVpnDns,

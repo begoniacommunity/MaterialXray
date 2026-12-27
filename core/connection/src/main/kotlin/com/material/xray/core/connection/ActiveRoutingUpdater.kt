@@ -87,6 +87,7 @@ interface TunRoutingGateway {
         cleanExistingState: Boolean = true,
         fakeDnsIpv4Pool: String? = null,
         fakeDnsIpv6Pool: String? = null,
+        blockedUids: Set<Int> = emptySet(),
     ): TunManager.RoutingResult
 
     suspend fun replacePhysicalBypassRoute(
@@ -155,6 +156,7 @@ class TunManagerRoutingGateway(
         cleanExistingState: Boolean,
         fakeDnsIpv4Pool: String?,
         fakeDnsIpv6Pool: String?,
+        blockedUids: Set<Int>,
     ): TunManager.RoutingResult = tunManager.applyRouting(
         tunName = tunName,
         fwmark = fwmark,
@@ -171,6 +173,7 @@ class TunManagerRoutingGateway(
         cleanExistingState = cleanExistingState,
         fakeDnsIpv4Pool = fakeDnsIpv4Pool,
         fakeDnsIpv6Pool = fakeDnsIpv6Pool,
+        blockedUids = blockedUids,
     )
 
     override suspend fun replacePhysicalBypassRoute(
@@ -294,6 +297,7 @@ class ActiveRoutingUpdater(
                         bypassLan = bypassLan,
                         fakeDnsIpv4Pool = fakeDnsIpv4Pool,
                         fakeDnsIpv6Pool = fakeDnsIpv6Pool,
+                        blockedUids = appRoutingPlan.blockedUids - appUidProvider(),
                     )
                 },
             ),
@@ -316,6 +320,7 @@ class ActiveRoutingUpdater(
                     otherVpnNetId = 0,
                     profileIds = appRoutingPlan.routeProfileIds,
                     bypassUids = runtimeBypassUids(appRoutingPlan.directUids),
+                    blockedUids = appRoutingPlan.blockedUids - appUidProvider(),
                 ),
             )
             if (!updatedDns) {

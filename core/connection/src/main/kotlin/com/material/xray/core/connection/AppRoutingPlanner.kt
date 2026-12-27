@@ -11,12 +11,14 @@ import com.material.xray.core.database.entity.AppRouteMode
 import com.material.xray.core.database.entity.routeAssignment
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.appKey
+import com.material.xray.core.model.isApplicationUid
 import com.material.xray.core.model.profileIdForUid
 import com.material.xray.core.xray.AppProxyRoute
 import com.material.xray.core.xray.ServerAddressResolver
 
 data class AppRoutingPlan(
     val directUids: Set<Int>,
+    val blockedUids: Set<Int> = emptySet(),
     val proxyRoutes: List<AppProxyRoute>,
     val tunRoutes: List<TunManager.AppTunRoute>,
     val proxyServerIds: List<Long>,
@@ -56,16 +58,15 @@ class AppRoutingPlanner(
         val assignmentsWithUid = assignments.mapNotNull { assignment ->
             val currentUid = installedAppsByKey[appKey(assignment.profileId, assignment.packageName)]?.uid
             val uid = currentUid?.takeIf { it > 0 } ?: assignment.uid
-            if (uid > 0) RoutedAppAssignment(assignment.routeAssignment(), uid) else null
+            if (isApplicationUid(uid)) RoutedAppAssignment(assignment.routeAssignment(), uid) else null
         }
         val assignmentUids = assignmentsWithUid
             .map { it.uid }
-            .filter { it > 0 }
             .toSet()
         val autoBypassUids = if (bypassCaptivePortal()) {
             appSnapshot.captivePortalLoginUids
                 .asSequence()
-                .filter { it > 0 && it !in assignmentUids }
+                .filter { isApplicationUid(it) && it !in assignmentUids }
                 .toSet()
         } else {
             emptySet()
@@ -73,9 +74,10 @@ class AppRoutingPlanner(
         val routeProfileIds = (appSnapshot.profileIds + (assignmentUids + autoBypassUids).map(::profileIdForUid)).ifEmpty { setOf(0) }
 
         val directUids = assignmentsWithUid.directUids() + autoBypassUids
+        val blockedUids = assignmentsWithUid.blockedUids()
 
         if (!includeTunRoutes) {
-            return emptyPlan(directUids, routeProfileIds)
+            return emptyPlan(directUids, blockedUids, routeProfileIds)
         }
 
         val defaultProxyUids = assignmentsWithUid
@@ -91,11 +93,12 @@ class AppRoutingPlanner(
         val proxyAssignments = assignmentsWithUid.proxyAssignments()
 
         if (defaultProxyUids.isEmpty() && alwaysProxiedUids.isEmpty() && proxyAssignments.isEmpty()) {
-            return emptyPlan(directUids, routeProfileIds)
+            return emptyPlan(directUids, blockedUids, routeProfileIds)
         }
 
         return buildProxyRoutingPlan(
             directUids = directUids,
+            blockedUids = blockedUids,
             routeProfileIds = routeProfileIds,
             baseRouteTable = baseRouteTable,
             includeProxyRoutes = includeProxyRoutes,
@@ -110,6 +113,7 @@ class AppRoutingPlanner(
 
     private suspend fun buildProxyRoutingPlan(
         directUids: Set<Int>,
+        blockedUids: Set<Int>,
         routeProfileIds: Set<Int>,
         baseRouteTable: Int,
         includeProxyRoutes: Boolean,
@@ -117,7 +121,7 @@ class AppRoutingPlanner(
         defaultProxyServer: ServerConfig?,
         defaultProxyUids: Set<Int>,
         alwaysProxiedUids: Set<Int>,
-        proxyAssignments: Map<Pair<Long, Boolean>, List<RoutedAppAssignment>>,
+        proxyAssignments: Map<ServerProxyRouteKey, List<RoutedAppAssignment>>,
         allowIpv6: Boolean,
     ): AppRoutingPlan {
         val routeBuilder = AppProxyRouteBuilder(baseRouteTable)
@@ -135,7 +139,7 @@ class AppRoutingPlanner(
                 routeCapReached = true
                 break
             }
-            addServerProxyRoute(routeBuilder, serverRoute.first, serverRoute.second, assignments, includeProxyRoutes, allowIpv6)
+            addServerProxyRoute(routeBuilder, serverRoute, assignments, includeProxyRoutes, allowIpv6)
         }
         if (routeCapReached) {
             log.append(
@@ -146,6 +150,7 @@ class AppRoutingPlanner(
 
         return AppRoutingPlan(
             directUids = directUids,
+            blockedUids = blockedUids,
             proxyRoutes = routeBuilder.proxyRoutes,
             tunRoutes = routeBuilder.tunRoutes,
             proxyServerIds = routeBuilder.proxyServerIds,
@@ -202,15 +207,20 @@ class AppRoutingPlanner(
 
     private suspend fun addServerProxyRoute(
         routeBuilder: AppProxyRouteBuilder,
-        serverId: Long,
-        alwaysProxied: Boolean,
+        key: ServerProxyRouteKey,
         assignments: List<RoutedAppAssignment>,
         includeProxyRoutes: Boolean,
         allowIpv6: Boolean,
     ) {
+        val serverId = key.serverId
         val uids = assignments.map { it.uid }.filter { it > 0 }.toSet()
         if (uids.isEmpty()) return
-        val routeIndex = routeBuilder.addTunRoute(if (alwaysProxied) -serverId else serverId, uids)
+        val routeKey = when {
+            key.alwaysProxied -> -serverId
+            key.inheritDefaultFallback -> DEFAULT_OUTBOUND_SERVER_ROUTE_OFFSET + serverId
+            else -> serverId
+        }
+        val routeIndex = routeBuilder.addTunRoute(routeKey, uids)
 
         if (!includeProxyRoutes) return
 
@@ -232,8 +242,7 @@ class AppRoutingPlanner(
         }
 
         routeBuilder.proxyRoutes += buildServerProxyRoute(
-            serverId = serverId,
-            alwaysProxied = alwaysProxied,
+            key = key,
             routeIndex = routeIndex,
             parsedServer = parsedServerResult.getOrThrow(),
             allowIpv6 = allowIpv6,
@@ -241,8 +250,7 @@ class AppRoutingPlanner(
     }
 
     private suspend fun buildServerProxyRoute(
-        serverId: Long,
-        alwaysProxied: Boolean,
+        key: ServerProxyRouteKey,
         routeIndex: Int,
         parsedServer: ServerConfig,
         allowIpv6: Boolean,
@@ -253,18 +261,36 @@ class AppRoutingPlanner(
             error("Could not resolve $unresolvedHost for app route ${parsedServer.name}")
         }
         val routedServer = resolvedServer.server
+        val serverId = key.serverId
+
+        val inboundTag = when {
+            key.alwaysProxied -> "app-in-forced-$serverId"
+            key.inheritDefaultFallback -> "app-in-default-$serverId"
+            else -> "app-in-$serverId"
+        }
+        val outboundTag = when {
+            key.alwaysProxied -> "app-proxy-forced-$serverId"
+            key.inheritDefaultFallback -> "app-proxy-default-$serverId"
+            else -> "app-proxy-$serverId"
+        }
 
         return AppProxyRoute(
-            inboundTag = if (alwaysProxied) "app-in-forced-$serverId" else "app-in-$serverId",
+            inboundTag = inboundTag,
             routeIndex = routeIndex,
-            outboundTag = if (alwaysProxied) "app-proxy-forced-$serverId" else "app-proxy-$serverId",
+            outboundTag = outboundTag,
             server = routedServer,
-            applyRoutingRules = !alwaysProxied,
+            applyRoutingRules = !key.alwaysProxied,
+            inheritDefaultFallback = key.inheritDefaultFallback && !key.alwaysProxied,
         )
     }
 
-    private fun emptyPlan(directUids: Set<Int>, routeProfileIds: Set<Int>): AppRoutingPlan = AppRoutingPlan(
+    private fun emptyPlan(
+        directUids: Set<Int>,
+        blockedUids: Set<Int>,
+        routeProfileIds: Set<Int>,
+    ): AppRoutingPlan = AppRoutingPlan(
         directUids = directUids,
+        blockedUids = blockedUids,
         proxyRoutes = emptyList(),
         tunRoutes = emptyList(),
         proxyServerIds = emptyList(),
@@ -278,11 +304,31 @@ class AppRoutingPlanner(
         .filter { it > 0 }
         .toSet()
 
-    private fun List<RoutedAppAssignment>.proxyAssignments(): Map<Pair<Long, Boolean>, List<RoutedAppAssignment>> = filter {
-        it.uid > 0 && it.route.mode == AppRouteMode.Server && it.route.serverId != null
+    private fun List<RoutedAppAssignment>.blockedUids(): Set<Int> = filter {
+        it.route.mode == AppRouteMode.Block
     }
-        .groupBy { requireNotNull(it.route.serverId) to it.route.alwaysProxied }
-        .toSortedMap(compareBy<Pair<Long, Boolean>> { it.first }.thenBy { it.second })
+        .map { it.uid }
+        .filter { it > 0 }
+        .toSet()
+
+    private fun List<RoutedAppAssignment>.proxyAssignments(): Map<ServerProxyRouteKey, List<RoutedAppAssignment>> = filter {
+        it.uid > 0 &&
+            it.route.serverId != null &&
+            (it.route.mode == AppRouteMode.Server || it.route.mode == AppRouteMode.DefaultOutbound)
+    }
+        .groupBy { assignment ->
+            val inheritDefault = assignment.route.mode == AppRouteMode.DefaultOutbound
+            ServerProxyRouteKey(
+                serverId = requireNotNull(assignment.route.serverId),
+                alwaysProxied = !inheritDefault && assignment.route.alwaysProxied,
+                inheritDefaultFallback = inheritDefault,
+            )
+        }
+        .toSortedMap(
+            compareBy<ServerProxyRouteKey> { it.serverId }
+                .thenBy { it.inheritDefaultFallback }
+                .thenBy { it.alwaysProxied },
+        )
 
     private class AppProxyRouteBuilder(
         private val baseRouteTable: Int,
@@ -319,10 +365,17 @@ class AppRoutingPlanner(
         val uid: Int,
     )
 
+    private data class ServerProxyRouteKey(
+        val serverId: Long,
+        val alwaysProxied: Boolean,
+        val inheritDefaultFallback: Boolean,
+    )
+
     companion object {
         private const val MAX_APP_PROXY_ROUTES = 64
         private const val DEFAULT_SELECTED_CONFIG_ROUTE_ID = Long.MIN_VALUE
         private const val ALWAYS_PROXIED_ROUTE_ID = Long.MIN_VALUE + 1
+        internal const val DEFAULT_OUTBOUND_SERVER_ROUTE_OFFSET = 1L shl 61
         private const val DEFAULT_SELECTED_CONFIG_INBOUND_TAG = "app-in-default-selected"
         private const val ALWAYS_PROXIED_INBOUND_TAG = "app-in-always-proxied"
         private const val DEFAULT_SELECTED_CONFIG_OUTBOUND_TAG = "proxy"

@@ -95,10 +95,13 @@ typedef struct {
     size_t profile_count;
     uint32_t *bypass_uids;
     size_t bypass_count;
+    uint32_t *block_uids;
+    size_t block_count;
 } policy_t;
 
 typedef struct {
     int is_proxied;
+    int is_blocked;
     uint16_t port;
     int ipv6;
     uint32_t other_vpn_netid;
@@ -314,6 +317,7 @@ static int cmp_u32(const void *a, const void *b) {
 static void free_policy(policy_t *p) {
     free(p->profiles);
     free(p->bypass_uids);
+    free(p->block_uids);
     memset(p, 0, sizeof(*p));
 }
 
@@ -340,6 +344,7 @@ static int load_policy_from_file(const char *path) {
     memset(&next, 0, sizeof(next));
     size_t prof_cap = 0;
     size_t bypass_cap = 0;
+    size_t block_cap = 0;
     char line[256];
     int ok = 1;
 
@@ -380,6 +385,11 @@ static int load_policy_from_file(const char *path) {
                 ok = 0;
                 break;
             }
+        } else if (strcmp(key, "block") == 0) {
+            if (append_u32(&next.block_uids, &next.block_count, &block_cap, (uint32_t) parsed) < 0) {
+                ok = 0;
+                break;
+            }
         }
     }
     fclose(f);
@@ -394,6 +404,9 @@ static int load_policy_from_file(const char *path) {
     }
     if (next.bypass_count > 1) {
         qsort(next.bypass_uids, next.bypass_count, sizeof(uint32_t), cmp_u32);
+    }
+    if (next.block_count > 1) {
+        qsort(next.block_uids, next.block_count, sizeof(uint32_t), cmp_u32);
     }
 
     pthread_rwlock_wrlock(&g_policy_lock);
@@ -412,20 +425,26 @@ static conn_policy_t snapshot_policy_for_uid(uint32_t uid) {
     snap.other_vpn_netid = g_policy.other_vpn_netid;
 
     int proxied = 0;
-    if (g_policy.active && g_policy.port > 0 && uid != g_policy.app_uid) {
+    int blocked = 0;
+    if (uid != g_policy.app_uid) {
         uint32_t app_id = uid % PER_USER_RANGE;
         uint32_t profile_id = uid / PER_USER_RANGE;
         if (app_id >= APP_ID_MIN && app_id <= APP_ID_MAX) {
             int in_profile = g_policy.profile_count > 0 &&
                 bsearch(&profile_id, g_policy.profiles, g_policy.profile_count, sizeof(uint32_t), cmp_u32) != NULL;
             if (in_profile) {
-                int bypassed = g_policy.bypass_count > 0 &&
-                    bsearch(&uid, g_policy.bypass_uids, g_policy.bypass_count, sizeof(uint32_t), cmp_u32) != NULL;
-                if (!bypassed) proxied = 1;
+                blocked = g_policy.block_count > 0 &&
+                    bsearch(&uid, g_policy.block_uids, g_policy.block_count, sizeof(uint32_t), cmp_u32) != NULL;
+                if (!blocked && g_policy.active) {
+                    int bypassed = g_policy.bypass_count > 0 &&
+                        bsearch(&uid, g_policy.bypass_uids, g_policy.bypass_count, sizeof(uint32_t), cmp_u32) != NULL;
+                    if (!bypassed && g_policy.port > 0) proxied = 1;
+                }
             }
         }
     }
     snap.is_proxied = proxied;
+    snap.is_blocked = blocked;
     pthread_rwlock_unlock(&g_policy_lock);
     return snap;
 }
@@ -1248,6 +1267,9 @@ static void handle_client(int client_fd) {
     }
 
     conn_policy_t policy = snapshot_policy_for_uid((uint32_t) cred.uid);
+    if (policy.is_blocked) {
+        return;
+    }
     if (!policy.is_proxied) {
         splice_to_real_netd(client_fd, &cred, 1, NULL, 0);
         return;

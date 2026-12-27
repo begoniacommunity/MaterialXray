@@ -11,6 +11,7 @@ class AppRouteAssignmentTest {
     fun routeAssignmentParsesPersistedModes() {
         assertEquals(AppRouteAssignment(AppRouteMode.Bypass), entity(excluded = true).routeAssignment())
         assertEquals(AppRouteAssignment(AppRouteMode.Direct), entity(routeMode = "direct").routeAssignment())
+        assertEquals(AppRouteAssignment(AppRouteMode.Block), entity(routeMode = "block").routeAssignment())
         assertEquals(
             AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = true),
             entity(routeMode = "always_proxied").routeAssignment(),
@@ -22,6 +23,10 @@ class AppRouteAssignmentTest {
         assertEquals(
             AppRouteAssignment(AppRouteMode.DefaultOutbound),
             entity(routeMode = "default_outbound").routeAssignment(),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.DefaultOutbound, 42),
+            entity(serverId = 42, routeMode = "default_outbound").routeAssignment(),
         )
         assertEquals(AppRouteAssignment(AppRouteMode.Server, 42), entity(serverId = 42).routeAssignment())
         assertEquals(
@@ -52,6 +57,20 @@ class AppRouteAssignmentTest {
         assertNull(bypass.serverId)
         assertEquals("bypass", bypass.routeMode)
         assertFalse(bypass.manual)
+
+        val block = AppRouteAssignment(AppRouteMode.Block, serverId = 42, alwaysProxied = true)
+            .toAppBypassEntity(packageName = "pkg", profileId = 0, uid = 123, manual = true)
+        assertFalse(block.excluded)
+        assertNull(block.serverId)
+        assertEquals("block", block.routeMode)
+        assertFalse(block.alwaysProxied)
+
+        val defaultWithServer = AppRouteAssignment(AppRouteMode.DefaultOutbound, serverId = 42, alwaysProxied = true)
+            .toAppBypassEntity(packageName = "pkg", profileId = 0, uid = 123, manual = true)
+        assertFalse(defaultWithServer.excluded)
+        assertEquals(42L, defaultWithServer.serverId)
+        assertEquals("default_outbound", defaultWithServer.routeMode)
+        assertFalse(defaultWithServer.alwaysProxied)
     }
 
     private fun entity(

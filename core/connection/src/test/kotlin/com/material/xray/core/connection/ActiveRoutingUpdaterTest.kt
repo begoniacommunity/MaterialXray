@@ -213,6 +213,7 @@ class ActiveRoutingUpdaterTest {
             cleanExistingState: Boolean,
             fakeDnsIpv4Pool: String?,
             fakeDnsIpv6Pool: String?,
+            blockedUids: Set<Int>,
         ): TunManager.RoutingResult {
             applyRoutingCalls += 1
             lastAllowIpv6 = allowIpv6

@@ -866,6 +866,70 @@ class RawConfigTunInjectorTest {
         assertEquals("vless.example", overrideVless.getValue("settings").jsonObject.getValue("address").jsonPrimitive.content)
     }
 
+    @Test
+    fun `split-tunnel raw catch-all direct keeps Proxy apps on proxy and Default specific-server fallback on direct`() {
+        val result = injector.inject(
+            rawJson = """
+                {
+                  "outbounds": [{"tag":"proxy","protocol":"vless","settings":{}}],
+                  "routing": {"rules": [
+                    {"domain":["domain:proxied.example"],"outboundTag":"proxy"},
+                    {"network":"tcp,udp","outboundTag":"direct"}
+                  ]}
+                }
+            """.trimIndent(),
+            tunName = "xray0",
+            fwmark = 1,
+            dnsServers = "",
+            domesticDnsServers = "",
+            logLevel = XrayLogLevel.Error,
+            defaultOutbound = XrayOutbound.Proxy,
+            bypassLan = false,
+            routingRules = emptyList(),
+            appProxyRoutes = listOf(
+                AppProxyRoute(
+                    inboundTag = "app-in-default-selected",
+                    routeIndex = 1,
+                    outboundTag = "proxy",
+                    server = server("Default selected"),
+                    applyRoutingRules = true,
+                ),
+                AppProxyRoute(
+                    inboundTag = "app-in-default-7",
+                    routeIndex = 2,
+                    outboundTag = "app-proxy-default-7",
+                    server = server("Server 7"),
+                    applyRoutingRules = true,
+                    inheritDefaultFallback = true,
+                ),
+            ),
+            physicalInterface = null,
+        )
+        val rules = json.parseToJsonElement(result).jsonObject.getValue("routing").jsonObject
+            .getValue("rules").jsonArray.map { it.jsonObject }
+
+        val rawCatchAllIndex = rules.indexOfLast {
+            it["source"] == null && it["domain"] == null && it["network"]?.jsonPrimitive?.content == "tcp,udp"
+        }
+        val proxyAppFallbackIndex = rules.indexOfLast {
+            it.sourceAddresses() == appRouteSourceAddresses(1) && it["domain"] == null
+        }
+        val defaultServerScopedIndex = rules.indexOfFirst {
+            it.sourceAddresses() == appRouteSourceAddresses(2) &&
+                it["domain"]?.jsonArray?.singleOrNull()?.jsonPrimitive?.content == "domain:proxied.example"
+        }
+        val defaultServerFallbackIndex = rules.indexOfLast {
+            it.sourceAddresses() == appRouteSourceAddresses(2) && it["domain"] == null
+        }
+
+        assertTrue(proxyAppFallbackIndex in 0 until rawCatchAllIndex)
+        assertEquals("proxy", rules[proxyAppFallbackIndex].getValue("outboundTag").jsonPrimitive.content)
+        assertTrue(defaultServerScopedIndex in 0 until defaultServerFallbackIndex)
+        assertEquals("app-proxy-default-7", rules[defaultServerScopedIndex].getValue("outboundTag").jsonPrimitive.content)
+        assertTrue(defaultServerFallbackIndex in 0 until rawCatchAllIndex)
+        assertEquals("direct", rules[defaultServerFallbackIndex].getValue("outboundTag").jsonPrimitive.content)
+    }
+
     private fun server(name: String) = ServerConfig(
         protocol = Protocol.VLESS,
         name = name,

@@ -6,6 +6,7 @@ import com.material.xray.core.connection.routing.TproxyTrafficPlan
 import com.material.xray.core.connection.routing.TunManager
 import com.material.xray.core.model.ConnectionProgress
 import com.material.xray.core.model.ProfileRoutingOverrideEngine
+import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.XrayOutbound
@@ -256,7 +257,8 @@ internal class XrayConfigWriter(
         )
         if (
             currentInputs.rootBackend == RootConnectionBackend.Tproxy &&
-            currentInputs.runtimeSettings.usesProxyAsRoutingDefault() != nextRuntimeSettings.usesProxyAsRoutingDefault()
+            currentInputs.runtimeSettings.usesProxyAsRoutingDefault(currentInputs.server) !=
+            nextRuntimeSettings.usesProxyAsRoutingDefault(resolved.server)
         ) {
             log.append(LogSource.APP, "Live routing update requires a restart to change the TPROXY default route")
             return false
@@ -403,7 +405,13 @@ internal data class GeneratedXrayConfig(
     val inbounds: List<XrayInbound>?,
 )
 
-internal fun XrayRuntimeSettings.usesProxyAsRoutingDefault(): Boolean = (routingFallbackOutbound ?: defaultOutbound) == XrayOutbound.Proxy
+internal fun XrayRuntimeSettings.usesProxyAsRoutingDefault(server: ServerConfig? = null): Boolean {
+    val rawConfig = server?.rawConfigJson?.takeIf { server.protocol == Protocol.RAW && it.isNotBlank() }
+    if (rawConfig != null) {
+        ConfigGenerator().rawConfigDefaultOutbound(rawConfig)?.let { return it == XrayOutbound.Proxy }
+    }
+    return (routingFallbackOutbound ?: defaultOutbound) == XrayOutbound.Proxy
+}
 
 private fun List<String>.describeDnsServers(): String = joinToString().ifEmpty { "none" }
 

@@ -117,18 +117,25 @@ internal object BackupImportPlanner {
                     require(route.serverKey != null && servers.any { it.key == route.serverKey }) {
                         "App route ${index + 1} references an unknown server"
                     }
+                } else if (mode == AppRouteMode.DefaultOutbound && route.serverKey != null) {
+                    require(servers.any { it.key == route.serverKey }) {
+                        "App route ${index + 1} references an unknown server"
+                    }
                 } else {
                     require(route.serverKey == null) {
                         "App route ${index + 1} has an unexpected server reference"
                     }
                 }
+                val canAlwaysProxy = mode == AppRouteMode.DefaultSelected ||
+                    mode == AppRouteMode.Server ||
+                    mode == AppRouteMode.AlwaysProxied
                 PlannedBackupAppRoute(
                     packageName = route.packageName,
                     profileId = route.profileId,
                     mode = mode,
                     serverKey = route.serverKey,
                     manual = route.manual,
-                    alwaysProxied = route.alwaysProxied || mode == AppRouteMode.AlwaysProxied,
+                    alwaysProxied = (route.alwaysProxied || mode == AppRouteMode.AlwaysProxied) && canAlwaysProxy,
                 )
             }
         } else {

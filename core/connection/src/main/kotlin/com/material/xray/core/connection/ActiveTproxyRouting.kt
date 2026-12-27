@@ -162,7 +162,8 @@ internal class ActiveTproxyRouting(
                 baseRouteTable = runtimeSettings.routeTable,
                 includeProxyRoutes = false,
                 includeTunRoutes = true,
-                includeDefaultSelectedRoute = !runtimeSettings.usesProxyAsRoutingDefault(),
+                includeDefaultSelectedRoute = tproxyState.groups.any { it.routeKey == Long.MIN_VALUE } ||
+                    !runtimeSettings.usesProxyAsRoutingDefault(),
                 allowIpv6 = runtimeSettings.allowIpv6,
             )
             val plan = gateway.createPlan(
@@ -205,7 +206,8 @@ internal class ActiveTproxyRouting(
             baseRouteTable = runtimeSettings.routeTable,
             includeProxyRoutes = false,
             includeTunRoutes = true,
-            includeDefaultSelectedRoute = !runtimeSettings.usesProxyAsRoutingDefault(),
+            includeDefaultSelectedRoute = tproxyState.groups.any { it.routeKey == Long.MIN_VALUE } ||
+                !runtimeSettings.usesProxyAsRoutingDefault(),
             allowIpv6 = runtimeSettings.allowIpv6,
         )
         if (appRoutingPlan.proxyServerIds != persistedState.appProxyServerIds) return false
@@ -244,6 +246,7 @@ internal class ActiveTproxyRouting(
                     otherVpnNetId = environment.otherVpnDns()?.netId ?: 0,
                     profileIds = appRoutingPlan.routeProfileIds,
                     bypassUids = plan.bypassUids,
+                    blockedUids = plan.blockedUids,
                 ),
             )
             if (!updatedDns) {
@@ -271,7 +274,8 @@ internal class ActiveTproxyRouting(
             baseRouteTable = runtimeSettings.routeTable,
             includeProxyRoutes = false,
             includeTunRoutes = true,
-            includeDefaultSelectedRoute = !runtimeSettings.usesProxyAsRoutingDefault(),
+            includeDefaultSelectedRoute = tproxyState.groups.any { it.routeKey == Long.MIN_VALUE } ||
+                !runtimeSettings.usesProxyAsRoutingDefault(),
             allowIpv6 = runtimeSettings.allowIpv6,
         )
         val bypassUids = if (environment.appUid > 0) {
@@ -289,6 +293,7 @@ internal class ActiveTproxyRouting(
                 otherVpnNetId = environment.otherVpnDns()?.netId ?: 0,
                 profileIds = appRoutingPlan.routeProfileIds,
                 bypassUids = bypassUids,
+                blockedUids = appRoutingPlan.blockedUids - environment.appUid,
             ),
         )
     }

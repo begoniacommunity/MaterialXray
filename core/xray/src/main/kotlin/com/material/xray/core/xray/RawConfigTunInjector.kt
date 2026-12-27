@@ -77,8 +77,14 @@ internal class RawConfigTunInjector(
         val proxyOutbound = normalizedOutbounds.proxy
         val proxyOutboundTag = requireNotNull(proxyOutbound["tag"]?.jsonPrimitive?.contentOrNull)
         val rawRouting = original["routing"] as? JsonObject
-        val defaultRouteTarget = rawRouting.defaultTcpRouteTarget()
+        val rawCatchAllTarget = rawRouting.defaultTcpRouteTarget()
+        val defaultRouteTarget = rawCatchAllTarget
             ?: XrayRouteTarget.Outbound(proxyOutboundTag)
+        val proxyRouteTarget = when (defaultRouteTarget) {
+            is XrayRouteTarget.Balancer -> defaultRouteTarget
+            else -> XrayRouteTarget.Outbound(proxyOutboundTag)
+        }
+        val effectiveFallbackOutbound = rawCatchAllTarget.toFallbackOutbound() ?: defaultOutbound
 
         val appProxyOutbounds = appProxyRoutes.filter { it.outboundTag != "proxy" }.map { route ->
             buildProxyOutbound(route.server, fwmark, physicalInterface, route.outboundTag, allowIpv6)
@@ -144,6 +150,8 @@ internal class RawConfigTunInjector(
                 domainStrategy = routingDomainStrategy,
                 domainMatcher = routingDomainMatcher,
                 defaultRouteTarget = defaultRouteTarget,
+                proxyRouteTarget = proxyRouteTarget,
+                fallbackOutbound = effectiveFallbackOutbound,
                 allowIpv6 = allowIpv6,
                 dataInboundTags = dataInboundTags,
                 manageDns = profileDns == null,
@@ -167,6 +175,11 @@ internal class RawConfigTunInjector(
 
         return json.encodeToString(JsonObject.serializer(), JsonObject(original))
     }
+
+    fun rawConfigDefaultOutbound(rawJson: String): XrayOutbound? = runCatching {
+        val obj = json.parseToJsonElement(rawJson) as? JsonObject ?: return null
+        (obj["routing"] as? JsonObject).defaultTcpRouteTarget().toFallbackOutbound()
+    }.getOrNull()
 
     private fun mergeRouting(
         generated: JsonObject,
@@ -192,10 +205,11 @@ internal class RawConfigTunInjector(
         val fallbackCount = appProxyRoutes.count { it.applyRoutingRules }
         val rawRules = (raw?.get("rules") as? JsonArray).orEmpty().flatMap { rawRule ->
             val original = rawRule as? JsonObject ?: return@flatMap listOf(rawRule to false)
+            val isRoutineDefault = original.isRoutineDefaultRoute()
             val target = original.routeTarget()
             val targetsDefaultProxy = target == XrayRouteTarget.Outbound(proxyOutboundTag) ||
                 (defaultRouteTarget is XrayRouteTarget.Balancer && target == defaultRouteTarget)
-            val scoped = if (targetsDefaultProxy) {
+            val scoped = if (!isRoutineDefault && targetsDefaultProxy) {
                 appProxyRoutes.filter { it.applyRoutingRules && it.outboundTag != "proxy" }.mapNotNull { route ->
                     val matchesInbound = when (val inboundTags = original["inboundTag"]) {
                         null -> true
@@ -219,7 +233,7 @@ internal class RawConfigTunInjector(
             } else {
                 emptyList()
             }
-            (scoped + original).map { it to original.isRoutineDefaultRoute() }
+            (scoped + original).map { it to isRoutineDefault }
         }
         val scopedProxyCount = appProxyRoutes.count { it.applyRoutingRules && it.outboundTag != "proxy" }
         fun expandedCount(rules: List<RoutingRule>): Int = rules.filter { it.enabled }.sumOf { rule ->
@@ -239,9 +253,21 @@ internal class RawConfigTunInjector(
                         JsonPrimitive(effectiveRoutingDomainStrategy(mergedStrategy, fakeDnsEnabled = true)),
                     )
                 }
-                put("rules", JsonArray(generatedRules.take(insertIndex) + profileRules.map { it.first } + generatedRules.drop(insertIndex).dropLast(fallbackCount) + fallbackRules.map { it.first } + generatedRules.takeLast(fallbackCount)))
+                put("rules", JsonArray(generatedRules.take(insertIndex) + profileRules.map { it.first } + generatedRules.drop(insertIndex) + fallbackRules.map { it.first }))
             },
         )
+    }
+
+    private fun XrayRouteTarget?.toFallbackOutbound(): XrayOutbound? = when (this) {
+        null -> null
+
+        XrayRouteTarget.Outbound("direct") -> XrayOutbound.Direct
+
+        XrayRouteTarget.Outbound("block") -> XrayOutbound.Block
+
+        is XrayRouteTarget.Balancer,
+        is XrayRouteTarget.Outbound,
+        -> XrayOutbound.Proxy
     }
 
     private fun normalizeOutbounds(

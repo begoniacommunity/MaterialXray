@@ -2456,6 +2456,8 @@ class XrayService(
         val rootOnlyRouteCount = appRouteAssignments.count { entity ->
             val route = entity.routeAssignment()
             route.mode == AppRouteMode.Server ||
+                route.mode == AppRouteMode.Block ||
+                (route.mode == AppRouteMode.DefaultOutbound && route.serverId != null) ||
                 route.alwaysProxied ||
                 (route.mode == AppRouteMode.DefaultSelected && !defaultIsProxy)
         }

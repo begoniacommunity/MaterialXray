@@ -46,7 +46,10 @@ class RoutingPriorityTest {
         val routing = generatedRules(listOf(rule), 1, listOf(route))
         val profileIndex = routing.indexOfFirst { it["domain"]?.jsonArray?.any { domain -> domain.jsonPrimitive.content == "shared.example" } == true }
         assertEquals(4, routing.take(profileIndex).count { it["domain"]?.jsonArray?.any { domain -> domain.jsonPrimitive.content == "first.example" } == true || it["ip"]?.jsonArray?.any { ip -> ip.jsonPrimitive.content == "192.0.2.1" } == true })
-        assertEquals("app-proxy", routing.last().getValue("outboundTag").jsonPrimitive.content)
+        assertEquals(
+            listOf("app-proxy", "proxy"),
+            routing.takeLast(2).map { it.getValue("outboundTag").jsonPrimitive.content },
+        )
         assertTrue(routing.first().containsKey("port"))
     }
 
