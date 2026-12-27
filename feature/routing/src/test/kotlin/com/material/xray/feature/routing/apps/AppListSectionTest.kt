@@ -5,24 +5,26 @@ import org.junit.Test
 
 class AppListSectionTest {
     @Test
-    fun `always proxied with a server stays in the always proxied group`() {
-        assertEquals(AppListSection.AlwaysProxied, app("Server", AppRouteKind.SERVER, alwaysProxied = true).listSection)
-        assertEquals(AppListSection.AlwaysProxied, app("DefaultServer", AppRouteKind.DEFAULT, alwaysProxied = true).listSection)
+    fun `specific server routes share SpecificServer section while default server proxy stays in Proxy`() {
+        assertEquals(AppListSection.SpecificServer, app("Server", AppRouteKind.SERVER, alwaysProxied = true).listSection)
         assertEquals(AppListSection.SpecificServer, app("Server", AppRouteKind.SERVER).listSection)
+        assertEquals(AppListSection.SpecificServer, app("InheritServer", AppRouteKind.INHERIT_SERVER).listSection)
+        assertEquals(AppListSection.Proxy, app("ProxyDefault", AppRouteKind.DEFAULT, alwaysProxied = true).listSection)
+        assertEquals(AppListSection.Proxy, app("ProxyRules", AppRouteKind.DEFAULT).listSection)
+        assertEquals(AppListSection.Block, app("Blocked", AppRouteKind.BLOCK).listSection)
     }
 
     @Test
     fun `changed groups follow picker order with defaults last`() {
         val apps = listOf(
             app("Default"),
-            app("DefaultServer", AppRouteKind.DEFAULT),
+            app("Block", AppRouteKind.BLOCK),
+            app("Proxy", AppRouteKind.DEFAULT),
             app("Server", AppRouteKind.SERVER),
-            app("Always", AppRouteKind.DEFAULT, alwaysProxied = true),
-            app("Bypass", AppRouteKind.BYPASS),
             app("Direct", AppRouteKind.DIRECT),
         )
         assertEquals(
-            listOf("DefaultServer", "Server", "Always", "Direct", "Bypass", "Default"),
+            listOf("Proxy", "Server", "Direct", "Block", "Default"),
             apps.sortedBy { it.listSection.ordinal }.map { it.name },
         )
     }
@@ -68,7 +70,7 @@ class AppListSectionTest {
 
         assertEquals(listOf("AlphaPersonal", "ZetaPersonal", "AlphaWork", "BetaWork"), apps.map { it.name })
         assertEquals(
-            listOf(AppListGroupKey(AppListSection.NotProxied)),
+            listOf(AppListGroupKey(AppListSection.Direct)),
             apps.groupBy { it.listGroupKey(splitDefaultByProfile = true) }.keys.toList(),
         )
     }

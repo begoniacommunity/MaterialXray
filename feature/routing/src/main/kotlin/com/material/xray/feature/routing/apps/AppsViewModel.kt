@@ -24,7 +24,6 @@ import com.material.xray.core.database.entity.ServerEntity
 import com.material.xray.core.database.entity.SubscriptionEntity
 import com.material.xray.core.database.entity.routeAssignment
 import com.material.xray.core.database.entity.toAppBypassEntity
-import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.RoutingPolicyControl
 import com.material.xray.core.model.SubscriptionAppRouting
 import com.material.xray.core.model.XrayOutbound
@@ -91,9 +90,10 @@ sealed interface AppRouteText {
 
 enum class AppRouteKind {
     INHERIT,
+    INHERIT_SERVER,
     DEFAULT,
     DIRECT,
-    BYPASS,
+    BLOCK,
     SERVER,
 }
 
@@ -162,9 +162,6 @@ class AppsViewModel(
     private val effectiveUseRootService: StateFlow<Boolean> = routeFilterController.effectiveUseRootService
     val alwaysProxiedAvailable: StateFlow<Boolean> = effectiveUseRootService
 
-    val appSpecificServerNoteShown: StateFlow<Boolean> = settingsRepository.appSpecificServerNoteShown
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
-
     private val selectedSubscription: StateFlow<SubscriptionEntity?> = combine(
         settingsRepository.lastServerId,
         serverRepository.observeAll(),
@@ -218,11 +215,9 @@ class AppsViewModel(
 
     val routeOptions: StateFlow<List<AppRouteOption>> = combine(
         serverRepository.observeAll(),
-        settingsRepository.showAdvancedOptions,
         effectiveUseRootService,
-        settingsRepository.rootConnectionBackend,
         effectiveDefaultOutbound,
-    ) { servers, showAdvancedOptions, useRootService, rootConnectionBackend, defaultOutbound ->
+    ) { servers, useRootService, defaultOutbound ->
         val defaultOutboundOption = defaultOutboundRouteOption(defaultOutbound)
         if (!useRootService) {
             return@combine listOf(defaultOutboundOption, DIRECT_ROUTE_OPTION)
@@ -231,7 +226,7 @@ class AppsViewModel(
             add(defaultOutboundOption)
             add(DEFAULT_ROUTE_OPTION)
             add(DIRECT_ROUTE_OPTION)
-            if (showAdvancedOptions && rootConnectionBackend == RootConnectionBackend.Tun) add(BYPASS_ROUTE_OPTION)
+            add(BLOCK_ROUTE_OPTION)
             servers.forEach { server -> add(server.toRouteOption()) }
         }
     }.combine(subscriptionDao.observeAll()) { options, subscriptions ->
@@ -274,13 +269,20 @@ class AppsViewModel(
             .associateBy { requireNotNull(it.serverId) }
         installed.map { app ->
             val assignment = assignmentByApp[app.appKey]
-            val option = app.resolveRouteOption(assignment, defaultOutboundOption, serverOptionsById, useRootService)
+            val option = app.resolveRouteOption(
+                assignment = assignment,
+                defaultOutboundOption = defaultOutboundOption,
+                serverOptionsById = serverOptionsById,
+                useRootService = useRootService,
+            )
+            val alwaysProxied = useRootService &&
+                (option.kind == AppRouteKind.DEFAULT || option.kind == AppRouteKind.SERVER) &&
+                assignment?.routeAssignment()?.alwaysProxied == true
             app.copy(
                 routeKey = option.key,
                 routeKind = option.kind,
-                alwaysProxied = useRootService && assignment?.routeAssignment()?.alwaysProxied == true,
-                customRouted = option.kind != AppRouteKind.INHERIT ||
-                    (useRootService && assignment?.routeAssignment()?.alwaysProxied == true),
+                alwaysProxied = alwaysProxied,
+                customRouted = option.kind != AppRouteKind.INHERIT || alwaysProxied,
                 routeTitle = option.title,
                 routeDescription = option.description,
             )
@@ -415,55 +417,31 @@ class AppsViewModel(
         }
     }
 
-    fun setAppRoute(app: AppItem, option: AppRouteOption) {
+    fun setAppRouteAssignment(app: AppItem, assignment: AppRouteAssignment?) {
         viewModelScope.launch {
             routeWriteMutex.withLock {
-                val current = appBypassDao.getAll().firstOrNull { it.profileId == app.profileId && it.packageName == app.packageName }
-                if (option.kind == AppRouteKind.INHERIT) {
+                val current = appBypassDao.getAll().firstOrNull {
+                    it.profileId == app.profileId && it.packageName == app.packageName
+                }
+                val isImplicitDefault = assignment == null ||
+                    (assignment.mode == AppRouteMode.DefaultOutbound && assignment.serverId == null)
+                if (isImplicitDefault) {
                     if (current != null) {
                         appBypassDao.delete(app.profileId, app.packageName)
                         routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
                     }
                     return@withLock
                 }
-                val latestAlwaysProxied = current?.routeAssignment()?.alwaysProxied ?: app.alwaysProxied
-                val assignment = option.toRouteAssignment()?.copy(
-                    alwaysProxied = latestAlwaysProxied && (option.kind == AppRouteKind.DEFAULT || option.kind == AppRouteKind.SERVER),
-                ) ?: return@withLock
-                appBypassDao.upsert(
-                    assignment.toAppBypassEntity(
-                        packageName = app.packageName,
-                        profileId = app.profileId,
-                        uid = app.uid,
-                        manual = true,
-                    ),
+                val entity = assignment.toAppBypassEntity(
+                    packageName = app.packageName,
+                    profileId = app.profileId,
+                    uid = app.uid,
+                    manual = true,
                 )
-                routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
-            }
-        }
-    }
-
-    fun setAlwaysProxied(app: AppItem, enabled: Boolean) {
-        viewModelScope.launch {
-            routeWriteMutex.withLock {
-                val current = appBypassDao.getAll().firstOrNull { it.profileId == app.profileId && it.packageName == app.packageName }
-                val currentRoute = current?.routeAssignment() ?: AppRouteAssignment(AppRouteMode.DefaultSelected)
-                // Always proxied only means something for a proxied app, so ticking it on another
-                // route proxies the app through the selected server too.
-                val route = when {
-                    currentRoute.mode == AppRouteMode.DefaultSelected || currentRoute.mode == AppRouteMode.Server -> currentRoute
-                    enabled -> AppRouteAssignment(AppRouteMode.DefaultSelected)
-                    else -> return@withLock
+                if (current != entity) {
+                    appBypassDao.upsert(entity)
+                    routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
                 }
-                appBypassDao.upsert(
-                    route.copy(alwaysProxied = enabled).toAppBypassEntity(
-                        packageName = app.packageName,
-                        profileId = app.profileId,
-                        uid = app.uid,
-                        manual = route.mode == AppRouteMode.Server || enabled,
-                    ),
-                )
-                routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
             }
         }
     }
@@ -481,12 +459,6 @@ class AppsViewModel(
     }
 
     internal fun selectRouteFilter(filter: AppRouteFilter) = routeFilterController.select(filter)
-
-    fun setAppSpecificServerNoteShown() {
-        viewModelScope.launch {
-            settingsRepository.setAppSpecificServerNoteShown(true)
-        }
-    }
 
     fun switchToManualRouting() {
         viewModelScope.launch {
@@ -574,36 +546,50 @@ class AppsViewModel(
         useRootService: Boolean,
     ): AppRouteOption {
         if (assignment == null) return defaultOutboundOption
+        val routeAssignment = assignment.routeAssignment()
         if (!useRootService) {
-            return when (assignment.routeAssignment()) {
-                AppRouteAssignment(AppRouteMode.Direct),
-                AppRouteAssignment(AppRouteMode.Bypass),
+            return when (routeAssignment.mode) {
+                AppRouteMode.Direct,
+                AppRouteMode.Bypass,
                 -> DIRECT_ROUTE_OPTION
 
                 else -> defaultOutboundOption
             }
         }
-        return when (val routeAssignment = assignment.routeAssignment()) {
-            AppRouteAssignment(AppRouteMode.Direct) -> DIRECT_ROUTE_OPTION
+        return when (routeAssignment.mode) {
+            AppRouteMode.Direct,
+            AppRouteMode.Bypass,
+            -> DIRECT_ROUTE_OPTION
 
-            AppRouteAssignment(AppRouteMode.Bypass) -> BYPASS_ROUTE_OPTION
+            AppRouteMode.Block -> BLOCK_ROUTE_OPTION
 
-            AppRouteAssignment(AppRouteMode.DefaultOutbound) -> defaultOutboundOption
-
-            AppRouteAssignment(AppRouteMode.DefaultSelected) -> DEFAULT_ROUTE_OPTION
-
-            else -> {
+            AppRouteMode.DefaultOutbound -> {
                 val serverId = routeAssignment.serverId ?: return defaultOutboundOption
-                serverOptionsById[serverId] ?: AppRouteOption(
-                    key = serverRouteKey(serverId),
-                    title = AppRouteText.Resource(R.string.apps_route_missing_server_title),
-                    description = AppRouteText.Resource(R.string.apps_route_missing_server_description),
-                    kind = AppRouteKind.SERVER,
-                    serverId = serverId,
+                val serverOption = serverOptionsById[serverId] ?: missingServerOption(serverId)
+                serverOption.copy(
+                    key = inheritServerRouteKey(serverId),
+                    kind = AppRouteKind.INHERIT_SERVER,
                 )
+            }
+
+            AppRouteMode.DefaultSelected,
+            AppRouteMode.AlwaysProxied,
+            -> DEFAULT_ROUTE_OPTION
+
+            AppRouteMode.Server -> {
+                val serverId = routeAssignment.serverId ?: return defaultOutboundOption
+                serverOptionsById[serverId] ?: missingServerOption(serverId)
             }
         }
     }
+
+    private fun missingServerOption(serverId: Long): AppRouteOption = AppRouteOption(
+        key = serverRouteKey(serverId),
+        title = AppRouteText.Resource(R.string.apps_route_missing_server_title),
+        description = AppRouteText.Resource(R.string.apps_route_missing_server_description),
+        kind = AppRouteKind.SERVER,
+        serverId = serverId,
+    )
 
     private fun ServerEntity.toRouteOption(): AppRouteOption {
         val config = runCatching { serverRepository.parseConfig(this) }.getOrNull()
@@ -636,14 +622,8 @@ class AppsViewModel(
         private const val INHERIT_ROUTE_KEY = "inherit"
         private const val DEFAULT_ROUTE_KEY = "default"
         private const val DIRECT_ROUTE_KEY = "direct"
-        private const val BYPASS_ROUTE_KEY = "bypass"
+        private const val BLOCK_ROUTE_KEY = "block"
 
-        val INHERIT_ROUTE_OPTION = AppRouteOption(
-            key = INHERIT_ROUTE_KEY,
-            title = AppRouteText.Resource(R.string.apps_route_default_outbound_title),
-            description = AppRouteText.Resource(R.string.apps_route_default_outbound_description),
-            kind = AppRouteKind.INHERIT,
-        )
         val DEFAULT_ROUTE_OPTION = AppRouteOption(
             key = DEFAULT_ROUTE_KEY,
             title = AppRouteText.Resource(R.string.apps_route_default_server_title),
@@ -652,15 +632,15 @@ class AppsViewModel(
         )
         val DIRECT_ROUTE_OPTION = AppRouteOption(
             key = DIRECT_ROUTE_KEY,
-            title = AppRouteText.Resource(R.string.apps_route_not_proxied_title),
-            description = AppRouteText.Resource(R.string.apps_route_not_proxied_description),
+            title = AppRouteText.Resource(R.string.apps_route_direct_title),
+            description = AppRouteText.Resource(R.string.apps_route_direct_description),
             kind = AppRouteKind.DIRECT,
         )
-        val BYPASS_ROUTE_OPTION = AppRouteOption(
-            key = BYPASS_ROUTE_KEY,
-            title = AppRouteText.Resource(R.string.apps_route_bypass_tun_title),
-            description = AppRouteText.Resource(R.string.apps_route_bypass_tun_description),
-            kind = AppRouteKind.BYPASS,
+        val BLOCK_ROUTE_OPTION = AppRouteOption(
+            key = BLOCK_ROUTE_KEY,
+            title = AppRouteText.Resource(R.string.apps_route_block_title),
+            description = AppRouteText.Resource(R.string.apps_route_block_description),
+            kind = AppRouteKind.BLOCK,
         )
 
         fun defaultOutboundRouteOption(outbound: XrayOutbound): AppRouteOption = AppRouteOption(
@@ -675,12 +655,6 @@ class AppsViewModel(
 
         fun serverRouteKey(serverId: Long): String = "server:$serverId"
 
-        private fun AppRouteOption.toRouteAssignment(): AppRouteAssignment? = when (kind) {
-            AppRouteKind.INHERIT -> AppRouteAssignment(AppRouteMode.DefaultOutbound)
-            AppRouteKind.DEFAULT -> AppRouteAssignment(AppRouteMode.DefaultSelected)
-            AppRouteKind.DIRECT -> AppRouteAssignment(AppRouteMode.Direct)
-            AppRouteKind.BYPASS -> AppRouteAssignment(AppRouteMode.Bypass)
-            AppRouteKind.SERVER -> serverId?.let { AppRouteAssignment(AppRouteMode.Server, it) }
-        }
+        fun inheritServerRouteKey(serverId: Long): String = "inherit_server:$serverId"
     }
 }

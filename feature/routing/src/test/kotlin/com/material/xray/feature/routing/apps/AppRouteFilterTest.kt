@@ -13,33 +13,31 @@ import org.junit.Test
 class AppRouteFilterTest {
 
     @Test
-    fun `matches covers all route sections across proxy direct and block default outbounds`() {
-        val defaultServerApp = app("DefaultServer", AppRouteKind.DEFAULT)
+    fun `matches covers all route kinds across proxy direct and block default outbounds`() {
+        val proxyApp = app("Proxy", AppRouteKind.DEFAULT)
         val directApp = app("Direct", AppRouteKind.DIRECT)
-        val bypassApp = app("Bypass", AppRouteKind.BYPASS)
+        val blockApp = app("Block", AppRouteKind.BLOCK)
         val inheritApp = app("Inherit", AppRouteKind.INHERIT)
+        val inheritServerApp = app("InheritServer", AppRouteKind.INHERIT_SERVER)
         val serverApp = app("Server", AppRouteKind.SERVER)
-        val alwaysDefaultApp = app("AlwaysDefault", AppRouteKind.DEFAULT, alwaysProxied = true)
-        val alwaysServerApp = app("AlwaysServer", AppRouteKind.SERVER, alwaysProxied = true)
+        val alwaysProxyApp = app("AlwaysProxy", AppRouteKind.DEFAULT, alwaysProxied = true)
         val allApps = listOf(
-            defaultServerApp,
+            proxyApp,
             directApp,
-            bypassApp,
+            blockApp,
             inheritApp,
+            inheritServerApp,
             serverApp,
-            alwaysDefaultApp,
-            alwaysServerApp,
+            alwaysProxyApp,
         )
 
         val expectedWithProxyDefault = mapOf(
             AppRouteFilter.All to allApps,
-            AppRouteFilter.Proxied to listOf(defaultServerApp, inheritApp, serverApp, alwaysDefaultApp, alwaysServerApp),
-            AppRouteFilter.NotProxied to listOf(directApp),
+            AppRouteFilter.Proxy to listOf(proxyApp, inheritApp, inheritServerApp, serverApp, alwaysProxyApp),
+            AppRouteFilter.Direct to listOf(directApp),
+            AppRouteFilter.Block to listOf(blockApp),
             AppRouteFilter.DefaultOutbound to listOf(inheritApp),
-            AppRouteFilter.DefaultServer to listOf(defaultServerApp),
-            AppRouteFilter.AlwaysProxied to listOf(alwaysDefaultApp, alwaysServerApp),
-            AppRouteFilter.SpecificServer to listOf(serverApp),
-            AppRouteFilter.BypassTun to listOf(bypassApp),
+            AppRouteFilter.SpecificServer to listOf(inheritServerApp, serverApp),
         )
 
         assertEquals(AppRouteFilter.entries.toSet(), expectedWithProxyDefault.keys)
@@ -48,20 +46,29 @@ class AppRouteFilterTest {
         }
 
         assertEquals(
-            listOf(defaultServerApp, serverApp, alwaysDefaultApp, alwaysServerApp),
-            allApps.filter { AppRouteFilter.Proxied.matches(it, XrayOutbound.Direct) },
+            listOf(proxyApp, serverApp, alwaysProxyApp),
+            allApps.filter { AppRouteFilter.Proxy.matches(it, XrayOutbound.Direct) },
         )
         assertEquals(
-            listOf(directApp, inheritApp),
-            allApps.filter { AppRouteFilter.NotProxied.matches(it, XrayOutbound.Direct) },
+            listOf(directApp, inheritApp, inheritServerApp),
+            allApps.filter { AppRouteFilter.Direct.matches(it, XrayOutbound.Direct) },
         )
         assertEquals(
-            listOf(defaultServerApp, serverApp, alwaysDefaultApp, alwaysServerApp),
-            allApps.filter { AppRouteFilter.Proxied.matches(it, XrayOutbound.Block) },
+            listOf(blockApp),
+            allApps.filter { AppRouteFilter.Block.matches(it, XrayOutbound.Direct) },
+        )
+
+        assertEquals(
+            listOf(proxyApp, serverApp, alwaysProxyApp),
+            allApps.filter { AppRouteFilter.Proxy.matches(it, XrayOutbound.Block) },
         )
         assertEquals(
             listOf(directApp),
-            allApps.filter { AppRouteFilter.NotProxied.matches(it, XrayOutbound.Block) },
+            allApps.filter { AppRouteFilter.Direct.matches(it, XrayOutbound.Block) },
+        )
+        assertEquals(
+            listOf(blockApp, inheritApp, inheritServerApp),
+            allApps.filter { AppRouteFilter.Block.matches(it, XrayOutbound.Block) },
         )
     }
 
@@ -77,7 +84,7 @@ class AppRouteFilterTest {
 
         assertEquals(
             listOf("Direct6", "Direct5", "Direct4", "Direct3", "Direct2"),
-            combined.recentlyInstalledForFilter(AppRouteFilter.NotProxied).map { it.name },
+            combined.recentlyInstalledForFilter(AppRouteFilter.Direct).map { it.name },
         )
         assertEquals(
             combined,
@@ -86,7 +93,7 @@ class AppRouteFilterTest {
     }
 
     @Test
-    fun `buildAppRouteFilterChips omits default and unused extra chips when only default and direct exist`() {
+    fun `buildAppRouteFilterChips omits default block and extra chips when only default and direct exist`() {
         val listed = listOf(
             app("Browser", AppRouteKind.INHERIT),
             app("Messenger", AppRouteKind.INHERIT),
@@ -102,8 +109,8 @@ class AppRouteFilterTest {
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 3),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 2),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 2),
+                AppRouteFilterChip(AppRouteFilter.Direct, 1),
             ),
             chips,
         )
@@ -128,24 +135,23 @@ class AppRouteFilterTest {
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 4),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 2),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 2),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 2),
+                AppRouteFilterChip(AppRouteFilter.Direct, 2),
             ),
             chips,
         )
     }
 
     @Test
-    fun `buildAppRouteFilterChips emits all rootful chips in picker order with aggregated proxied count`() {
+    fun `buildAppRouteFilterChips emits all active chips in mode order`() {
         val listed = listOf(
             app("Inherit1", AppRouteKind.INHERIT),
             app("Inherit2", AppRouteKind.INHERIT),
-            app("DefaultServer", AppRouteKind.DEFAULT),
-            app("AlwaysDefault", AppRouteKind.DEFAULT, alwaysProxied = true),
+            app("InheritServer", AppRouteKind.INHERIT_SERVER),
+            app("ProxyDefault", AppRouteKind.DEFAULT),
             app("AlwaysServer", AppRouteKind.SERVER, alwaysProxied = true),
-            app("Server", AppRouteKind.SERVER),
             app("Direct", AppRouteKind.DIRECT),
-            app("Bypass", AppRouteKind.BYPASS),
+            app("Block", AppRouteKind.BLOCK),
         )
 
         val chips = buildAppRouteFilterChips(
@@ -156,14 +162,12 @@ class AppRouteFilterTest {
 
         assertEquals(
             listOf(
-                AppRouteFilterChip(AppRouteFilter.All, 8),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 6),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
+                AppRouteFilterChip(AppRouteFilter.All, 7),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 5),
+                AppRouteFilterChip(AppRouteFilter.Direct, 1),
+                AppRouteFilterChip(AppRouteFilter.Block, 1),
                 AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 2),
-                AppRouteFilterChip(AppRouteFilter.DefaultServer, 1),
-                AppRouteFilterChip(AppRouteFilter.AlwaysProxied, 2),
-                AppRouteFilterChip(AppRouteFilter.SpecificServer, 1),
-                AppRouteFilterChip(AppRouteFilter.BypassTun, 1),
+                AppRouteFilterChip(AppRouteFilter.SpecificServer, 2),
             ),
             chips,
         )
@@ -175,7 +179,7 @@ class AppRouteFilterTest {
             app("Chrome", AppRouteKind.INHERIT),
             app("Telegram", AppRouteKind.SERVER),
             app("Sber", AppRouteKind.DIRECT),
-            app("VpnService", AppRouteKind.BYPASS),
+            app("Ads", AppRouteKind.BLOCK),
         )
         val searchMatched = listOf(
             app("Chrome", AppRouteKind.INHERIT),
@@ -191,11 +195,11 @@ class AppRouteFilterTest {
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 2),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 1),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 1),
+                AppRouteFilterChip(AppRouteFilter.Direct, 1),
+                AppRouteFilterChip(AppRouteFilter.Block, 0),
                 AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 1),
                 AppRouteFilterChip(AppRouteFilter.SpecificServer, 0),
-                AppRouteFilterChip(AppRouteFilter.BypassTun, 0),
             ),
             chips,
         )
@@ -216,26 +220,26 @@ class AppRouteFilterTest {
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 2),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 1),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 1),
+                AppRouteFilterChip(AppRouteFilter.Direct, 1),
                 AppRouteFilterChip(AppRouteFilter.SpecificServer, 0),
             ),
             withMissingServer,
         )
 
-        val withDefaultSelected = buildAppRouteFilterChips(
+        val withBlockSelected = buildAppRouteFilterChips(
             listedApps = listed,
             countedApps = listed,
-            selectedFilter = AppRouteFilter.DefaultOutbound,
+            selectedFilter = AppRouteFilter.Block,
         )
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 2),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 1),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
-                AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 1),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 1),
+                AppRouteFilterChip(AppRouteFilter.Direct, 1),
+                AppRouteFilterChip(AppRouteFilter.Block, 0),
             ),
-            withDefaultSelected,
+            withBlockSelected,
         )
     }
 
@@ -246,7 +250,7 @@ class AppRouteFilterTest {
             buildAppRouteFilterChips(
                 listedApps = emptyList(),
                 countedApps = emptyList(),
-                selectedFilter = AppRouteFilter.Proxied,
+                selectedFilter = AppRouteFilter.Proxy,
             ),
         )
     }
@@ -255,19 +259,19 @@ class AppRouteFilterTest {
     fun `toggleAppRouteFilter toggles selected non-All filter back to All`() {
         assertEquals(
             AppRouteFilter.All,
-            toggleAppRouteFilter(current = AppRouteFilter.Proxied, clicked = AppRouteFilter.Proxied),
+            toggleAppRouteFilter(current = AppRouteFilter.Proxy, clicked = AppRouteFilter.Proxy),
         )
         assertEquals(
             AppRouteFilter.All,
             toggleAppRouteFilter(current = AppRouteFilter.All, clicked = AppRouteFilter.All),
         )
         assertEquals(
-            AppRouteFilter.NotProxied,
-            toggleAppRouteFilter(current = AppRouteFilter.Proxied, clicked = AppRouteFilter.NotProxied),
+            AppRouteFilter.Direct,
+            toggleAppRouteFilter(current = AppRouteFilter.Proxy, clicked = AppRouteFilter.Direct),
         )
         assertEquals(
             AppRouteFilter.All,
-            toggleAppRouteFilter(current = AppRouteFilter.NotProxied, clicked = AppRouteFilter.All),
+            toggleAppRouteFilter(current = AppRouteFilter.Direct, clicked = AppRouteFilter.All),
         )
     }
 
@@ -283,31 +287,31 @@ class AppRouteFilterTest {
             resolveAppRouteFilter(selected = afterRootDisabled, useRootService = true),
         )
         assertEquals(
-            AppRouteFilter.NotProxied,
-            resolveAppRouteFilter(selected = AppRouteFilter.NotProxied, useRootService = false),
+            AppRouteFilter.Direct,
+            resolveAppRouteFilter(selected = AppRouteFilter.Direct, useRootService = false),
         )
 
         assertEquals(
             AppRouteFilter.All,
             selectAppRouteFilter(
                 current = AppRouteFilter.All,
-                clicked = AppRouteFilter.BypassTun,
+                clicked = AppRouteFilter.SpecificServer,
                 useRootService = false,
             ),
         )
         assertEquals(
-            AppRouteFilter.BypassTun,
+            AppRouteFilter.SpecificServer,
             selectAppRouteFilter(
                 current = AppRouteFilter.All,
-                clicked = AppRouteFilter.BypassTun,
+                clicked = AppRouteFilter.SpecificServer,
                 useRootService = true,
             ),
         )
         assertEquals(
-            AppRouteFilter.Proxied,
+            AppRouteFilter.Proxy,
             selectAppRouteFilter(
                 current = AppRouteFilter.All,
-                clicked = AppRouteFilter.Proxied,
+                clicked = AppRouteFilter.Proxy,
                 useRootService = false,
             ),
         )
@@ -348,7 +352,6 @@ class AppRouteFilterTest {
         assertEquals(listOf("Telegram"), filteredState.value.apps.map(AppItem::name))
         assertEquals(listOf("Telegram"), filteredState.value.recentApps.map(AppItem::name))
 
-        // Simulate disabling root while no UI collector is attached to filteredState.
         useRootService.value = false
         snapshots.value = AppListSnapshot(listed = rootlessListed, searchMatched = rootlessListed)
         runCurrent()
@@ -359,55 +362,18 @@ class AppRouteFilterTest {
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 3),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 2),
-                AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
+                AppRouteFilterChip(AppRouteFilter.Proxy, 2),
+                AppRouteFilterChip(AppRouteFilter.Direct, 1),
             ),
             filteredState.value.routeFilterChips,
         )
 
-        // Re-enabling root keeps All because the init collector cleared the rootful selection.
         useRootService.value = true
         snapshots.value = AppListSnapshot(listed = rootfulListed, searchMatched = rootfulListed)
         runCurrent()
 
         assertEquals(AppRouteFilter.All, filteredState.value.routeFilter)
         assertEquals(listOf("Chrome", "Telegram", "Bank"), filteredState.value.apps.map(AppItem::name))
-    }
-
-    @Test
-    fun `AppRouteFilterController ignores rootful selection while root is off and keeps All when root returns`() = runTest {
-        val useRootService = MutableStateFlow(false)
-        val rootlessListed = listOf(
-            app("Chrome", AppRouteKind.INHERIT, firstInstallTime = 1L),
-            app("Bank", AppRouteKind.DIRECT, firstInstallTime = 2L),
-        )
-        val rootfulListed = listOf(
-            app("Chrome", AppRouteKind.INHERIT, firstInstallTime = 1L),
-            app("VpnService", AppRouteKind.BYPASS, firstInstallTime = 2L),
-        )
-        val snapshots = MutableStateFlow(
-            AppListSnapshot(listed = rootlessListed, searchMatched = rootlessListed),
-        )
-        val controller = AppRouteFilterController(
-            scope = backgroundScope,
-            useRootService = useRootService,
-        )
-        val filteredState = controller.observeFilteredState(
-            snapshots = snapshots,
-            dispatcher = StandardTestDispatcher(testScheduler),
-        )
-        runCurrent()
-
-        controller.select(AppRouteFilter.BypassTun)
-        runCurrent()
-        assertEquals(AppRouteFilter.All, filteredState.value.routeFilter)
-
-        useRootService.value = true
-        snapshots.value = AppListSnapshot(listed = rootfulListed, searchMatched = rootfulListed)
-        runCurrent()
-
-        assertEquals(AppRouteFilter.All, filteredState.value.routeFilter)
-        assertEquals(listOf("Chrome", "VpnService"), filteredState.value.apps.map(AppItem::name))
     }
 
     private fun app(

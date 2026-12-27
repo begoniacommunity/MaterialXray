@@ -185,17 +185,18 @@ class AppClipboardTransferTest {
             appItem("com.always.app", AppRouteKind.DEFAULT, alwaysProxied = true),
             appItem("com.direct.app", AppRouteKind.DIRECT),
             appItem("com.direct.app", AppRouteKind.DIRECT, profileId = 10),
-            appItem("com.bypass.app", AppRouteKind.BYPASS),
+            appItem("com.block.app", AppRouteKind.BLOCK),
             appItem("com.inherit.app", AppRouteKind.INHERIT),
+            appItem("com.inheritserver.app", AppRouteKind.INHERIT_SERVER),
         )
 
         val withProxyDefault = buildAppClipboardExportSummary(apps, XrayOutbound.Proxy)
         assertEquals(
-            listOf("com.always.app", "com.default.app", "com.inherit.app", "com.server.app"),
+            listOf("com.always.app", "com.default.app", "com.inherit.app", "com.inheritserver.app", "com.server.app"),
             withProxyDefault.proxiedPackages,
         )
         assertEquals(
-            listOf("com.bypass.app", "com.direct.app"),
+            listOf("com.direct.app"),
             withProxyDefault.notProxiedPackages,
         )
 
@@ -205,7 +206,7 @@ class AppClipboardTransferTest {
             withDirectDefault.proxiedPackages,
         )
         assertEquals(
-            listOf("com.bypass.app", "com.direct.app", "com.inherit.app"),
+            listOf("com.direct.app", "com.inherit.app", "com.inheritserver.app"),
             withDirectDefault.notProxiedPackages,
         )
 
@@ -215,7 +216,7 @@ class AppClipboardTransferTest {
             withBlockDefault.proxiedPackages,
         )
         assertEquals(
-            listOf("com.bypass.app", "com.direct.app", "com.inherit.app"),
+            listOf("com.direct.app"),
             withBlockDefault.notProxiedPackages,
         )
     }
@@ -404,7 +405,7 @@ class AppClipboardTransferTest {
             ),
         )
         assertEquals(
-            AppRouteAssignment(AppRouteMode.DefaultOutbound),
+            AppRouteAssignment(AppRouteMode.DefaultSelected),
             resolveImportTargetAssignment(
                 action = AppClipboardImportAction.Proxy,
                 proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
@@ -430,24 +431,6 @@ class AppClipboardTransferTest {
                 proxyOption = serverOption,
                 alwaysProxied = true,
                 useRootService = true,
-            ),
-        )
-        assertEquals(
-            AppRouteAssignment(AppRouteMode.Bypass),
-            resolveImportTargetAssignment(
-                action = AppClipboardImportAction.BypassTun,
-                proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
-                alwaysProxied = false,
-                useRootService = true,
-            ),
-        )
-        assertEquals(
-            AppRouteAssignment(AppRouteMode.Direct),
-            resolveImportTargetAssignment(
-                action = AppClipboardImportAction.BypassTun,
-                proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
-                alwaysProxied = false,
-                useRootService = false,
             ),
         )
     }

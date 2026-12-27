@@ -19,7 +19,6 @@ internal enum class AppClipboardModeHint {
 internal enum class AppClipboardImportAction {
     Proxy,
     NotProxied,
-    BypassTun,
 }
 
 internal enum class AppClipboardExportCategory {
@@ -127,19 +126,19 @@ internal fun buildAppClipboardExportSummary(
     val proxied = linkedSetOf<String>()
     val notProxied = linkedSetOf<String>()
     apps.forEach { app ->
-        val isProxied = if (app.alwaysProxied) {
-            true
-        } else {
-            when (app.routeKind) {
-                AppRouteKind.DEFAULT, AppRouteKind.SERVER -> true
-                AppRouteKind.INHERIT -> inheritProxied
-                AppRouteKind.DIRECT, AppRouteKind.BYPASS -> false
+        when {
+            app.routeKind == AppRouteKind.BLOCK -> Unit
+
+            app.alwaysProxied || app.routeKind == AppRouteKind.DEFAULT || app.routeKind == AppRouteKind.SERVER ->
+                proxied += app.packageName
+
+            app.routeKind == AppRouteKind.DIRECT ->
+                notProxied += app.packageName
+
+            app.routeKind == AppRouteKind.INHERIT || app.routeKind == AppRouteKind.INHERIT_SERVER -> when {
+                inheritProxied -> proxied += app.packageName
+                defaultOutbound == XrayOutbound.Direct -> notProxied += app.packageName
             }
-        }
-        if (isProxied) {
-            proxied += app.packageName
-        } else {
-            notProxied += app.packageName
         }
     }
     return AppClipboardExportSummary(
@@ -166,20 +165,12 @@ internal fun resolveImportTargetAssignment(
                     base.copy(alwaysProxied = alwaysProxied)
                 }
 
-                else -> when {
-                    alwaysProxied -> AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = true)
-                    defaultOutbound == XrayOutbound.Proxy -> AppRouteAssignment(AppRouteMode.DefaultOutbound)
-                    else -> AppRouteAssignment(AppRouteMode.DefaultSelected)
-                }
+                else -> AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = alwaysProxied)
             }
         }
     }
 
     AppClipboardImportAction.NotProxied -> AppRouteAssignment(AppRouteMode.Direct)
-
-    AppClipboardImportAction.BypassTun -> AppRouteAssignment(
-        if (useRootService) AppRouteMode.Bypass else AppRouteMode.Direct,
-    )
 }
 
 internal fun buildImportedAppAssignments(
