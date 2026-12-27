@@ -153,18 +153,25 @@ internal fun resolveImportTargetAssignment(
     proxyOption: AppRouteOption,
     alwaysProxied: Boolean,
     useRootService: Boolean,
+    defaultOutbound: XrayOutbound = XrayOutbound.Proxy,
 ): AppRouteAssignment = when (action) {
     AppClipboardImportAction.Proxy -> {
         if (!useRootService) {
-            AppRouteAssignment(AppRouteMode.DefaultSelected)
+            AppRouteAssignment(AppRouteMode.DefaultOutbound)
         } else {
-            val base = when (proxyOption.kind) {
-                AppRouteKind.SERVER -> proxyOption.serverId?.let { AppRouteAssignment(AppRouteMode.Server, it) }
-                    ?: AppRouteAssignment(AppRouteMode.DefaultSelected)
+            when (proxyOption.kind) {
+                AppRouteKind.SERVER -> {
+                    val base = proxyOption.serverId?.let { AppRouteAssignment(AppRouteMode.Server, it) }
+                        ?: AppRouteAssignment(AppRouteMode.DefaultSelected)
+                    base.copy(alwaysProxied = alwaysProxied)
+                }
 
-                else -> AppRouteAssignment(AppRouteMode.DefaultSelected)
+                else -> when {
+                    alwaysProxied -> AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = true)
+                    defaultOutbound == XrayOutbound.Proxy -> AppRouteAssignment(AppRouteMode.DefaultOutbound)
+                    else -> AppRouteAssignment(AppRouteMode.DefaultSelected)
+                }
             }
-            base.copy(alwaysProxied = alwaysProxied)
         }
     }
 
@@ -183,9 +190,10 @@ internal fun buildImportedAppAssignments(
     replaceOtherApps: Boolean,
 ): List<AppBypassEntity> {
     val uniqueInstalled = installedApps.distinctBy { it.profileId to it.packageName }
-    val targetIsImplicitDefault = targetAssignment.mode == AppRouteMode.DefaultSelected &&
+    val targetIsImplicitDefault = targetAssignment.mode == AppRouteMode.DefaultOutbound &&
         !targetAssignment.alwaysProxied
-    val targetIsProxying = targetAssignment.mode == AppRouteMode.DefaultSelected ||
+    val targetIsProxying = targetAssignment.mode == AppRouteMode.DefaultOutbound ||
+        targetAssignment.mode == AppRouteMode.DefaultSelected ||
         targetAssignment.mode == AppRouteMode.Server ||
         targetAssignment.mode == AppRouteMode.AlwaysProxied
     val currentByKey = currentAssignments.associateBy { appKey(it.profileId, it.packageName) }

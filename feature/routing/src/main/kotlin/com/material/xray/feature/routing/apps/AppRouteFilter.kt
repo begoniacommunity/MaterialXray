@@ -1,6 +1,7 @@
 package com.material.xray.feature.routing.apps
 
 import androidx.annotation.StringRes
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.ui.R
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -21,11 +23,11 @@ internal enum class AppRouteFilter(
     All(R.string.apps_filter_all),
     Proxied(R.string.apps_filter_proxied),
     NotProxied(R.string.apps_route_not_proxied_title),
+    DefaultOutbound(R.string.apps_filter_default),
     DefaultServer(R.string.apps_filter_default_server, rootfulOnly = true),
     AlwaysProxied(R.string.apps_route_always_proxied_title, rootfulOnly = true),
     SpecificServer(R.string.apps_specific_server_section, rootfulOnly = true),
     BypassTun(R.string.apps_route_bypass_tun_title, rootfulOnly = true),
-    DefaultOutbound(R.string.apps_route_default_outbound_title, rootfulOnly = true),
 }
 
 internal data class AppRouteFilterChip(
@@ -48,6 +50,7 @@ internal data class AppsFilteredListState(
 internal class AppRouteFilterController(
     private val scope: CoroutineScope,
     useRootService: Flow<Boolean>,
+    private val defaultOutbound: Flow<XrayOutbound> = flowOf(XrayOutbound.Proxy),
 ) {
     private val requestedFilter = MutableStateFlow(AppRouteFilter.All)
 
@@ -86,16 +89,18 @@ internal class AppRouteFilterController(
     ): StateFlow<AppsFilteredListState> = combine(
         snapshots,
         routeFilter,
-    ) { snapshot, activeFilter ->
+        defaultOutbound,
+    ) { snapshot, activeFilter, outbound ->
         AppsFilteredListState(
             routeFilter = activeFilter,
             routeFilterChips = buildAppRouteFilterChips(
                 listedApps = snapshot.listed,
                 countedApps = snapshot.searchMatched,
                 selectedFilter = activeFilter,
+                defaultOutbound = outbound,
             ),
-            recentApps = snapshot.listed.recentlyInstalledForFilter(activeFilter),
-            apps = snapshot.searchMatched.filterApps(activeFilter),
+            recentApps = snapshot.listed.recentlyInstalledForFilter(activeFilter, outbound),
+            apps = snapshot.searchMatched.filterApps(activeFilter, outbound),
         )
     }.flowOn(dispatcher)
         .stateIn(scope, SharingStarted.Eagerly, AppsFilteredListState())
@@ -105,32 +110,43 @@ private val optionalSectionFilters = listOf(
     AppRouteFilter.AlwaysProxied to AppListSection.AlwaysProxied,
     AppRouteFilter.SpecificServer to AppListSection.SpecificServer,
     AppRouteFilter.BypassTun to AppListSection.Bypass,
-    AppRouteFilter.DefaultOutbound to AppListSection.DefaultOutbound,
 )
 
-private val AppListSection.isProxied: Boolean
-    get() = this == AppListSection.Default ||
-        this == AppListSection.AlwaysProxied ||
-        this == AppListSection.SpecificServer
+private fun AppListSection.isProxied(defaultOutbound: XrayOutbound): Boolean = this == AppListSection.Default ||
+    this == AppListSection.AlwaysProxied ||
+    this == AppListSection.SpecificServer ||
+    (this == AppListSection.DefaultOutbound && defaultOutbound == XrayOutbound.Proxy)
 
-internal fun AppRouteFilter.matches(app: AppItem): Boolean = when (this) {
+private fun AppListSection.isNotProxied(defaultOutbound: XrayOutbound): Boolean = this == AppListSection.NotProxied ||
+    (this == AppListSection.DefaultOutbound && defaultOutbound == XrayOutbound.Direct)
+
+internal fun AppRouteFilter.matches(
+    app: AppItem,
+    defaultOutbound: XrayOutbound = XrayOutbound.Proxy,
+): Boolean = when (this) {
     AppRouteFilter.All -> true
-    AppRouteFilter.Proxied -> app.listSection.isProxied
-    AppRouteFilter.NotProxied -> app.listSection == AppListSection.NotProxied
+    AppRouteFilter.Proxied -> app.listSection.isProxied(defaultOutbound)
+    AppRouteFilter.NotProxied -> app.listSection.isNotProxied(defaultOutbound)
+    AppRouteFilter.DefaultOutbound -> app.listSection == AppListSection.DefaultOutbound
     AppRouteFilter.DefaultServer -> app.listSection == AppListSection.Default
     AppRouteFilter.AlwaysProxied -> app.listSection == AppListSection.AlwaysProxied
     AppRouteFilter.SpecificServer -> app.listSection == AppListSection.SpecificServer
     AppRouteFilter.BypassTun -> app.listSection == AppListSection.Bypass
-    AppRouteFilter.DefaultOutbound -> app.listSection == AppListSection.DefaultOutbound
 }
 
-internal fun List<AppItem>.filterApps(filter: AppRouteFilter): List<AppItem> = if (filter == AppRouteFilter.All) {
+internal fun List<AppItem>.filterApps(
+    filter: AppRouteFilter,
+    defaultOutbound: XrayOutbound = XrayOutbound.Proxy,
+): List<AppItem> = if (filter == AppRouteFilter.All) {
     this
 } else {
-    filter(filter::matches)
+    filter { filter.matches(it, defaultOutbound) }
 }
 
-internal fun List<AppItem>.recentlyInstalledForFilter(filter: AppRouteFilter): List<AppItem> = filterApps(filter).recentlyInstalled()
+internal fun List<AppItem>.recentlyInstalledForFilter(
+    filter: AppRouteFilter,
+    defaultOutbound: XrayOutbound = XrayOutbound.Proxy,
+): List<AppItem> = filterApps(filter, defaultOutbound).recentlyInstalled()
 
 internal fun toggleAppRouteFilter(
     current: AppRouteFilter,
@@ -163,6 +179,7 @@ internal fun buildAppRouteFilterChips(
     listedApps: List<AppItem>,
     countedApps: List<AppItem>,
     selectedFilter: AppRouteFilter,
+    defaultOutbound: XrayOutbound = XrayOutbound.Proxy,
 ): List<AppRouteFilterChip> {
     if (listedApps.isEmpty()) return emptyList()
 
@@ -172,18 +189,29 @@ internal fun buildAppRouteFilterChips(
     } else {
         countedApps.groupingBy(AppItem::listSection).eachCount()
     }
-    val hasOtherProxiedRoutes = listedBySection.countFor(AppListSection.AlwaysProxied) > 0 ||
-        listedBySection.countFor(AppListSection.SpecificServer) > 0
-    val proxiedCount = countedBySection.countFor(AppListSection.Default) +
-        countedBySection.countFor(AppListSection.AlwaysProxied) +
-        countedBySection.countFor(AppListSection.SpecificServer)
+    val listedDefaultOutbound = listedBySection.countFor(AppListSection.DefaultOutbound)
+    val listedDefaultServer = listedBySection.countFor(AppListSection.Default)
+    val listedProxiedCount = listedBySection.proxiedCount(defaultOutbound)
+    val listedNotProxiedCount = listedBySection.notProxiedCount(defaultOutbound)
+
+    val defaultOutboundSubdivided = when (defaultOutbound) {
+        XrayOutbound.Proxy -> listedProxiedCount > listedDefaultOutbound
+        XrayOutbound.Direct -> listedNotProxiedCount > listedDefaultOutbound
+        XrayOutbound.Block -> true
+    }
 
     return buildList {
         add(AppRouteFilterChip(AppRouteFilter.All, countedApps.size))
-        add(AppRouteFilterChip(AppRouteFilter.Proxied, proxiedCount))
-        add(AppRouteFilterChip(AppRouteFilter.NotProxied, countedBySection.countFor(AppListSection.NotProxied)))
+        add(AppRouteFilterChip(AppRouteFilter.Proxied, countedBySection.proxiedCount(defaultOutbound)))
+        add(AppRouteFilterChip(AppRouteFilter.NotProxied, countedBySection.notProxiedCount(defaultOutbound)))
 
-        val showDefaultServer = (listedBySection.countFor(AppListSection.Default) > 0 && hasOtherProxiedRoutes) ||
+        val showDefaultOutbound = (listedDefaultOutbound > 0 && defaultOutboundSubdivided) ||
+            selectedFilter == AppRouteFilter.DefaultOutbound
+        if (showDefaultOutbound) {
+            add(AppRouteFilterChip(AppRouteFilter.DefaultOutbound, countedBySection.countFor(AppListSection.DefaultOutbound)))
+        }
+
+        val showDefaultServer = (listedDefaultServer > 0 && listedProxiedCount > listedDefaultServer) ||
             selectedFilter == AppRouteFilter.DefaultServer
         if (showDefaultServer) {
             add(AppRouteFilterChip(AppRouteFilter.DefaultServer, countedBySection.countFor(AppListSection.Default)))
@@ -196,5 +224,13 @@ internal fun buildAppRouteFilterChips(
         }
     }
 }
+
+private fun Map<AppListSection, Int>.proxiedCount(defaultOutbound: XrayOutbound): Int = countFor(AppListSection.Default) +
+    countFor(AppListSection.AlwaysProxied) +
+    countFor(AppListSection.SpecificServer) +
+    if (defaultOutbound == XrayOutbound.Proxy) countFor(AppListSection.DefaultOutbound) else 0
+
+private fun Map<AppListSection, Int>.notProxiedCount(defaultOutbound: XrayOutbound): Int = countFor(AppListSection.NotProxied) +
+    if (defaultOutbound == XrayOutbound.Direct) countFor(AppListSection.DefaultOutbound) else 0
 
 private fun Map<AppListSection, Int>.countFor(section: AppListSection): Int = this[section] ?: 0

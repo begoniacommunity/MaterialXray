@@ -3,12 +3,12 @@ package com.material.xray.feature.routing.apps
 import com.material.xray.core.ui.R
 
 internal enum class AppListSection(val titleResource: Int) {
-    DefaultOutbound(R.string.apps_route_default_outbound_title),
+    Default(R.string.apps_route_default_server_title),
+    SpecificServer(R.string.apps_specific_server_section),
+    AlwaysProxied(R.string.apps_route_always_proxied_title),
     NotProxied(R.string.apps_route_not_proxied_title),
     Bypass(R.string.apps_route_bypass_tun_title),
-    AlwaysProxied(R.string.apps_route_always_proxied_title),
-    SpecificServer(R.string.apps_specific_server_section),
-    Default(R.string.apps_route_default_server_title),
+    DefaultOutbound(R.string.apps_route_default_outbound_title),
 }
 
 internal data class AppListGroupKey(
@@ -30,7 +30,7 @@ internal val AppItem.listSection: AppListSection
         else -> AppListSection.Default
     }
 
-internal fun AppItem.listGroupKey(splitDefaultByProfile: Boolean): AppListGroupKey = if (splitDefaultByProfile && listSection == AppListSection.Default) {
+internal fun AppItem.listGroupKey(splitDefaultByProfile: Boolean): AppListGroupKey = if (splitDefaultByProfile && listSection == AppListSection.DefaultOutbound) {
     AppListGroupKey(section = listSection, profileId = profileId, workProfile = workProfile)
 } else {
     AppListGroupKey(section = listSection)

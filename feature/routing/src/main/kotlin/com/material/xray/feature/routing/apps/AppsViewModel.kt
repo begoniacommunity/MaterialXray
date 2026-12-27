@@ -34,6 +34,7 @@ import com.material.xray.core.model.proxyOutboundCount
 import com.material.xray.core.runtime.AlwaysOnVpnState
 import com.material.xray.core.runtime.RoutingChangeManager
 import com.material.xray.core.ui.R
+import com.material.xray.core.ui.text.labelResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -143,12 +144,20 @@ class AppsViewModel(
     private var routingRefreshJob: Job? = null
     private val routeWriteMutex = Mutex()
 
+    val effectiveDefaultOutbound: StateFlow<XrayOutbound> = combine(
+        settingsRepository.defaultOutbound,
+        settingsRepository.routingFallbackOutbound,
+    ) { defaultOutbound, fallbackOutbound ->
+        fallbackOutbound ?: defaultOutbound
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, XrayOutbound.Proxy)
+
     private val routeFilterController = AppRouteFilterController(
         scope = viewModelScope,
         useRootService = combine(
             settingsRepository.useRootService,
             alwaysOnVpnState.active,
         ) { useRootService, alwaysOnVpn -> useRootService && !alwaysOnVpn },
+        defaultOutbound = effectiveDefaultOutbound,
     )
     private val effectiveUseRootService: StateFlow<Boolean> = routeFilterController.effectiveUseRootService
     val alwaysProxiedAvailable: StateFlow<Boolean> = effectiveUseRootService
@@ -212,11 +221,14 @@ class AppsViewModel(
         settingsRepository.showAdvancedOptions,
         effectiveUseRootService,
         settingsRepository.rootConnectionBackend,
-    ) { servers, showAdvancedOptions, useRootService, rootConnectionBackend ->
+        effectiveDefaultOutbound,
+    ) { servers, showAdvancedOptions, useRootService, rootConnectionBackend, defaultOutbound ->
+        val defaultOutboundOption = defaultOutboundRouteOption(defaultOutbound)
         if (!useRootService) {
-            return@combine listOf(DEFAULT_ROUTE_OPTION, DIRECT_ROUTE_OPTION)
+            return@combine listOf(defaultOutboundOption, DIRECT_ROUTE_OPTION)
         }
         buildList {
+            add(defaultOutboundOption)
             add(DEFAULT_ROUTE_OPTION)
             add(DIRECT_ROUTE_OPTION)
             if (showAdvancedOptions && rootConnectionBackend == RootConnectionBackend.Tun) add(BYPASS_ROUTE_OPTION)
@@ -235,7 +247,7 @@ class AppsViewModel(
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5000),
-            listOf(DEFAULT_ROUTE_OPTION, DIRECT_ROUTE_OPTION),
+            listOf(defaultOutboundRouteOption(XrayOutbound.Proxy), DIRECT_ROUTE_OPTION),
         )
 
     private val appListFilters = combine(
@@ -253,19 +265,21 @@ class AppsViewModel(
         bypassedApps,
         routeOptions,
         effectiveUseRootService,
-    ) { installed, assignments, options, useRootService ->
+        effectiveDefaultOutbound,
+    ) { installed, assignments, options, useRootService, defaultOutbound ->
+        val defaultOutboundOption = defaultOutboundRouteOption(defaultOutbound)
         val assignmentByApp = assignments.associateBy { appKey(it.profileId, it.packageName) }
         val serverOptionsById = options
             .filter { it.kind == AppRouteKind.SERVER && it.serverId != null }
             .associateBy { requireNotNull(it.serverId) }
         installed.map { app ->
             val assignment = assignmentByApp[app.appKey]
-            val option = app.resolveRouteOption(assignment, serverOptionsById, useRootService)
+            val option = app.resolveRouteOption(assignment, defaultOutboundOption, serverOptionsById, useRootService)
             app.copy(
                 routeKey = option.key,
                 routeKind = option.kind,
                 alwaysProxied = useRootService && assignment?.routeAssignment()?.alwaysProxied == true,
-                customRouted = option.kind != AppRouteKind.DEFAULT ||
+                customRouted = option.kind != AppRouteKind.INHERIT ||
                     (useRootService && assignment?.routeAssignment()?.alwaysProxied == true),
                 routeTitle = option.title,
                 routeDescription = option.description,
@@ -348,6 +362,7 @@ class AppsViewModel(
                 }
                 _hasWorkProfileApps.value = snapshot.profileIds.size > 1
                 _profileNames.value = snapshot.profileNames
+                val defaultOption = defaultOutboundRouteOption(effectiveDefaultOutbound.value)
                 val apps = snapshot.apps
                     .filterNot { it.packageName == context.packageName }
                     .map { app ->
@@ -360,12 +375,12 @@ class AppsViewModel(
                             systemApp = app.systemApp,
                             profileId = app.profileId,
                             workProfile = app.workProfile,
-                            routeKey = DEFAULT_ROUTE_OPTION.key,
-                            routeKind = DEFAULT_ROUTE_OPTION.kind,
+                            routeKey = defaultOption.key,
+                            routeKind = defaultOption.kind,
                             alwaysProxied = false,
                             customRouted = false,
-                            routeTitle = DEFAULT_ROUTE_OPTION.title,
-                            routeDescription = DEFAULT_ROUTE_OPTION.description,
+                            routeTitle = defaultOption.title,
+                            routeDescription = defaultOption.description,
                             firstInstallTime = app.firstInstallTime,
                         )
                     }
@@ -404,6 +419,13 @@ class AppsViewModel(
         viewModelScope.launch {
             routeWriteMutex.withLock {
                 val current = appBypassDao.getAll().firstOrNull { it.profileId == app.profileId && it.packageName == app.packageName }
+                if (option.kind == AppRouteKind.INHERIT) {
+                    if (current != null) {
+                        appBypassDao.delete(app.profileId, app.packageName)
+                        routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
+                    }
+                    return@withLock
+                }
                 val latestAlwaysProxied = current?.routeAssignment()?.alwaysProxied ?: app.alwaysProxied
                 val assignment = option.toRouteAssignment()?.copy(
                     alwaysProxied = latestAlwaysProxied && (option.kind == AppRouteKind.DEFAULT || option.kind == AppRouteKind.SERVER),
@@ -413,7 +435,7 @@ class AppsViewModel(
                         packageName = app.packageName,
                         profileId = app.profileId,
                         uid = app.uid,
-                        manual = option.kind != AppRouteKind.DEFAULT || assignment.alwaysProxied,
+                        manual = true,
                     ),
                 )
                 routingChangeManager.markPendingChanges(PendingRoutingChange.APP_ROUTING)
@@ -504,7 +526,7 @@ class AppsViewModel(
 
     internal suspend fun prepareClipboardExport(): AppClipboardExportSummary {
         val apps = resolvedInstalledApps.first { it.isNotEmpty() || installedApps.value.isEmpty() }
-        val defaultOutbound = settingsRepository.defaultOutbound.first()
+        val defaultOutbound = effectiveDefaultOutbound.value
         return withContext(defaultDispatcher) {
             buildAppClipboardExportSummary(apps, defaultOutbound)
         }
@@ -526,6 +548,7 @@ class AppsViewModel(
                 proxyOption = proxyOption,
                 alwaysProxied = alwaysProxied,
                 useRootService = useRootService,
+                defaultOutbound = effectiveDefaultOutbound.value,
             )
             val records = apps.toInstalledRecords()
             val changed = appBypassDao.replaceAllWith { current ->
@@ -546,17 +569,18 @@ class AppsViewModel(
 
     private fun AppItem.resolveRouteOption(
         assignment: AppBypassEntity?,
+        defaultOutboundOption: AppRouteOption,
         serverOptionsById: Map<Long, AppRouteOption>,
         useRootService: Boolean,
     ): AppRouteOption {
-        if (assignment == null) return DEFAULT_ROUTE_OPTION
+        if (assignment == null) return defaultOutboundOption
         if (!useRootService) {
             return when (assignment.routeAssignment()) {
                 AppRouteAssignment(AppRouteMode.Direct),
                 AppRouteAssignment(AppRouteMode.Bypass),
                 -> DIRECT_ROUTE_OPTION
 
-                else -> DEFAULT_ROUTE_OPTION
+                else -> defaultOutboundOption
             }
         }
         return when (val routeAssignment = assignment.routeAssignment()) {
@@ -564,12 +588,12 @@ class AppsViewModel(
 
             AppRouteAssignment(AppRouteMode.Bypass) -> BYPASS_ROUTE_OPTION
 
-            AppRouteAssignment(AppRouteMode.DefaultOutbound) -> INHERIT_ROUTE_OPTION
+            AppRouteAssignment(AppRouteMode.DefaultOutbound) -> defaultOutboundOption
 
             AppRouteAssignment(AppRouteMode.DefaultSelected) -> DEFAULT_ROUTE_OPTION
 
             else -> {
-                val serverId = routeAssignment.serverId ?: return DEFAULT_ROUTE_OPTION
+                val serverId = routeAssignment.serverId ?: return defaultOutboundOption
                 serverOptionsById[serverId] ?: AppRouteOption(
                     key = serverRouteKey(serverId),
                     title = AppRouteText.Resource(R.string.apps_route_missing_server_title),
@@ -637,6 +661,16 @@ class AppsViewModel(
             title = AppRouteText.Resource(R.string.apps_route_bypass_tun_title),
             description = AppRouteText.Resource(R.string.apps_route_bypass_tun_description),
             kind = AppRouteKind.BYPASS,
+        )
+
+        fun defaultOutboundRouteOption(outbound: XrayOutbound): AppRouteOption = AppRouteOption(
+            key = INHERIT_ROUTE_KEY,
+            title = AppRouteText.Resource(
+                R.string.apps_route_default_outbound_with_mode,
+                listOf(AppRouteText.Resource(outbound.labelResource)),
+            ),
+            description = AppRouteText.Resource(R.string.apps_route_default_outbound_description),
+            kind = AppRouteKind.INHERIT,
         )
 
         fun serverRouteKey(serverId: Long): String = "server:$serverId"

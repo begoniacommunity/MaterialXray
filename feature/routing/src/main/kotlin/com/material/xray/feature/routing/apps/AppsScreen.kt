@@ -99,6 +99,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.material.xray.core.android.platform.readClipboardText
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.ui.R
 import com.material.xray.core.ui.components.AppAlertDialog
 import com.material.xray.core.ui.components.OptionFocusHighlight
@@ -106,6 +107,7 @@ import com.material.xray.core.ui.components.ScrollFadeEdges
 import com.material.xray.core.ui.components.SelectableOptionRow
 import com.material.xray.core.ui.components.SettingsFieldSpacing
 import com.material.xray.core.ui.components.ToolbarAction
+import com.material.xray.core.ui.text.labelResource
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -125,6 +127,7 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
     val hasWorkProfileApps by viewModel.hasWorkProfileApps.collectAsStateWithLifecycle()
     val showWorkProfileApps by viewModel.showWorkProfileApps.collectAsStateWithLifecycle()
     val showAdvancedOptions by viewModel.showAdvancedOptions.collectAsStateWithLifecycle()
+    val effectiveDefaultOutbound by viewModel.effectiveDefaultOutbound.collectAsStateWithLifecycle()
     val profileNames by viewModel.profileNames.collectAsStateWithLifecycle()
     val splitDefaultByProfile = hasWorkProfileApps && showWorkProfileApps
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
@@ -243,7 +246,7 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
                             if (group != null) {
                                 item(key = group.itemKey, contentType = "section") {
                                     AppSectionHeading(
-                                        appGroupHeadingTitle(group, showAdvancedOptions, profileNames),
+                                        appGroupHeadingTitle(group, showAdvancedOptions, profileNames, effectiveDefaultOutbound),
                                         Modifier.animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(180), placementSpec = null),
                                     )
                                 }
@@ -492,8 +495,16 @@ private fun appGroupHeadingTitle(
     group: AppListGroupKey,
     showAdvancedOptions: Boolean,
     profileNames: Map<Int, String>,
+    defaultOutbound: XrayOutbound,
 ): String {
-    val sectionTitle = stringResource(group.section.titleResource)
+    val sectionTitle = if (group.section == AppListSection.DefaultOutbound) {
+        stringResource(
+            R.string.apps_route_default_outbound_with_mode,
+            stringResource(defaultOutbound.labelResource),
+        )
+    } else {
+        stringResource(group.section.titleResource)
+    }
     val profileId = group.profileId ?: return sectionTitle
     return if (showAdvancedOptions) {
         val profileName = profileNames[profileId] ?: stringResource(
@@ -899,7 +910,7 @@ private fun AppItem.withSelectedRoute(option: AppRouteOption): AppItem {
         routeKey = option.key,
         routeKind = option.kind,
         alwaysProxied = forceProxy,
-        customRouted = option.kind != AppRouteKind.DEFAULT || forceProxy,
+        customRouted = option.kind != AppRouteKind.INHERIT || forceProxy,
         routeTitle = option.title,
         routeDescription = option.description,
     )
@@ -1114,12 +1125,15 @@ private fun RouteOptionRow(
 }
 
 internal fun AppRouteText.resolve(context: Context): String = when (this) {
-    is AppRouteText.Resource -> context.getString(resourceId, *arguments.toTypedArray())
+    is AppRouteText.Resource -> context.getString(
+        resourceId,
+        *arguments.map { arg -> if (arg is AppRouteText) arg.resolve(context) else arg }.toTypedArray(),
+    )
 
     is AppRouteText.PluralResource -> context.resources.getQuantityString(
         resourceId,
         quantity,
-        *arguments.toTypedArray(),
+        *arguments.map { arg -> if (arg is AppRouteText) arg.resolve(context) else arg }.toTypedArray(),
     )
 
     is AppRouteText.Raw -> value

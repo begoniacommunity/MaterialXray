@@ -66,7 +66,7 @@ class AppRoutingPlannerTest {
         assertEquals(listOf(Long.MIN_VALUE, SERVER_ID), plan.proxyServerIds)
         assertEquals(
             listOf(
-                TunManager.AppTunRoute(index = 1, routeTable = 110, uids = setOf(2002, 2005)),
+                TunManager.AppTunRoute(index = 1, routeTable = 110, uids = setOf(2002)),
                 TunManager.AppTunRoute(index = 2, routeTable = 111, uids = setOf(2003)),
             ),
             plan.tunRoutes,
@@ -298,7 +298,7 @@ class AppRoutingPlannerTest {
             defaultProxyServer = defaultServer,
         )
         assertEquals(setOf(10_050), enabledPlan.directUids)
-        assertEquals(setOf(10_051), enabledPlan.tunRoutes.single().uids)
+        assertTrue(enabledPlan.tunRoutes.isEmpty())
 
         val disabledPlan = AppRoutingPlanner(
             appBypassDao = FakeAppBypassDao(emptyList()),
@@ -313,7 +313,7 @@ class AppRoutingPlannerTest {
             defaultProxyServer = defaultServer,
         )
         assertEquals(emptySet<Int>(), disabledPlan.directUids)
-        assertEquals(setOf(10_050, 10_051), disabledPlan.tunRoutes.single().uids)
+        assertTrue(disabledPlan.tunRoutes.isEmpty())
 
         val explicitOverridePlan = AppRoutingPlanner(
             appBypassDao = FakeAppBypassDao(
@@ -337,7 +337,7 @@ class AppRoutingPlannerTest {
             defaultProxyServer = defaultServer,
         )
         assertEquals(emptySet<Int>(), explicitOverridePlan.directUids)
-        assertEquals(setOf(10_050, 10_051), explicitOverridePlan.tunRoutes.single().uids)
+        assertEquals(setOf(10_050), explicitOverridePlan.tunRoutes.single().uids)
     }
 
     private class FakeAppBypassDao(
@@ -347,6 +347,7 @@ class AppRoutingPlannerTest {
         override suspend fun getAll(): List<AppBypassEntity> = assignments
         override suspend fun upsert(entity: AppBypassEntity) = Unit
         override suspend fun updateServerId(oldServerId: Long, newServerId: Long) = Unit
+        override suspend fun delete(profileId: Int, packageName: String) = Unit
         override suspend fun deleteAll() = Unit
         override suspend fun insertAll(entities: List<AppBypassEntity>) = Unit
     }

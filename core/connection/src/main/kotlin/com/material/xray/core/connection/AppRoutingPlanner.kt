@@ -82,7 +82,7 @@ class AppRoutingPlanner(
             .filter { it.route.mode == AppRouteMode.DefaultSelected && !it.route.alwaysProxied }
             .map { it.uid }
             .filter { it > 0 }
-            .toSet() + defaultSelectedUidsForUnassignedApps(appSnapshot.apps.map { it.uid }, assignmentUids + autoBypassUids)
+            .toSet()
         val alwaysProxiedUids = assignmentsWithUid
             .filter { it.route.mode == AppRouteMode.DefaultSelected && it.route.alwaysProxied }
             .map { it.uid }
@@ -313,14 +313,6 @@ class AppRoutingPlanner(
             if (isNotEmpty()) removeAt(lastIndex)
         }
     }
-
-    private fun defaultSelectedUidsForUnassignedApps(
-        installedUids: List<Int>,
-        assignmentUids: Set<Int>,
-    ): Set<Int> = installedUids
-        .asSequence()
-        .filter { it > 0 && it !in assignmentUids }
-        .toSet()
 
     private data class RoutedAppAssignment(
         val route: AppRouteAssignment,

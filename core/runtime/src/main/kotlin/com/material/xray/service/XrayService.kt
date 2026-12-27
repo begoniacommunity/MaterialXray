@@ -82,6 +82,7 @@ import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SessionTrafficMetrics
 import com.material.xray.core.model.SniffingMode
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
 import com.material.xray.core.model.primaryBalancerTag
 import com.material.xray.core.model.proxyOutboundCount
@@ -2451,9 +2452,12 @@ class XrayService(
             }
             .map { it.packageName }
             .distinct()
+        val defaultIsProxy = (runtimeSettings.routingFallbackOutbound ?: runtimeSettings.defaultOutbound) == XrayOutbound.Proxy
         val rootOnlyRouteCount = appRouteAssignments.count { entity ->
             val route = entity.routeAssignment()
-            route.mode == AppRouteMode.Server || route.mode == AppRouteMode.DefaultOutbound || route.alwaysProxied
+            route.mode == AppRouteMode.Server ||
+                route.alwaysProxied ||
+                (route.mode == AppRouteMode.DefaultSelected && !defaultIsProxy)
         }
 
         bypassPackages.forEach { packageName ->
@@ -2465,7 +2469,7 @@ class XrayService(
         if (rootOnlyRouteCount > 0) {
             logBuffer.append(
                 LogSource.APP,
-                "Rootless app routing: $rootOnlyRouteCount root-only app route(s) use the default selected server",
+                "Rootless app routing: $rootOnlyRouteCount root-only app route(s) follow the default outbound",
             )
         }
 

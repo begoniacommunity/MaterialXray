@@ -88,6 +88,10 @@ class AppBypassBulkActionTest {
 
         override suspend fun updateServerId(oldServerId: Long, newServerId: Long) = Unit
 
+        override suspend fun delete(profileId: Int, packageName: String) {
+            rows.value = rows.value.filterNot { it.profileId == profileId && it.packageName == packageName }
+        }
+
         override suspend fun deleteAll() {
             rows.value = emptyList()
         }

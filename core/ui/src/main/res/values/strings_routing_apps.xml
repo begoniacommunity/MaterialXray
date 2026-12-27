@@ -163,12 +163,13 @@
     <string name="apps_cancel">Cancel</string>
     <string name="apps_reset_to_defaults_title">Reset to defaults?</string>
     <string name="apps_bypass_all_title">Bypass all apps?</string>
-    <string name="apps_reset_to_defaults_description">All apps routing settings will be reset to the default selected config.</string>
+    <string name="apps_reset_to_defaults_description">All apps routing settings will be reset to the default outbound.</string>
     <string name="apps_bypass_all_description">All apps routing settings will be set to &quot;Not proxied&quot;.</string>
     <string name="apps_close">Close</string>
     <string name="apps_route_title">Route %1$s</string>
     <string name="apps_find_servers">Find servers</string>
     <string name="apps_route_default_outbound_title">Default outbound</string>
+    <string name="apps_route_default_outbound_with_mode">Default (%1$s)</string>
     <string name="apps_route_default_outbound_description">Use the default outbound selected on Settings page.</string>
     <string name="apps_route_default_server_title">Default selected server</string>
     <string name="apps_route_default_server_description">Use the server selected on Home page.</string>
@@ -200,7 +201,7 @@
     <string name="apps_import_action_proxy">Proxy</string>
     <string name="apps_import_server_label">Proxy server</string>
     <string name="apps_import_other_apps_not_proxied">Set other apps to &quot;Not proxied&quot;</string>
-    <string name="apps_import_other_apps_default_server">Set other apps to &quot;Default selected server&quot;</string>
+    <string name="apps_import_other_apps_default_server">Reset other apps to default</string>
     <string name="apps_import_other_apps_description">Uncheck to update only listed apps and keep other routes unchanged.</string>
     <string name="apps_import_confirm">Import</string>
     <string name="apps_import_clipboard_empty">Clipboard does not contain a list of app package names</string>
@@ -231,6 +232,7 @@
         <item quantity="other">Copied %1$d apps to clipboard</item>
     </plurals>
     <string name="apps_filter_all">All</string>
+    <string name="apps_filter_default">Default</string>
     <string name="apps_filter_proxied">Proxied</string>
     <string name="apps_filter_default_server">Default server</string>
     <string name="apps_filter_chip_with_count">%1$s (%2$d)</string>

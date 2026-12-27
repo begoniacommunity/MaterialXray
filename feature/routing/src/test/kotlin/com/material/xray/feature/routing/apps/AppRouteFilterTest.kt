@@ -1,5 +1,6 @@
 package com.material.xray.feature.routing.apps
 
+import com.material.xray.core.model.XrayOutbound
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -12,8 +13,8 @@ import org.junit.Test
 class AppRouteFilterTest {
 
     @Test
-    fun `matches covers all route sections including always proxied with specific server`() {
-        val defaultApp = app("Default", AppRouteKind.DEFAULT)
+    fun `matches covers all route sections across proxy direct and block default outbounds`() {
+        val defaultServerApp = app("DefaultServer", AppRouteKind.DEFAULT)
         val directApp = app("Direct", AppRouteKind.DIRECT)
         val bypassApp = app("Bypass", AppRouteKind.BYPASS)
         val inheritApp = app("Inherit", AppRouteKind.INHERIT)
@@ -21,7 +22,7 @@ class AppRouteFilterTest {
         val alwaysDefaultApp = app("AlwaysDefault", AppRouteKind.DEFAULT, alwaysProxied = true)
         val alwaysServerApp = app("AlwaysServer", AppRouteKind.SERVER, alwaysProxied = true)
         val allApps = listOf(
-            defaultApp,
+            defaultServerApp,
             directApp,
             bypassApp,
             inheritApp,
@@ -30,27 +31,44 @@ class AppRouteFilterTest {
             alwaysServerApp,
         )
 
-        val expectedByFilter = mapOf(
+        val expectedWithProxyDefault = mapOf(
             AppRouteFilter.All to allApps,
-            AppRouteFilter.Proxied to listOf(defaultApp, serverApp, alwaysDefaultApp, alwaysServerApp),
+            AppRouteFilter.Proxied to listOf(defaultServerApp, inheritApp, serverApp, alwaysDefaultApp, alwaysServerApp),
             AppRouteFilter.NotProxied to listOf(directApp),
-            AppRouteFilter.DefaultServer to listOf(defaultApp),
+            AppRouteFilter.DefaultOutbound to listOf(inheritApp),
+            AppRouteFilter.DefaultServer to listOf(defaultServerApp),
             AppRouteFilter.AlwaysProxied to listOf(alwaysDefaultApp, alwaysServerApp),
             AppRouteFilter.SpecificServer to listOf(serverApp),
             AppRouteFilter.BypassTun to listOf(bypassApp),
-            AppRouteFilter.DefaultOutbound to listOf(inheritApp),
         )
 
-        assertEquals(AppRouteFilter.entries.toSet(), expectedByFilter.keys)
-        expectedByFilter.forEach { (filter, expected) ->
-            assertEquals("Unexpected match for $filter", expected, allApps.filter(filter::matches))
+        assertEquals(AppRouteFilter.entries.toSet(), expectedWithProxyDefault.keys)
+        expectedWithProxyDefault.forEach { (filter, expected) ->
+            assertEquals("Unexpected match for $filter (Proxy)", expected, allApps.filter { filter.matches(it, XrayOutbound.Proxy) })
         }
+
+        assertEquals(
+            listOf(defaultServerApp, serverApp, alwaysDefaultApp, alwaysServerApp),
+            allApps.filter { AppRouteFilter.Proxied.matches(it, XrayOutbound.Direct) },
+        )
+        assertEquals(
+            listOf(directApp, inheritApp),
+            allApps.filter { AppRouteFilter.NotProxied.matches(it, XrayOutbound.Direct) },
+        )
+        assertEquals(
+            listOf(defaultServerApp, serverApp, alwaysDefaultApp, alwaysServerApp),
+            allApps.filter { AppRouteFilter.Proxied.matches(it, XrayOutbound.Block) },
+        )
+        assertEquals(
+            listOf(directApp),
+            allApps.filter { AppRouteFilter.NotProxied.matches(it, XrayOutbound.Block) },
+        )
     }
 
     @Test
     fun `filterApps narrows apps before recentlyInstalled applies the five-item limit`() {
         val newerDefaultApps = (10L..14L).map { installTime ->
-            app("Default$installTime", AppRouteKind.DEFAULT, firstInstallTime = installTime)
+            app("Default$installTime", AppRouteKind.INHERIT, firstInstallTime = installTime)
         }
         val olderDirectApps = (1L..6L).map { installTime ->
             app("Direct$installTime", AppRouteKind.DIRECT, firstInstallTime = installTime)
@@ -68,10 +86,10 @@ class AppRouteFilterTest {
     }
 
     @Test
-    fun `buildAppRouteFilterChips omits default server and unused extra chips when only default and direct exist`() {
+    fun `buildAppRouteFilterChips omits default and unused extra chips when only default and direct exist`() {
         val listed = listOf(
-            app("Browser", AppRouteKind.DEFAULT),
-            app("Messenger", AppRouteKind.DEFAULT),
+            app("Browser", AppRouteKind.INHERIT),
+            app("Messenger", AppRouteKind.INHERIT),
             app("Bank", AppRouteKind.DIRECT),
         )
 
@@ -92,16 +110,42 @@ class AppRouteFilterTest {
     }
 
     @Test
+    fun `buildAppRouteFilterChips supports whitelist setup with direct default outbound`() {
+        val listed = listOf(
+            app("Telegram", AppRouteKind.DEFAULT),
+            app("YouTube", AppRouteKind.DEFAULT),
+            app("Browser", AppRouteKind.INHERIT),
+            app("Bank", AppRouteKind.INHERIT),
+        )
+
+        val chips = buildAppRouteFilterChips(
+            listedApps = listed,
+            countedApps = listed,
+            selectedFilter = AppRouteFilter.All,
+            defaultOutbound = XrayOutbound.Direct,
+        )
+
+        assertEquals(
+            listOf(
+                AppRouteFilterChip(AppRouteFilter.All, 4),
+                AppRouteFilterChip(AppRouteFilter.Proxied, 2),
+                AppRouteFilterChip(AppRouteFilter.NotProxied, 2),
+            ),
+            chips,
+        )
+    }
+
+    @Test
     fun `buildAppRouteFilterChips emits all rootful chips in picker order with aggregated proxied count`() {
         val listed = listOf(
-            app("Default1", AppRouteKind.DEFAULT),
-            app("Default2", AppRouteKind.DEFAULT),
+            app("Inherit1", AppRouteKind.INHERIT),
+            app("Inherit2", AppRouteKind.INHERIT),
+            app("DefaultServer", AppRouteKind.DEFAULT),
             app("AlwaysDefault", AppRouteKind.DEFAULT, alwaysProxied = true),
             app("AlwaysServer", AppRouteKind.SERVER, alwaysProxied = true),
             app("Server", AppRouteKind.SERVER),
             app("Direct", AppRouteKind.DIRECT),
             app("Bypass", AppRouteKind.BYPASS),
-            app("Inherit", AppRouteKind.INHERIT),
         )
 
         val chips = buildAppRouteFilterChips(
@@ -113,13 +157,13 @@ class AppRouteFilterTest {
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 8),
-                AppRouteFilterChip(AppRouteFilter.Proxied, 5),
+                AppRouteFilterChip(AppRouteFilter.Proxied, 6),
                 AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
-                AppRouteFilterChip(AppRouteFilter.DefaultServer, 2),
+                AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 2),
+                AppRouteFilterChip(AppRouteFilter.DefaultServer, 1),
                 AppRouteFilterChip(AppRouteFilter.AlwaysProxied, 2),
                 AppRouteFilterChip(AppRouteFilter.SpecificServer, 1),
                 AppRouteFilterChip(AppRouteFilter.BypassTun, 1),
-                AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 1),
             ),
             chips,
         )
@@ -128,13 +172,13 @@ class AppRouteFilterTest {
     @Test
     fun `buildAppRouteFilterChips keeps chip visibility from listed apps while counting search matches`() {
         val listed = listOf(
-            app("Chrome", AppRouteKind.DEFAULT),
+            app("Chrome", AppRouteKind.INHERIT),
             app("Telegram", AppRouteKind.SERVER),
             app("Sber", AppRouteKind.DIRECT),
             app("VpnService", AppRouteKind.BYPASS),
         )
         val searchMatched = listOf(
-            app("Chrome", AppRouteKind.DEFAULT),
+            app("Chrome", AppRouteKind.INHERIT),
             app("Sber", AppRouteKind.DIRECT),
         )
 
@@ -149,7 +193,7 @@ class AppRouteFilterTest {
                 AppRouteFilterChip(AppRouteFilter.All, 2),
                 AppRouteFilterChip(AppRouteFilter.Proxied, 1),
                 AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
-                AppRouteFilterChip(AppRouteFilter.DefaultServer, 1),
+                AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 1),
                 AppRouteFilterChip(AppRouteFilter.SpecificServer, 0),
                 AppRouteFilterChip(AppRouteFilter.BypassTun, 0),
             ),
@@ -160,7 +204,7 @@ class AppRouteFilterTest {
     @Test
     fun `buildAppRouteFilterChips keeps selected chip visible even when its count becomes zero`() {
         val listed = listOf(
-            app("Browser", AppRouteKind.DEFAULT),
+            app("Browser", AppRouteKind.INHERIT),
             app("Bank", AppRouteKind.DIRECT),
         )
 
@@ -179,19 +223,19 @@ class AppRouteFilterTest {
             withMissingServer,
         )
 
-        val withDefaultServerSelected = buildAppRouteFilterChips(
+        val withDefaultSelected = buildAppRouteFilterChips(
             listedApps = listed,
             countedApps = listed,
-            selectedFilter = AppRouteFilter.DefaultServer,
+            selectedFilter = AppRouteFilter.DefaultOutbound,
         )
         assertEquals(
             listOf(
                 AppRouteFilterChip(AppRouteFilter.All, 2),
                 AppRouteFilterChip(AppRouteFilter.Proxied, 1),
                 AppRouteFilterChip(AppRouteFilter.NotProxied, 1),
-                AppRouteFilterChip(AppRouteFilter.DefaultServer, 1),
+                AppRouteFilterChip(AppRouteFilter.DefaultOutbound, 1),
             ),
-            withDefaultServerSelected,
+            withDefaultSelected,
         )
     }
 
@@ -272,14 +316,15 @@ class AppRouteFilterTest {
     @Test
     fun `AppRouteFilterController resets rootful filter permanently and updates state eagerly when root turns off`() = runTest {
         val useRootService = MutableStateFlow(true)
+        val defaultOutbound = MutableStateFlow(XrayOutbound.Proxy)
         val rootfulListed = listOf(
-            app("Chrome", AppRouteKind.DEFAULT, firstInstallTime = 1L),
+            app("Chrome", AppRouteKind.INHERIT, firstInstallTime = 1L),
             app("Telegram", AppRouteKind.SERVER, firstInstallTime = 2L),
             app("Bank", AppRouteKind.DIRECT, firstInstallTime = 3L),
         )
         val rootlessListed = listOf(
-            app("Chrome", AppRouteKind.DEFAULT, firstInstallTime = 1L),
-            app("Telegram", AppRouteKind.DEFAULT, firstInstallTime = 2L),
+            app("Chrome", AppRouteKind.INHERIT, firstInstallTime = 1L),
+            app("Telegram", AppRouteKind.INHERIT, firstInstallTime = 2L),
             app("Bank", AppRouteKind.DIRECT, firstInstallTime = 3L),
         )
         val snapshots = MutableStateFlow(
@@ -288,6 +333,7 @@ class AppRouteFilterTest {
         val controller = AppRouteFilterController(
             scope = backgroundScope,
             useRootService = useRootService,
+            defaultOutbound = defaultOutbound,
         )
         val filteredState = controller.observeFilteredState(
             snapshots = snapshots,
@@ -332,11 +378,11 @@ class AppRouteFilterTest {
     fun `AppRouteFilterController ignores rootful selection while root is off and keeps All when root returns`() = runTest {
         val useRootService = MutableStateFlow(false)
         val rootlessListed = listOf(
-            app("Chrome", AppRouteKind.DEFAULT, firstInstallTime = 1L),
+            app("Chrome", AppRouteKind.INHERIT, firstInstallTime = 1L),
             app("Bank", AppRouteKind.DIRECT, firstInstallTime = 2L),
         )
         val rootfulListed = listOf(
-            app("Chrome", AppRouteKind.DEFAULT, firstInstallTime = 1L),
+            app("Chrome", AppRouteKind.INHERIT, firstInstallTime = 1L),
             app("VpnService", AppRouteKind.BYPASS, firstInstallTime = 2L),
         )
         val snapshots = MutableStateFlow(
@@ -368,7 +414,7 @@ class AppRouteFilterTest {
         name: String,
         kind: AppRouteKind,
         alwaysProxied: Boolean = false,
-        firstInstallTime: Long = 0,
+        firstInstallTime: Long = 0L,
     ) = AppItem(
         appKey = "0:$name",
         packageName = "com.example.${name.lowercase()}",
@@ -381,8 +427,8 @@ class AppRouteFilterTest {
         routeKey = kind.name,
         routeKind = kind,
         alwaysProxied = alwaysProxied,
-        customRouted = kind != AppRouteKind.DEFAULT || alwaysProxied,
-        routeTitle = AppRouteText.Raw("Route"),
+        customRouted = kind != AppRouteKind.INHERIT || alwaysProxied,
+        routeTitle = AppRouteText.Raw(name),
         routeDescription = AppRouteText.Raw(""),
         firstInstallTime = firstInstallTime,
     )

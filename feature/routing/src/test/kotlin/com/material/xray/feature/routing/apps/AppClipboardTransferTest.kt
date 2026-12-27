@@ -238,7 +238,7 @@ class AppClipboardTransferTest {
             installedApps = installed,
             currentAssignments = existing,
             matchedPackages = setOf("org.telegram.messenger", "com.google.android.gms"),
-            targetAssignment = AppRouteAssignment(AppRouteMode.DefaultSelected),
+            targetAssignment = AppRouteAssignment(AppRouteMode.DefaultOutbound),
             replaceOtherApps = true,
         )
 
@@ -351,14 +351,14 @@ class AppClipboardTransferTest {
             installedApps = installed,
             currentAssignments = emptyList(),
             matchedPackages = setOf("org.telegram.messenger"),
-            targetAssignment = AppRouteAssignment(AppRouteMode.DefaultSelected),
+            targetAssignment = AppRouteAssignment(AppRouteMode.DefaultOutbound),
             replaceOtherApps = true,
         )
         val second = buildImportedAppAssignments(
             installedApps = installed,
             currentAssignments = first,
             matchedPackages = setOf("org.telegram.messenger"),
-            targetAssignment = AppRouteAssignment(AppRouteMode.DefaultSelected),
+            targetAssignment = AppRouteAssignment(AppRouteMode.DefaultOutbound),
             replaceOtherApps = true,
         )
 
@@ -395,12 +395,32 @@ class AppClipboardTransferTest {
             ),
         )
         assertEquals(
-            AppRouteAssignment(AppRouteMode.DefaultSelected, alwaysProxied = false),
+            AppRouteAssignment(AppRouteMode.DefaultOutbound),
             resolveImportTargetAssignment(
                 action = AppClipboardImportAction.Proxy,
                 proxyOption = serverOption,
                 alwaysProxied = true,
                 useRootService = false,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.DefaultOutbound),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.Proxy,
+                proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
+                alwaysProxied = false,
+                useRootService = true,
+                defaultOutbound = XrayOutbound.Proxy,
+            ),
+        )
+        assertEquals(
+            AppRouteAssignment(AppRouteMode.DefaultSelected),
+            resolveImportTargetAssignment(
+                action = AppClipboardImportAction.Proxy,
+                proxyOption = AppsViewModel.DEFAULT_ROUTE_OPTION,
+                alwaysProxied = false,
+                useRootService = true,
+                defaultOutbound = XrayOutbound.Direct,
             ),
         )
         assertEquals(
