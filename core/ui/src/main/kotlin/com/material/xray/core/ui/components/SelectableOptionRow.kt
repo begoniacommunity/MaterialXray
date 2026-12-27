@@ -1,5 +1,9 @@
 package com.material.xray.core.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +17,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,9 +63,14 @@ fun SelectableOptionRow(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.38f,
+        animationSpec = tween(durationMillis = 180),
+        label = "selectableRowAlpha",
+    )
     Row(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(contentAlpha)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .selectable(
@@ -92,18 +102,28 @@ fun SelectableOptionRow(
 private fun SelectionIndicator(selected: Boolean) {
     val primary = MaterialTheme.colorScheme.primary
     val outline = MaterialTheme.colorScheme.outline
+    val ringColor by animateColorAsState(
+        targetValue = if (selected) primary else outline,
+        animationSpec = tween(durationMillis = 180),
+        label = "radioRingColor",
+    )
+    val dotScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "radioDotScale",
+    )
 
     Canvas(modifier = Modifier.size(20.dp)) {
         val strokeWidth = 2.dp.toPx()
         drawCircle(
-            color = if (selected) primary else outline,
+            color = ringColor,
             radius = size.minDimension / 2 - strokeWidth / 2,
             style = Stroke(width = strokeWidth),
         )
-        if (selected) {
+        if (dotScale > 0f) {
             drawCircle(
                 color = primary,
-                radius = size.minDimension * 0.28f,
+                radius = size.minDimension * 0.28f * dotScale,
             )
         }
     }
