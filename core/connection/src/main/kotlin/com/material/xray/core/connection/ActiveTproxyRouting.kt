@@ -8,6 +8,8 @@ import com.material.xray.core.model.ConnectionProgress
 import com.material.xray.core.model.ConnectionState
 import com.material.xray.core.model.OtherVpnMode
 import com.material.xray.core.model.RootConnectionBackend
+import com.material.xray.core.model.ServerConfig
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
 import com.material.xray.core.xray.TetherIngressState
 import com.material.xray.core.xray.TproxyRuntimeState
@@ -27,6 +29,7 @@ internal class ActiveTproxyRouting(
     private val isProcessAlive: suspend (pid: Int) -> Boolean,
     private val isRootProcessAlive: suspend (pid: Int) -> Boolean,
     private val rootDnsProxy: RootDnsProxyController = NoOpRootDnsProxyController,
+    private val activeServer: () -> ServerConfig? = { null },
 ) {
     private val tetherIngress = TetherIngressController(gateway, log)
 
@@ -162,8 +165,7 @@ internal class ActiveTproxyRouting(
                 baseRouteTable = runtimeSettings.routeTable,
                 includeProxyRoutes = false,
                 includeTunRoutes = true,
-                includeDefaultSelectedRoute = tproxyState.groups.any { it.routeKey == Long.MIN_VALUE } ||
-                    !runtimeSettings.usesProxyAsRoutingDefault(),
+                includeDefaultSelectedRoute = shouldIncludeDefaultSelectedRoute(persistedState, tproxyState, runtimeSettings),
                 allowIpv6 = runtimeSettings.allowIpv6,
             )
             val plan = gateway.createPlan(
@@ -206,8 +208,7 @@ internal class ActiveTproxyRouting(
             baseRouteTable = runtimeSettings.routeTable,
             includeProxyRoutes = false,
             includeTunRoutes = true,
-            includeDefaultSelectedRoute = tproxyState.groups.any { it.routeKey == Long.MIN_VALUE } ||
-                !runtimeSettings.usesProxyAsRoutingDefault(),
+            includeDefaultSelectedRoute = shouldIncludeDefaultSelectedRoute(persistedState, tproxyState, runtimeSettings),
             allowIpv6 = runtimeSettings.allowIpv6,
         )
         if (appRoutingPlan.proxyServerIds != persistedState.appProxyServerIds) return false
@@ -274,8 +275,7 @@ internal class ActiveTproxyRouting(
             baseRouteTable = runtimeSettings.routeTable,
             includeProxyRoutes = false,
             includeTunRoutes = true,
-            includeDefaultSelectedRoute = tproxyState.groups.any { it.routeKey == Long.MIN_VALUE } ||
-                !runtimeSettings.usesProxyAsRoutingDefault(),
+            includeDefaultSelectedRoute = shouldIncludeDefaultSelectedRoute(persistedState, tproxyState, runtimeSettings),
             allowIpv6 = runtimeSettings.allowIpv6,
         )
         val bypassUids = if (environment.appUid > 0) {
@@ -296,6 +296,18 @@ internal class ActiveTproxyRouting(
                 blockedUids = appRoutingPlan.blockedUids - environment.appUid,
             ),
         )
+    }
+
+    private fun shouldIncludeDefaultSelectedRoute(
+        persistedState: XrayState,
+        tproxyState: TproxyRuntimeState,
+        runtimeSettings: XrayRuntimeSettings,
+    ): Boolean {
+        if (tproxyState.groups.any { it.routeKey == Long.MIN_VALUE }) return true
+        val usesProxyDefault = activeServer()?.let(runtimeSettings::usesProxyAsRoutingDefault)
+            ?: persistedState.usesProxyDefaultRoute
+            ?: ((runtimeSettings.routingFallbackOutbound ?: runtimeSettings.defaultOutbound) == XrayOutbound.Proxy)
+        return !usesProxyDefault
     }
 }
 

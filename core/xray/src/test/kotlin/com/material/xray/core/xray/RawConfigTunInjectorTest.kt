@@ -930,6 +930,65 @@ class RawConfigTunInjectorTest {
         assertEquals("direct", rules[defaultServerFallbackIndex].getValue("outboundTag").jsonPrimitive.content)
     }
 
+    @Test
+    fun `rawConfigDefaultOutbound and Default specific-server fallback classify custom-tagged blackhole and freedom outbounds by protocol`() {
+        val denyRawJson = """
+            {
+              "outbounds": [
+                {"tag":"proxy","protocol":"vless","settings":{}},
+                {"tag":"deny","protocol":"blackhole"}
+              ],
+              "routing": {"rules": [
+                {"domain":["domain:proxied.example"],"outboundTag":"proxy"},
+                {"id":"final","name":"Deny rest","network":"tcp,udp","outboundTag":"deny"}
+              ]}
+            }
+        """.trimIndent()
+        val bypassRawJson = """
+            {
+              "outbounds": [
+                {"tag":"proxy","protocol":"vless","settings":{}},
+                {"tag":"bypass-out","protocol":"freedom"}
+              ],
+              "routing": {"rules": [
+                {"network":"tcp,udp","outboundTag":"bypass-out"}
+              ]}
+            }
+        """.trimIndent()
+
+        assertEquals(XrayOutbound.Block, injector.rawConfigDefaultOutbound(denyRawJson))
+        assertEquals(XrayOutbound.Direct, injector.rawConfigDefaultOutbound(bypassRawJson))
+
+        val result = injector.inject(
+            rawJson = denyRawJson,
+            tunName = "xray0",
+            fwmark = 1,
+            dnsServers = "",
+            domesticDnsServers = "",
+            logLevel = XrayLogLevel.Error,
+            defaultOutbound = XrayOutbound.Proxy,
+            bypassLan = false,
+            routingRules = emptyList(),
+            appProxyRoutes = listOf(
+                AppProxyRoute(
+                    inboundTag = "app-in-default-7",
+                    routeIndex = 1,
+                    outboundTag = "app-proxy-default-7",
+                    server = server("Server 7"),
+                    applyRoutingRules = true,
+                    inheritDefaultFallback = true,
+                ),
+            ),
+            physicalInterface = null,
+        )
+        val rules = json.parseToJsonElement(result).jsonObject.getValue("routing").jsonObject
+            .getValue("rules").jsonArray.map { it.jsonObject }
+        val defaultServerFallback = rules.last {
+            it.sourceAddresses() == appRouteSourceAddresses(1) && it["domain"] == null
+        }
+        assertEquals("block", defaultServerFallback.getValue("outboundTag").jsonPrimitive.content)
+    }
+
     private fun server(name: String) = ServerConfig(
         protocol = Protocol.VLESS,
         name = name,

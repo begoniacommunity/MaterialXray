@@ -24,7 +24,9 @@ import com.material.xray.core.database.entity.ServerEntity
 import com.material.xray.core.database.entity.SubscriptionEntity
 import com.material.xray.core.database.entity.routeAssignment
 import com.material.xray.core.database.entity.toAppBypassEntity
+import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.RoutingPolicyControl
+import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SubscriptionAppRouting
 import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.appKey
@@ -34,15 +36,18 @@ import com.material.xray.core.runtime.AlwaysOnVpnState
 import com.material.xray.core.runtime.RoutingChangeManager
 import com.material.xray.core.ui.R
 import com.material.xray.core.ui.text.labelResource
+import com.material.xray.core.xray.ConfigGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -144,11 +149,25 @@ class AppsViewModel(
     private var routingRefreshJob: Job? = null
     private val routeWriteMutex = Mutex()
 
+    private val selectedRawServerConfig: Flow<ServerConfig?> = combine(
+        settingsRepository.lastServerId,
+        serverRepository.observeAll(),
+    ) { selectedServerId, servers ->
+        val entity = servers.firstOrNull { it.id == selectedServerId } ?: return@combine null
+        if (entity.protocol != Protocol.RAW.name) return@combine null
+        runCatching { serverRepository.parseConfig(entity) }.getOrNull()
+    }.distinctUntilChanged().flowOn(defaultDispatcher)
+
     val effectiveDefaultOutbound: StateFlow<XrayOutbound> = combine(
         settingsRepository.defaultOutbound,
         settingsRepository.routingFallbackOutbound,
-    ) { defaultOutbound, fallbackOutbound ->
-        fallbackOutbound ?: defaultOutbound
+        selectedRawServerConfig,
+    ) { defaultOutbound, fallbackOutbound, rawServer ->
+        ConfigGenerator().effectiveDefaultOutbound(
+            server = rawServer,
+            defaultOutbound = defaultOutbound,
+            routingFallbackOutbound = fallbackOutbound,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, XrayOutbound.Proxy)
 
     private val routeFilterController = AppRouteFilterController(

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -80,11 +81,12 @@ internal class RawConfigTunInjector(
         val rawCatchAllTarget = rawRouting.defaultTcpRouteTarget()
         val defaultRouteTarget = rawCatchAllTarget
             ?: XrayRouteTarget.Outbound(proxyOutboundTag)
-        val proxyRouteTarget = when (defaultRouteTarget) {
-            is XrayRouteTarget.Balancer -> defaultRouteTarget
-            else -> XrayRouteTarget.Outbound(proxyOutboundTag)
+        val effectiveFallbackOutbound = rawCatchAllTarget.toFallbackOutbound(normalizedOutbounds.all, rawRouting) ?: defaultOutbound
+        val proxyRouteTarget = if (defaultRouteTarget is XrayRouteTarget.Balancer && effectiveFallbackOutbound == XrayOutbound.Proxy) {
+            defaultRouteTarget
+        } else {
+            XrayRouteTarget.Outbound(proxyOutboundTag)
         }
-        val effectiveFallbackOutbound = rawCatchAllTarget.toFallbackOutbound() ?: defaultOutbound
 
         val appProxyOutbounds = appProxyRoutes.filter { it.outboundTag != "proxy" }.map { route ->
             buildProxyOutbound(route.server, fwmark, physicalInterface, route.outboundTag, allowIpv6)
@@ -178,7 +180,9 @@ internal class RawConfigTunInjector(
 
     fun rawConfigDefaultOutbound(rawJson: String): XrayOutbound? = runCatching {
         val obj = json.parseToJsonElement(rawJson) as? JsonObject ?: return null
-        (obj["routing"] as? JsonObject).defaultTcpRouteTarget().toFallbackOutbound()
+        val outbounds = (obj["outbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val routing = obj["routing"] as? JsonObject
+        routing.defaultTcpRouteTarget().toFallbackOutbound(outbounds, routing)
     }.getOrNull()
 
     private fun mergeRouting(
@@ -258,17 +262,91 @@ internal class RawConfigTunInjector(
         )
     }
 
-    private fun XrayRouteTarget?.toFallbackOutbound(): XrayOutbound? = when (this) {
+    private fun XrayRouteTarget?.toFallbackOutbound(
+        outbounds: List<JsonObject>,
+        routing: JsonObject?,
+        visitedTags: Set<String> = emptySet(),
+    ): XrayOutbound? = when (this) {
         null -> null
-
-        XrayRouteTarget.Outbound("direct") -> XrayOutbound.Direct
-
-        XrayRouteTarget.Outbound("block") -> XrayOutbound.Block
-
-        is XrayRouteTarget.Balancer,
-        is XrayRouteTarget.Outbound,
-        -> XrayOutbound.Proxy
+        is XrayRouteTarget.Outbound -> resolveOutboundCategory(tag, outbounds, routing, visitedTags)
+        is XrayRouteTarget.Balancer -> resolveBalancerCategory(tag, outbounds, routing, visitedTags)
     }
+
+    private fun resolveOutboundCategory(
+        tag: String,
+        outbounds: List<JsonObject>,
+        routing: JsonObject?,
+        visitedTags: Set<String>,
+    ): XrayOutbound? {
+        val tagKey = tag.lowercase()
+        if (tagKey in visitedTags) return null
+        val outbound = outbounds.firstOrNull { it["tag"]?.jsonPrimitive?.contentOrNull == tag }
+            ?: outbounds.firstOrNull { it["tag"]?.jsonPrimitive?.contentOrNull.equals(tag, ignoreCase = true) }
+        val protocol = outbound?.get("protocol")?.jsonPrimitive?.contentOrNull?.lowercase()
+        return when (protocol) {
+            "blackhole",
+            "block",
+            -> XrayOutbound.Block
+
+            "freedom",
+            "direct",
+            -> {
+                val dialerTag = outbound.dialerProxyTag()
+                if (dialerTag != null) {
+                    resolveOutboundCategory(dialerTag, outbounds, routing, visitedTags + tagKey) ?: XrayOutbound.Direct
+                } else {
+                    XrayOutbound.Direct
+                }
+            }
+
+            "dns",
+            "loopback",
+            -> null
+
+            null -> when {
+                tag.equals("direct", ignoreCase = true) -> XrayOutbound.Direct
+                tag.equals("block", ignoreCase = true) -> XrayOutbound.Block
+                else -> XrayOutbound.Proxy
+            }
+
+            else -> XrayOutbound.Proxy
+        }
+    }
+
+    private fun resolveBalancerCategory(
+        balancerTag: String,
+        outbounds: List<JsonObject>,
+        routing: JsonObject?,
+        visitedTags: Set<String>,
+    ): XrayOutbound {
+        val balancer = (routing?.get("balancers") as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.firstOrNull { it["tag"]?.jsonPrimitive?.contentOrNull == balancerTag }
+            ?: return XrayOutbound.Proxy
+        val selectors = (balancer["selector"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty) }
+            .orEmpty()
+        val fallbackTag = (balancer["fallbackTag"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+        val matchedTags = outbounds.mapNotNull { outbound ->
+            outbound["tag"]?.jsonPrimitive?.contentOrNull?.takeIf { tag ->
+                selectors.any(tag::startsWith) || tag == fallbackTag
+            }
+        }
+        val categories = matchedTags
+            .mapNotNull { resolveOutboundCategory(it, outbounds, routing, visitedTags) }
+            .distinct()
+        return categories.singleOrNull() ?: XrayOutbound.Proxy
+    }
+
+    private fun JsonObject.dialerProxyTag(): String? = (get("streamSettings") as? JsonObject)
+        ?.let { it["sockopt"] as? JsonObject }
+        ?.let { it["dialerProxy"] as? JsonPrimitive }
+        ?.contentOrNull
+        ?.takeIf(String::isNotBlank)
+        ?: (get("proxySettings") as? JsonObject)
+            ?.let { it["tag"] as? JsonPrimitive }
+            ?.contentOrNull
+            ?.takeIf(String::isNotBlank)
 
     private fun normalizeOutbounds(
         outbounds: JsonArray?,
@@ -322,7 +400,8 @@ internal class RawConfigTunInjector(
         ?.firstNotNullOfOrNull { rule -> rule.takeIf { it.isCatchAllTcpRoute() }?.routeTarget() }
 
     private fun JsonObject.isCatchAllTcpRoute(): Boolean {
-        if (keys.any { it !in DEFAULT_ROUTE_FIELDS }) return false
+        if (keys.any { it !in ROUTINE_DEFAULT_ROUTE_FIELDS }) return false
+        if ((get("enabled") as? JsonPrimitive)?.booleanOrNull == false) return false
         val type = (get("type") as? JsonPrimitive)?.contentOrNull
         if (type != null && type != "field") return false
 
@@ -336,7 +415,8 @@ internal class RawConfigTunInjector(
     }
 
     private fun JsonObject.isRoutineDefaultRoute(): Boolean {
-        if (keys.any { it !in setOf("type", "id", "name", "__name__", "ruleTag", "enabled", "outboundTag", "balancerTag", "network") }) return false
+        if (keys.any { it !in ROUTINE_DEFAULT_ROUTE_FIELDS }) return false
+        if ((get("enabled") as? JsonPrimitive)?.booleanOrNull == false) return false
         val networks = when (val network = get("network")) {
             is JsonPrimitive -> network.contentOrNull?.split(',').orEmpty()
             is JsonArray -> network.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.flatMap { it.split(',') }
@@ -356,7 +436,17 @@ internal class RawConfigTunInjector(
     }
 
     private companion object {
-        val DEFAULT_ROUTE_FIELDS = setOf("type", "network", "outboundTag", "balancerTag", "ruleTag")
+        val ROUTINE_DEFAULT_ROUTE_FIELDS = setOf(
+            "type",
+            "id",
+            "name",
+            "__name__",
+            "ruleTag",
+            "enabled",
+            "outboundTag",
+            "balancerTag",
+            "network",
+        )
     }
 
     private data class NormalizedOutbounds(

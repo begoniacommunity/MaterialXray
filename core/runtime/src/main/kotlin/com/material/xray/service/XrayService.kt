@@ -903,7 +903,7 @@ class XrayService(
             server = config,
             runtimeSettings = effectiveRuntimeSettings,
             establishVpnInterface = {
-                setupVpnInterface(effectiveRuntimeSettings, requireNotNull(rootlessNetworkPlan))?.fd
+                setupVpnInterface(config, effectiveRuntimeSettings, requireNotNull(rootlessNetworkPlan))?.fd
             },
             syntheticDnsAddress = rootlessNetworkPlan?.syntheticDnsAddress,
             transitionState = transitionState,
@@ -2393,6 +2393,7 @@ class XrayService(
     }
 
     private suspend fun setupVpnInterface(
+        server: ServerConfig,
         runtimeSettings: XrayRuntimeSettings,
         networkPlan: RootlessVpnNetworkPlan,
     ): ParcelFileDescriptor? {
@@ -2452,7 +2453,11 @@ class XrayService(
             }
             .map { it.packageName }
             .distinct()
-        val defaultIsProxy = (runtimeSettings.routingFallbackOutbound ?: runtimeSettings.defaultOutbound) == XrayOutbound.Proxy
+        val defaultIsProxy = ConfigGenerator().effectiveDefaultOutbound(
+            server = server,
+            defaultOutbound = runtimeSettings.defaultOutbound,
+            routingFallbackOutbound = runtimeSettings.routingFallbackOutbound,
+        ) == XrayOutbound.Proxy
         val rootOnlyRouteCount = appRouteAssignments.count { entity ->
             val route = entity.routeAssignment()
             route.mode == AppRouteMode.Server ||

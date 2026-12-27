@@ -405,13 +405,11 @@ internal data class GeneratedXrayConfig(
     val inbounds: List<XrayInbound>?,
 )
 
-internal fun XrayRuntimeSettings.usesProxyAsRoutingDefault(server: ServerConfig? = null): Boolean {
-    val rawConfig = server?.rawConfigJson?.takeIf { server.protocol == Protocol.RAW && it.isNotBlank() }
-    if (rawConfig != null) {
-        ConfigGenerator().rawConfigDefaultOutbound(rawConfig)?.let { return it == XrayOutbound.Proxy }
-    }
-    return (routingFallbackOutbound ?: defaultOutbound) == XrayOutbound.Proxy
-}
+internal fun XrayRuntimeSettings.usesProxyAsRoutingDefault(server: ServerConfig): Boolean = ConfigGenerator().effectiveDefaultOutbound(
+    server = server,
+    defaultOutbound = defaultOutbound,
+    routingFallbackOutbound = routingFallbackOutbound,
+) == XrayOutbound.Proxy
 
 private fun List<String>.describeDnsServers(): String = joinToString().ifEmpty { "none" }
 

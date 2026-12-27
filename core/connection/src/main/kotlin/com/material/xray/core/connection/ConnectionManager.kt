@@ -98,6 +98,7 @@ class ConnectionManager(
         isProcessAlive = ::isProcessAlive,
         isRootProcessAlive = processSupervisor::isAlive,
         rootDnsProxy = rootDnsProxy,
+        activeServer = { configWriter.active?.server },
     )
 
     @Volatile private var runtimeState: XrayRuntimeState = XrayRuntimeState.Inactive
@@ -159,6 +160,7 @@ class ConnectionManager(
 
             val xrayServer = resolveServer(server, runtimeSettings.allowIpv6) ?: return
 
+            val usesProxyDefaultRoute = runtimeSettings.usesProxyAsRoutingDefault(xrayServer)
             val appRoutingPlan = executeStep(
                 ConnectionStep(
                     "Build app routing plan",
@@ -170,7 +172,7 @@ class ConnectionManager(
                         includeProxyRoutes = managesSystemRouting,
                         includeTunRoutes = managesSystemRouting,
                         includeDefaultSelectedRoute = rootBackend != RootConnectionBackend.Tproxy ||
-                            !runtimeSettings.usesProxyAsRoutingDefault(xrayServer),
+                            !usesProxyDefaultRoute,
                         defaultProxyServer = xrayServer,
                         allowIpv6 = runtimeSettings.allowIpv6,
                     )
@@ -266,6 +268,7 @@ class ConnectionManager(
                 xrayApiEndpoint = xrayApiEndpoint,
                 tproxyPlan = finalTproxyPlan,
                 dnsProxy = dnsProxy,
+                usesProxyDefaultRoute = usesProxyDefaultRoute,
             )
             if (!prepareTproxyInterception(setup)) return
 
@@ -792,6 +795,7 @@ class ConnectionManager(
                 } else {
                     null
                 },
+                usesProxyDefaultRoute = setup.usesProxyDefaultRoute,
             ),
         )
     }
@@ -1133,6 +1137,7 @@ class ConnectionManager(
         val xrayApiEndpoint: XrayApiEndpoint,
         val tproxyPlan: TproxyTrafficPlan?,
         val dnsProxy: ActiveRootDnsProxy? = null,
+        val usesProxyDefaultRoute: Boolean = true,
     ) {
         val fwmark: Int get() = runtimeSettings.fwmark
         val routeTable: Int get() = runtimeSettings.routeTable

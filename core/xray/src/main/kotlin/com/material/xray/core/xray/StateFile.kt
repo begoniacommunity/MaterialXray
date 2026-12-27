@@ -114,6 +114,8 @@ data class XrayState(
     val dnsProxyPort: Int? = null,
     /** Whether Root TUN tether routing uses kernel `addrtype` (`true`), static snapshot (`false`), or is inactive (`null`). */
     val tunTetherDynamicLocalAddresses: Boolean? = null,
+    /** Whether the active config's default fallback route sends unmatched traffic through Xray's proxy outbound. */
+    val usesProxyDefaultRoute: Boolean? = null,
 )
 
 /**
