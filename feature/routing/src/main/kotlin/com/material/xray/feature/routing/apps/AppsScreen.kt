@@ -5,8 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.util.LruCache
 import android.widget.Toast
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,7 +43,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,9 +64,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -76,6 +89,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
@@ -193,20 +208,28 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
 
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val routeWidthLimit = ((maxWidth - 32.dp) * 0.45f).coerceAtLeast(28.dp)
-                Crossfade(targetState = listMode, animationSpec = tween(220), label = "appsSearch") { mode ->
+                val currentVisibleApps = if (listMode == AppListMode.Recent) recentApps else apps
+                AnimatedContent(
+                    targetState = AppListViewSlice(listMode, routeFilter, currentVisibleApps),
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                    contentKey = { slice -> slice.mode to slice.filter },
+                    label = "appsListTransition",
+                ) { slice ->
                     val listState = rememberLazyListState()
-                    LaunchedEffect(mode, searchQuery, routeFilter) { listState.scrollToItem(0) }
-                    val visibleApps = if (mode == AppListMode.Recent) recentApps else apps
-                    val groupedApps = remember(visibleApps, mode, splitDefaultByProfile) {
-                        visibleApps.groupBy { if (mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }
+                    LaunchedEffect(searchQuery) { listState.scrollToItem(0) }
+                    val groupedApps = remember(slice.apps, slice.mode, splitDefaultByProfile) {
+                        slice.apps.groupBy { if (slice.mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }
                     }
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentBottomPadding)) {
-                        if (mode == AppListMode.Recent) {
+                        if (slice.mode == AppListMode.All) {
+                            item(key = "listTopAnchor", contentType = "anchor") {}
+                        }
+                        if (slice.mode == AppListMode.Recent) {
                             item(key = "recentHeading", contentType = "section") {
                                 AppSectionHeading(stringResource(R.string.apps_recently_installed), showDivider = false)
                             }
                         }
-                        if (visibleApps.isEmpty()) {
+                        if (slice.apps.isEmpty()) {
                             item(key = "empty", contentType = "empty") {
                                 Text(
                                     stringResource(R.string.apps_no_results),
@@ -221,7 +244,7 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
                                 item(key = group.itemKey, contentType = "section") {
                                     AppSectionHeading(
                                         appGroupHeadingTitle(group, showAdvancedOptions, profileNames),
-                                        Modifier.animateItem(),
+                                        Modifier.animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(180), placementSpec = null),
                                     )
                                 }
                             }
@@ -230,58 +253,19 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
                                 key = { it.appKey },
                                 contentType = { "app" },
                             ) { app ->
-                                Row(
-                                    modifier = Modifier.animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(180)).fillMaxWidth().heightIn(min = 72.dp)
-                                        .semantics(mergeDescendants = true) {}
-                                        .clickable {
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            editingApp = app
-                                        }.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    rememberAppIconBitmap(iconCache, app, iconPixelSize)?.let { bitmap ->
-                                        Image(
-                                            bitmap = bitmap,
-                                            contentDescription = null,
-                                            modifier = Modifier.padding(end = 4.dp).size(iconSize),
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(app.name, style = MaterialTheme.typography.bodyLarge)
-                                        Text(
-                                            text = app.packageName,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.widthIn(max = routeWidthLimit).width(IntrinsicSize.Max),
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                app.alwaysProxied && app.routeKind == AppRouteKind.SERVER -> stringResource(R.string.apps_always_proxied_with_server, app.routeTitle.resolve(context))
-                                                app.alwaysProxied -> stringResource(R.string.apps_route_always_proxied_title)
-                                                else -> app.routeTitle.resolve(context)
-                                            },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.End,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Default.ArrowDropDown,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(24.dp),
-                                        )
-                                    }
-                                }
+                                AppBypassRow(
+                                    app = app,
+                                    iconCache = iconCache,
+                                    iconSize = iconSize,
+                                    iconPixelSize = iconPixelSize,
+                                    routeWidthLimit = routeWidthLimit,
+                                    modifier = Modifier.animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(180), placementSpec = null),
+                                    onClick = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboard?.hide()
+                                        editingApp = app
+                                    },
+                                )
                             }
                         }
                     }
@@ -318,14 +302,90 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
 }
 
 @Composable
+private fun AppBypassRow(
+    app: AppItem,
+    iconCache: LruCache<String, ImageBitmap>,
+    iconSize: Dp,
+    iconPixelSize: Int,
+    routeWidthLimit: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .semantics(mergeDescendants = true) {}
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        rememberAppIconBitmap(iconCache, app, iconPixelSize)?.let { bitmap ->
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 4.dp).size(iconSize),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(app.name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = app.packageName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.widthIn(max = routeWidthLimit).width(IntrinsicSize.Max),
+        ) {
+            Text(
+                text = when {
+                    app.alwaysProxied && app.routeKind == AppRouteKind.SERVER ->
+                        stringResource(R.string.apps_always_proxied_with_server, app.routeTitle.resolve(context))
+                    app.alwaysProxied -> stringResource(R.string.apps_route_always_proxied_title)
+                    else -> app.routeTitle.resolve(context)
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                imageVector = Icons.Default.ArrowDropDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+private data class AppListViewSlice(
+    val mode: AppListMode,
+    val filter: AppRouteFilter,
+    val apps: List<AppItem>,
+)
+
+@Composable
 private fun AppRouteFilterRow(
     chips: List<AppRouteFilterChip>,
     selectedFilter: AppRouteFilter,
     onSelectFilter: (AppRouteFilter) -> Unit,
 ) {
+    val rowState = rememberLazyListState()
     LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        state = rowState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .nestedScroll(ConsumeHorizontalOverscroll)
+            .horizontalScrollFadeEdges(rowState, fadeWidth = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(
@@ -338,7 +398,7 @@ private fun AppRouteFilterRow(
             FilterChip(
                 selected = selected,
                 onClick = { onSelectFilter(chip.filter) },
-                modifier = Modifier.animateItem(),
+                modifier = Modifier.animateItem(placementSpec = null),
                 label = {
                     Text(
                         text = stringResource(R.string.apps_filter_chip_with_count, label, chip.count),
@@ -346,20 +406,72 @@ private fun AppRouteFilterRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                leadingIcon = if (selected) {
-                    {
-                        Icon(
-                            painter = painterResource(R.drawable.check_24px),
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
             )
         }
     }
+}
+
+private object ConsumeHorizontalOverscroll : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset(x = available.x, y = 0f)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(x = available.x, y = 0f)
+}
+
+private fun Modifier.horizontalScrollFadeEdges(
+    state: LazyListState,
+    fadeWidth: Dp,
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = fadeWidth.toPx().coerceAtMost(size.width / 2f)
+        if (fadePx <= 0f || size.width <= 0f) return@drawWithContent
+        val startFade = startScrollFadeFraction(state, fadePx)
+        val endFade = endScrollFadeFraction(state, fadePx)
+        val leftFade = if (layoutDirection == LayoutDirection.Rtl) endFade else startFade
+        val rightFade = if (layoutDirection == LayoutDirection.Rtl) startFade else endFade
+        if (leftFade > 0f) {
+            val leftPx = fadePx * leftFade
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    1f to Color.Black,
+                    startX = 0f,
+                    endX = leftPx,
+                ),
+                size = size.copy(width = leftPx),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (rightFade > 0f) {
+            val rightPx = fadePx * rightFade
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Black,
+                    1f to Color.Transparent,
+                    startX = size.width - rightPx,
+                    endX = size.width,
+                ),
+                topLeft = Offset(size.width - rightPx, 0f),
+                size = size.copy(width = rightPx),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
+private fun startScrollFadeFraction(state: LazyListState, fadePx: Float): Float {
+    if (!state.canScrollBackward) return 0f
+    if (state.firstVisibleItemIndex > 0) return 1f
+    return (state.firstVisibleItemScrollOffset / fadePx).coerceIn(0f, 1f)
+}
+
+private fun endScrollFadeFraction(state: LazyListState, fadePx: Float): Float {
+    if (!state.canScrollForward) return 0f
+    val layoutInfo = state.layoutInfo
+    val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull() ?: return 0f
+    if (lastVisible.index < layoutInfo.totalItemsCount - 1) return 1f
+    val remainingPx = (lastVisible.offset + lastVisible.size - layoutInfo.viewportEndOffset).coerceAtLeast(0)
+    return (remainingPx / fadePx).coerceIn(0f, 1f)
 }
 
 @Composable
