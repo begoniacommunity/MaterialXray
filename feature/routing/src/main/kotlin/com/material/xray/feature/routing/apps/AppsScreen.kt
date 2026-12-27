@@ -46,6 +46,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -83,6 +86,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -185,23 +189,7 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (showInitialLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            text = appLoadProgress?.let { progress ->
-                                stringResource(R.string.apps_loading_progress, progress.processed, progress.total)
-                            } ?: stringResource(R.string.apps_finding_apps),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
+                AppsInitialLoadingState(appLoadProgress = appLoadProgress)
                 return@Column
             }
 
@@ -209,12 +197,11 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
                 SubscriptionRoutingBanner(automaticRoutingProviderName)
             }
 
-            if (routeFilterChips.isNotEmpty()) {
-                AppRouteFilterRow(
-                    chips = routeFilterChips,
-                    selectedFilter = routeFilter,
-                    onSelectFilter = viewModel::selectRouteFilter,
-                )
+            var filterRowHeightPx by remember(density) { mutableIntStateOf(with(density) { 48.dp.roundToPx() }) }
+            val listTopPadding = if (routeFilterChips.isNotEmpty()) {
+                with(density) { filterRowHeightPx.toDp() }
+            } else {
+                0.dp
             }
 
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -237,7 +224,11 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
                     val groupedApps = remember(visibleApps, mode, splitDefaultByProfile) {
                         visibleApps.groupBy { if (mode == AppListMode.All) it.listGroupKey(splitDefaultByProfile) else null }
                     }
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentBottomPadding)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = listTopPadding, bottom = contentBottomPadding),
+                    ) {
                         if (mode == AppListMode.All) {
                             // Keeps scroll anchored at the top when the first custom route inserts a new
                             // section above DefaultOutbound.
@@ -296,6 +287,15 @@ fun AppBypassContent(active: Boolean, modifier: Modifier = Modifier, viewModel: 
                             }
                         }
                     }
+                }
+                if (routeFilterChips.isNotEmpty()) {
+                    AppRouteFilterRow(
+                        chips = routeFilterChips,
+                        selectedFilter = routeFilter,
+                        onSelectFilter = viewModel::selectRouteFilter,
+                        onRowHeightChange = { filterRowHeightPx = it },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
                 }
             }
         }
@@ -419,44 +419,118 @@ private val ConsumeHorizontalOverscroll = object : NestedScrollConnection {
 }
 
 @Composable
+private fun AppsInitialLoadingState(
+    appLoadProgress: AppLoadProgress?,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator()
+            Text(
+                text = appLoadProgress?.let { progress ->
+                    stringResource(R.string.apps_loading_progress, progress.processed, progress.total)
+                } ?: stringResource(R.string.apps_finding_apps),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
 private fun AppRouteFilterRow(
     chips: List<AppRouteFilterChip>,
     selectedFilter: AppRouteFilter,
     onSelectFilter: (AppRouteFilter) -> Unit,
+    onRowHeightChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val rowState = rememberLazyListState()
-    LazyRow(
-        state = rowState,
-        modifier = Modifier
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val density = LocalDensity.current
+    val labelLineHeight = MaterialTheme.typography.labelLarge.lineHeight
+    val chipPillHeight = remember(density, labelLineHeight) {
+        val textHeight = with(density) { if (labelLineHeight.isSp) labelLineHeight.toDp() else 20.dp }
+        maxOf(FilterChipDefaults.Height, textHeight + 12.dp)
+    }
+    val fadeStops = remember(surfaceColor) {
+        arrayOf(
+            0f to surfaceColor,
+            0.12f to surfaceColor.copy(alpha = 0.92f),
+            0.25f to surfaceColor.copy(alpha = 0.74f),
+            0.4f to surfaceColor.copy(alpha = 0.48f),
+            0.55f to surfaceColor.copy(alpha = 0.24f),
+            0.7f to surfaceColor.copy(alpha = 0.09f),
+            0.85f to surfaceColor.copy(alpha = 0.02f),
+            1f to surfaceColor.copy(alpha = 0f),
+        )
+    }
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .nestedScroll(ConsumeHorizontalOverscroll)
-            .horizontalScrollFadeEdges(rowState),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(
-            items = chips,
-            key = { it.filter.name },
-            contentType = { "routeFilterChip" },
-        ) { chip ->
-            val selected = chip.filter == selectedFilter
-            val label = stringResource(chip.filter.labelResource)
-            FilterChip(
-                selected = selected,
-                onClick = { onSelectFilter(chip.filter) },
-                modifier = Modifier.animateItem(
-                    fadeInSpec = tween(CHIP_ANIMATION_MS),
-                    fadeOutSpec = tween(CHIP_ANIMATION_MS),
-                    placementSpec = null,
-                ),
-                label = {
-                    Text(
-                        text = stringResource(R.string.apps_filter_chip_with_count, label, chip.count),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            .drawBehind {
+                val rowHeightPx = (size.height - ChipBottomFadeTail.toPx()).coerceAtLeast(0f)
+                val bottomTouchInsetPx = ((rowHeightPx - chipPillHeight.toPx()) / 2f).coerceAtLeast(0f)
+                val solidHeight = (rowHeightPx - bottomTouchInsetPx).coerceAtLeast(0f)
+                if (solidHeight > 0f) {
+                    drawRect(color = surfaceColor, size = Size(size.width, solidHeight))
+                }
+                if (size.height > solidHeight) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = fadeStops,
+                            startY = solidHeight,
+                            endY = size.height,
+                        ),
+                        topLeft = Offset(0f, solidHeight),
+                        size = Size(size.width, size.height - solidHeight),
                     )
-                },
-            )
+                }
+            }
+            .padding(bottom = ChipBottomFadeTail),
+    ) {
+        LazyRow(
+            state = rowState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { onRowHeightChange(it.height) }
+                .padding(horizontal = 16.dp)
+                .nestedScroll(ConsumeHorizontalOverscroll)
+                .horizontalScrollFadeEdges(rowState),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(
+                items = chips,
+                key = { it.filter.name },
+                contentType = { "routeFilterChip" },
+            ) { chip ->
+                val selected = chip.filter == selectedFilter
+                val label = stringResource(chip.filter.labelResource)
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectFilter(chip.filter) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(CHIP_ANIMATION_MS),
+                        fadeOutSpec = tween(CHIP_ANIMATION_MS),
+                        placementSpec = null,
+                    ),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = surfaceColor,
+                    ),
+                    label = {
+                        Text(
+                            text = stringResource(R.string.apps_filter_chip_with_count, label, chip.count),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
         }
     }
 }
@@ -1418,6 +1492,7 @@ private data class AppListViewSlice(
     val apps: List<AppItem>,
 )
 
+private val ChipBottomFadeTail = 16.dp
 private const val APP_ICON_CACHE_SIZE = 96
 private const val LIST_TRANSITION_MS = 180
 private const val CHIP_ANIMATION_MS = 180
