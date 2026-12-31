@@ -1,5 +1,7 @@
 package com.material.xray.feature.routing.apps
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -70,9 +73,6 @@ internal fun ImportAppRoutesDialog(
         replaceOtherApps: Boolean,
     ) -> Unit,
 ) {
-    val hasBypassTunOption = remember(routeOptions) {
-        routeOptions.any { it.kind == AppRouteKind.BYPASS }
-    }
     val serverOptions = remember(routeOptions) {
         routeOptions.filter { it.kind == AppRouteKind.SERVER }
     }
@@ -92,20 +92,15 @@ internal fun ImportAppRoutesDialog(
     var selectedProxyKey by remember(preview) {
         mutableStateOf(AppsViewModel.DEFAULT_ROUTE_OPTION.key)
     }
-    var alwaysProxied by remember(preview) { mutableStateOf(false) }
+    var followRoutingRules by remember(preview) { mutableStateOf(true) }
     var replaceOtherApps by remember(preview) { mutableStateOf(true) }
     var showServerPicker by remember { mutableStateOf(false) }
 
-    val effectiveAction = if (action == AppClipboardImportAction.BypassTun && !hasBypassTunOption) {
-        AppClipboardImportAction.NotProxied
-    } else {
-        action
-    }
     val selectedProxyOption = proxyChoices.firstOrNull { it.key == selectedProxyKey }
         ?: AppsViewModel.DEFAULT_ROUTE_OPTION
-    val showServerSelector = effectiveAction == AppClipboardImportAction.Proxy && serverOptions.size >= 2
+    val showServerSelector = action == AppClipboardImportAction.Proxy && serverOptions.size >= 2
 
-    val actionOptions = buildImportActionOptions(hasBypassTunOption)
+    val actionOptions = buildImportActionOptions()
     val matchedCount = preview.matchedPackages.size
     val summaryText = if (preview.missingCount == 0) {
         pluralStringResource(R.plurals.apps_import_matched_only, matchedCount, matchedCount)
@@ -136,7 +131,7 @@ internal fun ImportAppRoutesDialog(
 
                 ReadOnlyDropdownField(
                     label = stringResource(R.string.apps_import_action_label),
-                    selectedText = actionOptions.first { it.value == effectiveAction }.label,
+                    selectedText = actionOptions.first { it.value == action }.label,
                     options = actionOptions,
                     onSelect = { action = it },
                 )
@@ -151,19 +146,19 @@ internal fun ImportAppRoutesDialog(
                     )
                 }
 
-                if (effectiveAction == AppClipboardImportAction.Proxy && alwaysProxiedAvailable) {
+                if (action == AppClipboardImportAction.Proxy && alwaysProxiedAvailable) {
                     ImportOptionCheckboxRow(
-                        checked = alwaysProxied,
-                        title = stringResource(R.string.apps_route_always_proxied_title),
-                        description = stringResource(R.string.apps_route_always_proxied_description),
-                        onCheckedChange = { alwaysProxied = it },
+                        checked = followRoutingRules,
+                        title = stringResource(R.string.apps_route_follow_rules_title),
+                        description = stringResource(R.string.apps_route_follow_rules_description),
+                        onCheckedChange = { followRoutingRules = it },
                     )
                 }
 
                 ImportOptionCheckboxRow(
                     checked = replaceOtherApps,
                     title = stringResource(
-                        if (effectiveAction == AppClipboardImportAction.Proxy) {
+                        if (action == AppClipboardImportAction.Proxy) {
                             R.string.apps_import_other_apps_not_proxied
                         } else {
                             R.string.apps_import_other_apps_default_server
@@ -178,9 +173,9 @@ internal fun ImportAppRoutesDialog(
             TextButton(
                 onClick = {
                     onConfirm(
-                        effectiveAction,
+                        action,
                         if (showServerSelector) selectedProxyOption else AppsViewModel.DEFAULT_ROUTE_OPTION,
-                        effectiveAction == AppClipboardImportAction.Proxy && alwaysProxiedAvailable && alwaysProxied,
+                        action == AppClipboardImportAction.Proxy && alwaysProxiedAvailable && !followRoutingRules,
                         replaceOtherApps,
                     )
                 },
@@ -209,30 +204,16 @@ internal fun ImportAppRoutesDialog(
 }
 
 @Composable
-private fun buildImportActionOptions(
-    hasBypassTunOption: Boolean,
-): List<DropdownOption<AppClipboardImportAction>> = buildList {
-    add(
-        DropdownOption(
-            value = AppClipboardImportAction.Proxy,
-            label = stringResource(R.string.apps_import_action_proxy),
-        ),
-    )
-    add(
-        DropdownOption(
-            value = AppClipboardImportAction.NotProxied,
-            label = stringResource(R.string.apps_route_not_proxied_title),
-        ),
-    )
-    if (hasBypassTunOption) {
-        add(
-            DropdownOption(
-                value = AppClipboardImportAction.BypassTun,
-                label = stringResource(R.string.apps_route_bypass_tun_title),
-            ),
-        )
-    }
-}
+private fun buildImportActionOptions(): List<DropdownOption<AppClipboardImportAction>> = listOf(
+    DropdownOption(
+        value = AppClipboardImportAction.Proxy,
+        label = stringResource(R.string.apps_import_action_proxy),
+    ),
+    DropdownOption(
+        value = AppClipboardImportAction.NotProxied,
+        label = stringResource(R.string.apps_route_direct_title),
+    ),
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -389,32 +370,48 @@ internal fun LazyListScope.serverRoutePickerItems(
     showSearch: Boolean,
     isSelected: (AppRouteOption) -> Boolean,
     onSelect: (AppRouteOption) -> Unit,
+    enabled: Boolean = true,
 ) {
     if (showSearch) {
         item(key = "serverSearch", contentType = "serverSearch") {
-            val cursorColor = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+            val contentAlpha by animateFloatAsState(
+                targetValue = if (enabled) 1f else 0.38f,
+                animationSpec = tween(180),
+                label = "serverSearchAlpha",
+            )
+            val cursorColor = if (enabled && WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
                 MaterialTheme.colorScheme.primary
             } else {
                 Color.Transparent
             }
             OutlinedTextField(
                 state = query,
+                enabled = enabled,
                 label = { Text(stringResource(R.string.apps_find_servers)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 colors = OutlinedTextFieldDefaults.colors(cursorColor = cursorColor),
                 lineLimits = TextFieldLineLimits.SingleLine,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(contentAlpha),
             )
         }
     }
     serverOptions.groupBy { it.subscriptionId }.forEach { (subscriptionId, options) ->
         item(key = "subscription:$subscriptionId", contentType = "subscriptionHeading") {
             val context = LocalContext.current
+            val contentAlpha by animateFloatAsState(
+                targetValue = if (enabled) 1f else 0.38f,
+                animationSpec = tween(180),
+                label = "subscriptionHeadingAlpha",
+            )
             Text(
                 text = options.first().subscriptionName.resolve(context),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp),
+                modifier = Modifier
+                    .alpha(contentAlpha)
+                    .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp),
             )
         }
         items(items = options, key = { it.key }, contentType = { "routeOption" }) { option ->
@@ -423,6 +420,7 @@ internal fun LazyListScope.serverRoutePickerItems(
                 title = option.title.resolve(context),
                 description = option.description.resolve(context),
                 selected = isSelected(option),
+                enabled = enabled,
                 onSelect = { onSelect(option) },
             )
         }

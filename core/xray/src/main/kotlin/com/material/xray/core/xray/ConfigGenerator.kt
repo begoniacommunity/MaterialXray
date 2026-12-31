@@ -2,6 +2,7 @@ package com.material.xray.core.xray
 
 import com.material.xray.core.model.FakeDnsSettings
 import com.material.xray.core.model.ProfileRoutingOverrideEngine
+import com.material.xray.core.model.Protocol
 import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SniffingMode
@@ -20,6 +21,21 @@ import kotlinx.serialization.json.put
 
 class ConfigGenerator {
     private val json = Json
+
+    fun rawConfigDefaultOutbound(rawJson: String): XrayOutbound? = RawConfigTunInjector(json).rawConfigDefaultOutbound(rawJson)
+
+    fun effectiveDefaultOutbound(
+        server: ServerConfig?,
+        defaultOutbound: XrayOutbound,
+        routingFallbackOutbound: XrayOutbound? = null,
+    ): XrayOutbound {
+        val rawConfig = server?.rawConfigJson?.takeIf { server.protocol == Protocol.RAW && it.isNotBlank() }
+        if (rawConfig != null) {
+            val overridden = ProfileRoutingOverrideEngine.apply(rawConfig, server.profileRoutingOverrides)
+            rawConfigDefaultOutbound(overridden)?.let { return it }
+        }
+        return routingFallbackOutbound ?: defaultOutbound
+    }
 
     fun generate(
         server: ServerConfig,
@@ -158,6 +174,7 @@ class ConfigGenerator {
                     syntheticDnsAddress = syntheticDnsAddress,
                     domainStrategy = routingDomainStrategy,
                     domainMatcher = routingDomainMatcher,
+                    fallbackOutbound = routingFallbackOutbound ?: defaultOutbound,
                     allowIpv6 = allowIpv6,
                     dataInboundTags = dataInboundTags,
                     otherVpnDns = otherVpnDns,

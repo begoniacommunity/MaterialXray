@@ -18,6 +18,7 @@ import com.material.xray.core.data.app.AppInventorySource
 import com.material.xray.core.data.app.RoutableApp
 import com.material.xray.core.data.app.RoutableAppSnapshot
 import com.material.xray.core.model.appKey
+import com.material.xray.core.model.isApplicationUid
 import com.material.xray.core.model.profileIdForUid
 import com.material.xray.core.model.uidForProfile
 import com.material.xray.core.root.RootShell
@@ -143,7 +144,9 @@ class AppInventory(
         val snapshotContext = currentCoroutineContext()
 
         val launcherApps = context.getSystemService(LauncherApps::class.java)
-        val personalApps = personalApplications(launcherApps).filterNot { it.packageName == context.packageName }
+        val personalApps = personalApplications(launcherApps).filter { info ->
+            info.packageName != context.packageName && isApplicationUid(info.uid)
+        }
         val profileActivities = if (launcherApps == null) {
             emptyList()
         } else {
@@ -153,7 +156,11 @@ class AppInventory(
                     snapshotContext.ensureActive()
                     runCatching { launcherApps.getActivityList(null, profile) }
                         .getOrDefault(emptyList())
-                        .filterNot { it.applicationInfo.packageName == context.packageName }
+                        .filter { info ->
+                            val profileId = profile.identifierOrNull() ?: profileIdForUid(info.applicationInfo.uid)
+                            info.applicationInfo.packageName != context.packageName &&
+                                isApplicationUid(uidForProfile(profileId, info.applicationInfo.uid))
+                        }
                         .map { profile to it }
                 }
                 .distinctBy { (profile, activity) -> profile to activity.applicationInfo.packageName }

@@ -26,6 +26,7 @@ data class TproxyTrafficPlan(
     val groups: List<TproxyTrafficGroup>,
     val bypassUids: Set<Int>,
     val routeProfileIds: Set<Int>,
+    val blockedUids: Set<Int> = emptySet(),
 )
 
 class TproxyManager internal constructor(
@@ -513,7 +514,9 @@ class TproxyManager internal constructor(
         }
 
         /** What the output chain returns for every app, and what it adds with LAN bypass on. */
-        internal val alwaysReturnedCidrs get() = outputReturnedCidrs(IPV4) + outputReturnedCidrs(IPV6)
+        internal val alwaysReturnedCidrs
+            get() = listOf(loopbackCidr(IPV4)) + outputNonLoopbackReturnedCidrs(IPV4) +
+                listOf(loopbackCidr(IPV6)) + outputNonLoopbackReturnedCidrs(IPV6)
         internal val lanReturnedCidrs get() = localLanCidrs(IPV4) + localLanCidrs(IPV6)
 
         fun activationCommand(plan: TproxyTrafficPlan, appUid: Int): String {
@@ -1377,7 +1380,11 @@ class TproxyManager internal constructor(
             add("$IPV6 -t mangle -A $chain -m owner --gid-owner $appUid -j RETURN")
             if (!state.rejectSystemIpv6Dns) return@buildList
             add("$IPV6 -t mangle -A $chain -m owner --uid-owner $appUid -j RETURN")
-            outputReturnedCidrs(IPV6).forEach { cidr ->
+            add("$IPV6 -t mangle -A $chain -d ${loopbackCidr(IPV6)} -j RETURN")
+            uidRanges(plan.blockedUids - appUid).forEach { range ->
+                add("$IPV6 -t mangle -A $chain -m owner --uid-owner ${range.asArgument()} -j DROP")
+            }
+            outputNonLoopbackReturnedCidrs(IPV6).forEach { cidr ->
                 add("$IPV6 -t mangle -A $chain -d $cidr -j RETURN")
             }
             state.standDownRoutes.filter { ':' in it }.forEach { cidr ->
@@ -1447,7 +1454,11 @@ class TproxyManager internal constructor(
             val reject = "REJECT --reject-with icmp6-no-route"
             add("$IPV6 -t filter -A $chain -m owner --gid-owner $appUid -j RETURN")
             add("$IPV6 -t filter -A $chain -m owner --uid-owner $appUid -j RETURN")
-            outputReturnedCidrs(IPV6).forEach { cidr ->
+            add("$IPV6 -t filter -A $chain -d ${loopbackCidr(IPV6)} -j RETURN")
+            uidRanges(plan.blockedUids - appUid).forEach { range ->
+                add("$IPV6 -t filter -A $chain -m owner --uid-owner ${range.asArgument()} -j $reject")
+            }
+            outputNonLoopbackReturnedCidrs(IPV6).forEach { cidr ->
                 add("$IPV6 -t filter -A $chain -d $cidr -j RETURN")
             }
             // With IPv6 off for the core, what Stand down hands over goes to the other VPN instead of being refused.
@@ -1537,7 +1548,11 @@ class TproxyManager internal constructor(
                     )
                 }
             }
-            outputReturnedCidrs(tool).forEach { cidr ->
+            add("$tool -t mangle -A $chain -d ${loopbackCidr(tool)} -j RETURN")
+            uidRanges(plan.blockedUids - appUid).forEach { range ->
+                add("$tool -t mangle -A $chain -m owner --uid-owner ${range.asArgument()} -j DROP")
+            }
+            outputNonLoopbackReturnedCidrs(tool).forEach { cidr ->
                 add("$tool -t mangle -A $chain -d $cidr -j RETURN")
             }
             // Stand down hands everything the other VPN routes, DNS included, to it. The rules below
@@ -1662,12 +1677,6 @@ class TproxyManager internal constructor(
             }
         }
 
-        private fun outputReturnedCidrs(tool: String): List<String> = if (tool == IPV6) {
-            listOf("::1/128", "ff00::/8")
-        } else {
-            listOf("127.0.0.0/8", "224.0.0.0/4", "255.255.255.255/32")
-        }
-
         private fun localLanCidrs(tool: String, state: TproxyRuntimeState? = null): List<String> {
             val base = if (tool == IPV6) {
                 IPV6_LAN_CIDRS + "fe80::/10"
@@ -1677,42 +1686,6 @@ class TproxyManager internal constructor(
             return subtractCidrs(base, activeFakeDnsCidrs(state, tool))
         }
 
-        // Groups that skip routing rules: always-proxied apps and apps forced through a server.
-        private val TproxyTrafficGroup.isForced: Boolean
-            get() = !isBase && state.routeKey < 0 && state.routeKey != Long.MIN_VALUE
-
-        private fun uidRanges(uids: Set<Int>): List<IntRange> {
-            val sorted = uids.filter(::isApplicationUid).toSortedSet()
-            if (sorted.isEmpty()) return emptyList()
-            val ranges = mutableListOf<IntRange>()
-            var start = sorted.first()
-            var previous = start
-            sorted.drop(1).forEach { uid ->
-                if (uid == previous + 1) {
-                    previous = uid
-                } else {
-                    ranges += start..previous
-                    start = uid
-                    previous = uid
-                }
-            }
-            ranges += start..previous
-            return ranges
-        }
-
-        private fun validatePlan(plan: TproxyTrafficPlan, appUid: Int) {
-            require(appUid > 0)
-            require(plan.groups.isNotEmpty() && plan.groups.count { it.isBase } == 1)
-            require(plan.groups.map { it.state } == plan.runtimeState.groups)
-            require(plan.routeProfileIds.all { it >= 0 })
-            require(plan.runtimeState.tetherUpstreamInterface.let { it == null || TETHER_INTERFACE_PATTERN.matches(it) })
-        }
-
-        private fun IntRange.asArgument(): String = if (first == last) first.toString() else "$first-$last"
-
-        private fun hex(value: Int): String = "0x${value.toUInt().toString(16)}"
-
-        private val TETHER_INTERFACE_PATTERN = Regex("[A-Za-z0-9_.:-]{1,15}")
         private val IPV4_ALWAYS_BYPASS_CIDRS = listOf(
             "0.0.0.0/8",
             "127.0.0.0/8",
@@ -1723,38 +1696,83 @@ class TproxyManager internal constructor(
         private val IPV4_LAN_CIDRS = listOf("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16")
         private val IPV6_ALWAYS_BYPASS_CIDRS = listOf("::/128", "::1/128", "fe80::/10", "ff00::/8")
         private val IPV6_LAN_CIDRS = listOf("fc00::/7")
+    }
+}
 
-        private fun chainNames(appUid: Int): ChainNames {
-            require(appUid > 0)
-            val suffix = appUid.toString(16)
-            return ChainNames(
-                guard = "MXG$suffix",
-                output = "MXO$suffix",
-                slotA = "MXOA$suffix",
-                slotB = "MXOB$suffix",
-                prerouting = "MXP$suffix",
-            )
-        }
+private fun loopbackCidr(tool: String): String = if (tool == IPV6) "::1/128" else "127.0.0.0/8"
 
-        private data class ChainNames(
-            val guard: String,
-            val output: String,
-            val slotA: String,
-            val slotB: String,
-            val prerouting: String,
-        ) {
-            fun slot(value: String): String = if (value == SLOT_A) slotA else slotB
+private fun outputNonLoopbackReturnedCidrs(tool: String): List<String> = if (tool == IPV6) {
+    listOf("ff00::/8")
+} else {
+    listOf("224.0.0.0/4", "255.255.255.255/32")
+}
 
-            fun tetherSlot(value: String): String {
-                require(value == SLOT_A || value == SLOT_B)
-                return prerouting + value.uppercase()
-            }
+// Groups that skip routing rules: always-proxied apps and apps forced through a server.
+private val TproxyTrafficGroup.isForced: Boolean
+    get() = !isBase && state.routeKey < 0 && state.routeKey != Long.MIN_VALUE
 
-            fun tetherForwardSlot(value: String): String = tetherSlot(value) + "F"
-
-            fun tetherInputSlot(value: String): String = tetherSlot(value) + "I"
+private fun uidRanges(uids: Set<Int>): List<IntRange> {
+    val sorted = uids.filter(::isApplicationUid).toSortedSet()
+    if (sorted.isEmpty()) return emptyList()
+    val ranges = mutableListOf<IntRange>()
+    var start = sorted.first()
+    var previous = start
+    sorted.drop(1).forEach { uid ->
+        if (uid == previous + 1) {
+            previous = uid
+        } else {
+            ranges += start..previous
+            start = uid
+            previous = uid
         }
     }
+    ranges += start..previous
+    return ranges
+}
+
+private fun validatePlan(plan: TproxyTrafficPlan, appUid: Int) {
+    require(appUid > 0)
+    require(plan.groups.isNotEmpty() && plan.groups.count { it.isBase } == 1)
+    require(plan.groups.map { it.state } == plan.runtimeState.groups)
+    require(plan.routeProfileIds.all { it >= 0 })
+    require(plan.runtimeState.tetherUpstreamInterface.let { it == null || TETHER_INTERFACE_PATTERN.matches(it) })
+}
+
+private fun IntRange.asArgument(): String = if (first == last) first.toString() else "$first-$last"
+
+private fun hex(value: Int): String = "0x${value.toUInt().toString(16)}"
+
+private val TETHER_INTERFACE_PATTERN = Regex("[A-Za-z0-9_.:-]{1,15}")
+
+private fun chainNames(appUid: Int): ChainNames {
+    require(appUid > 0)
+    val suffix = appUid.toString(16)
+    return ChainNames(
+        guard = "MXG$suffix",
+        output = "MXO$suffix",
+        slotA = "MXOA$suffix",
+        slotB = "MXOB$suffix",
+        prerouting = "MXP$suffix",
+    )
+}
+
+private data class ChainNames(
+    val guard: String,
+    val output: String,
+    val slotA: String,
+    val slotB: String,
+    val prerouting: String,
+) {
+    fun slot(value: String): String = if (value == TproxyManager.SLOT_A) slotA else slotB
+
+    fun tetherSlot(value: String): String {
+        require(value == TproxyManager.SLOT_A || value == TproxyManager.SLOT_B)
+        return prerouting + value.uppercase()
+    }
+
+    fun tetherForwardSlot(value: String): String = tetherSlot(value) + "F"
+
+    fun tetherInputSlot(value: String): String = tetherSlot(value) + "I"
 }
 
 internal fun tproxyListenerVerifyCommand(state: TproxyRuntimeState): String = listenerChecks(state).shellAnd()

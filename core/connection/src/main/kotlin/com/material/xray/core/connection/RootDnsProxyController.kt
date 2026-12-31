@@ -11,6 +11,7 @@ data class RootDnsProxyPolicy(
     val otherVpnNetId: Int,
     val profileIds: Set<Int>,
     val bypassUids: Set<Int>,
+    val blockedUids: Set<Int> = emptySet(),
 ) {
     fun encode(): String = buildString {
         appendLine("active=${if (active) 1 else 0}")
@@ -20,6 +21,7 @@ data class RootDnsProxyPolicy(
         appendLine("other_vpn_netid=$otherVpnNetId")
         profileIds.toSortedSet().forEach { appendLine("profile=$it") }
         bypassUids.toSortedSet().forEach { appendLine("bypass=$it") }
+        blockedUids.toSortedSet().forEach { appendLine("block=$it") }
     }
 }
 

@@ -82,6 +82,7 @@ import com.material.xray.core.model.RootConnectionBackend
 import com.material.xray.core.model.ServerConfig
 import com.material.xray.core.model.SessionTrafficMetrics
 import com.material.xray.core.model.SniffingMode
+import com.material.xray.core.model.XrayOutbound
 import com.material.xray.core.model.XrayRuntimeSettings
 import com.material.xray.core.model.primaryBalancerTag
 import com.material.xray.core.model.proxyOutboundCount
@@ -902,7 +903,7 @@ class XrayService(
             server = config,
             runtimeSettings = effectiveRuntimeSettings,
             establishVpnInterface = {
-                setupVpnInterface(effectiveRuntimeSettings, requireNotNull(rootlessNetworkPlan))?.fd
+                setupVpnInterface(config, effectiveRuntimeSettings, requireNotNull(rootlessNetworkPlan))?.fd
             },
             syntheticDnsAddress = rootlessNetworkPlan?.syntheticDnsAddress,
             transitionState = transitionState,
@@ -2392,6 +2393,7 @@ class XrayService(
     }
 
     private suspend fun setupVpnInterface(
+        server: ServerConfig,
         runtimeSettings: XrayRuntimeSettings,
         networkPlan: RootlessVpnNetworkPlan,
     ): ParcelFileDescriptor? {
@@ -2451,9 +2453,18 @@ class XrayService(
             }
             .map { it.packageName }
             .distinct()
+        val defaultIsProxy = ConfigGenerator().effectiveDefaultOutbound(
+            server = server,
+            defaultOutbound = runtimeSettings.defaultOutbound,
+            routingFallbackOutbound = runtimeSettings.routingFallbackOutbound,
+        ) == XrayOutbound.Proxy
         val rootOnlyRouteCount = appRouteAssignments.count { entity ->
             val route = entity.routeAssignment()
-            route.mode == AppRouteMode.Server || route.mode == AppRouteMode.DefaultOutbound || route.alwaysProxied
+            route.mode == AppRouteMode.Server ||
+                route.mode == AppRouteMode.Block ||
+                (route.mode == AppRouteMode.DefaultOutbound && route.serverId != null) ||
+                route.alwaysProxied ||
+                (route.mode == AppRouteMode.DefaultSelected && !defaultIsProxy)
         }
 
         bypassPackages.forEach { packageName ->
@@ -2465,7 +2476,7 @@ class XrayService(
         if (rootOnlyRouteCount > 0) {
             logBuffer.append(
                 LogSource.APP,
-                "Rootless app routing: $rootOnlyRouteCount root-only app route(s) use the default selected server",
+                "Rootless app routing: $rootOnlyRouteCount root-only app route(s) follow the default outbound",
             )
         }
 

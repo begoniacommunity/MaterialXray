@@ -103,6 +103,7 @@ import com.material.xray.core.ui.components.tabScrollAnimationSpec
 import com.material.xray.core.ui.components.tabsPanelState
 import com.material.xray.core.xray.ProviderGeoDataNotice
 import com.material.xray.feature.routing.apps.AppBypassContent
+import com.material.xray.feature.routing.apps.AppRouteFilter
 import com.material.xray.feature.routing.apps.AppsViewModel
 import com.material.xray.feature.routing.apps.appRoutingToolbarActions
 import com.material.xray.feature.routing.network.NetworkRoutingContent
@@ -161,8 +162,8 @@ fun RoutingScreen(
     val appsSearchQuery = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     LaunchedEffect(appsSearchQuery) { snapshotFlow { appsSearchQuery.text.toString() }.collect(appsViewModel::setSearchQuery) }
     val ruleResultCount = matchingRuleCount(rulesSearchQuery.text.toString(), rules, subscriptionRules, profileRouting?.rules.orEmpty())
-    val apps by appsViewModel.apps.collectAsStateWithLifecycle()
-    val search = rememberRoutingSearch(pagerState, rulesSearchQuery, appsSearchQuery, ruleResultCount, apps.size, searchRevision)
+    val filteredApps by appsViewModel.filteredListState.collectAsStateWithLifecycle()
+    val search = rememberRoutingSearch(pagerState, rulesSearchQuery, appsSearchQuery, ruleResultCount, filteredApps.apps.size, searchRevision, filteredApps.routeFilter)
 
     val coroutineScope = rememberCoroutineScope()
     var previousTab by remember { mutableIntStateOf(pagerState.settledPage) }
@@ -435,6 +436,7 @@ private fun rememberRoutingSearch(
     ruleResultCount: Int,
     appResultCount: Int,
     searchRevision: Int,
+    appsRouteFilter: AppRouteFilter,
 ): RoutingSearchState {
     var searchRequested by rememberSaveable { mutableStateOf(false) }
     var searchTab by rememberSaveable { mutableIntStateOf(pagerState.currentPage) }
@@ -500,6 +502,7 @@ private fun rememberRoutingSearch(
         requested = currentSearch && searchRequested,
         visible = searching,
         resultCount = if (searchTab == RoutingTab.Apps.ordinal) appResultCount else ruleResultCount,
+        appsRouteFilter = appsRouteFilter,
         open = { target ->
             requestRevision++
             searchClosing = false
@@ -538,6 +541,7 @@ private data class RoutingSearchState(
     val requested: Boolean,
     val visible: Boolean,
     val resultCount: Int,
+    val appsRouteFilter: AppRouteFilter,
     val open: (Int) -> Unit,
     val close: () -> Unit,
 )
@@ -564,7 +568,7 @@ private fun RoutingLayout(
     val appsScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val networkScrollBehavior = rememberPinnedTopAppBarScrollBehavior()
     val searchingApps = search.visible && search.tab == RoutingTab.Apps.ordinal
-    LaunchedEffect(searchingApps, if (searchingApps) search.query.text.toString() else "") {
+    LaunchedEffect(searchingApps, if (searchingApps) search.query.text.toString() else "", search.appsRouteFilter) {
         appsScrollBehavior.state.contentOffset = 0f
     }
     val rulesLabel = stringResource(RoutingTab.Rules.titleResource)

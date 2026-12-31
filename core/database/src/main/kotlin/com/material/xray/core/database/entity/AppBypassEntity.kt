@@ -19,6 +19,7 @@ enum class AppRouteMode(val persistedValue: String?) {
     DefaultOutbound("default_outbound"),
     AlwaysProxied("always_proxied"),
     Direct("direct"),
+    Block("block"),
     Bypass("bypass"),
     Server("server"),
 }
@@ -38,8 +39,12 @@ fun AppBypassEntity.routeAssignment(): AppRouteAssignment = when {
         AppRouteAssignment(AppRouteMode.Direct)
     }
 
+    routeMode == AppRouteMode.Block.persistedValue -> {
+        AppRouteAssignment(AppRouteMode.Block)
+    }
+
     routeMode == AppRouteMode.DefaultOutbound.persistedValue -> {
-        AppRouteAssignment(AppRouteMode.DefaultOutbound)
+        AppRouteAssignment(AppRouteMode.DefaultOutbound, serverId = serverId)
     }
 
     routeMode == AppRouteMode.AlwaysProxied.persistedValue -> {
@@ -65,7 +70,7 @@ fun AppRouteAssignment.toAppBypassEntity(
     profileId = profileId,
     uid = uid,
     excluded = mode == AppRouteMode.Bypass,
-    serverId = serverId.takeIf { mode == AppRouteMode.Server },
+    serverId = serverId.takeIf { mode == AppRouteMode.Server || mode == AppRouteMode.DefaultOutbound },
     manual = manual,
     routeMode = if (mode == AppRouteMode.AlwaysProxied) AppRouteMode.DefaultSelected.persistedValue else mode.persistedValue,
     alwaysProxied = (alwaysProxied || mode == AppRouteMode.AlwaysProxied) &&

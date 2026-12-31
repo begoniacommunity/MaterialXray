@@ -13,6 +13,7 @@ data class AppProxyRoute(
     val outboundTag: String,
     val server: ServerConfig,
     val applyRoutingRules: Boolean = false,
+    val inheritDefaultFallback: Boolean = false,
 )
 
 fun appTunAddressCidr(index: Int): String = "10.0.${index.coerceIn(1, 254)}.1/30"

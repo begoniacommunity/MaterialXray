@@ -3,6 +3,7 @@ package com.material.xray.core.xray
 import com.material.xray.core.model.LocalProxySettings
 import com.material.xray.core.model.ProfileRoutingOverride
 import com.material.xray.core.model.Protocol
+import com.material.xray.core.model.RoutingRule
 import com.material.xray.core.model.RoutingRuleCatalog
 import com.material.xray.core.model.RoutingRulePreset
 import com.material.xray.core.model.ServerConfig
@@ -779,6 +780,45 @@ class ConfigGeneratorTest {
                 it.jsonObject["tag"]?.jsonPrimitive?.content == "app-proxy-42"
             },
         )
+    }
+
+    @Test
+    fun `default outbound route with specific server scopes proxy rules to server while inheriting direct fallback`() {
+        val appServer = vlessReality.copy(name = "UK", address = "5.6.7.8")
+        val proxyDomainRule = RoutingRule(
+            id = "proxy-youtube",
+            name = "YouTube",
+            enabled = true,
+            domains = listOf("domain:youtube.com"),
+            outboundTag = "proxy",
+        )
+        val config = generator.generate(
+            vlessReality,
+            defaultOutbound = XrayOutbound.Direct,
+            routingRules = listOf(proxyDomainRule),
+            appProxyRoutes = listOf(
+                AppProxyRoute(
+                    inboundTag = "app-in-default-42",
+                    routeIndex = 1,
+                    outboundTag = "app-proxy-default-42",
+                    server = appServer,
+                    applyRoutingRules = true,
+                    inheritDefaultFallback = true,
+                ),
+            ),
+        )
+        val rules = Json.parseToJsonElement(config).jsonObject["routing"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        val scopedRuleIndex = rules.indexOfFirst {
+            it.sourceAddresses() == appRouteSourceAddresses(1) &&
+                it["domain"]?.jsonArray?.any { d -> d.jsonPrimitive.content == "domain:youtube.com" } == true &&
+                it["outboundTag"]?.jsonPrimitive?.content == "app-proxy-default-42"
+        }
+        val appFallbackIndex = rules.indexOfFirst {
+            it.sourceAddresses() == appRouteSourceAddresses(1) &&
+                it["domain"] == null &&
+                it["outboundTag"]?.jsonPrimitive?.content == "direct"
+        }
+        assertTrue("Scoped proxy rule should precede direct fallback for Default+Server app", scopedRuleIndex in 0 until appFallbackIndex)
     }
 
     private fun JsonObject.sourceAddresses(): List<String> = this["source"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()

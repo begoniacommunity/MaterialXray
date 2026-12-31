@@ -397,7 +397,7 @@ class BackupManager(
     }
 }
 
-private val SERVER_TAG = Regex("\"(app-(?:in|proxy)-(?:forced-)?)(\\d+)\"")
+private val SERVER_TAG = Regex("\"(app-(?:in|proxy)-(?:forced-|default-)?)(\\d+)\"")
 
 /**
  * Points the per-app tags `AppRoutingPlanner` derives from server ids at the ids the servers got

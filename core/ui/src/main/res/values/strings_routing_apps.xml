@@ -157,28 +157,28 @@
     <string name="apps_routing_automatic_selected_subscription_description">Your current app routing rules are provided by the selected subscription and are updated automatically. Editing them will disable automatic updates.</string>
     <string name="apps_switch_to_manual_mode">Switch to manual mode</string>
     <string name="apps_leave_as_is">Leave as is</string>
-    <string name="apps_specific_server_routing_title">Specific server routing</string>
-    <string name="apps_specific_server_routing_description">Routing rules remain active for a specific server. Select Always proxied to send all of this app’s traffic through that server.</string>
     <string name="apps_ok">OK</string>
     <string name="apps_cancel">Cancel</string>
     <string name="apps_reset_to_defaults_title">Reset to defaults?</string>
     <string name="apps_bypass_all_title">Bypass all apps?</string>
-    <string name="apps_reset_to_defaults_description">All apps routing settings will be reset to the default selected config.</string>
-    <string name="apps_bypass_all_description">All apps routing settings will be set to &quot;Not proxied&quot;.</string>
+    <string name="apps_reset_to_defaults_description">All apps routing settings will be reset to the default outbound.</string>
+    <string name="apps_bypass_all_description">All apps routing settings will be set to &quot;Direct&quot;.</string>
     <string name="apps_close">Close</string>
     <string name="apps_route_title">Route %1$s</string>
     <string name="apps_find_servers">Find servers</string>
-    <string name="apps_route_default_outbound_title">Default outbound</string>
-    <string name="apps_route_default_outbound_description">Use the default outbound selected on Settings page.</string>
+    <string name="apps_route_default_outbound_with_mode">Default (%1$s)</string>
+    <string name="apps_route_default_outbound_description">Follow routing rules and use the default outbound from Settings.</string>
+    <string name="apps_route_proxy_title">Proxy</string>
+    <string name="apps_route_proxy_description">Send traffic through a proxy server.</string>
+    <string name="apps_route_direct_title">Direct</string>
+    <string name="apps_route_direct_description">Connect directly without using the proxy.</string>
+    <string name="apps_route_block_title">Block</string>
+    <string name="apps_route_block_description">Block all network access for this app.</string>
+    <string name="apps_route_follow_rules_title">Follow routing rules</string>
+    <string name="apps_route_follow_rules_description">Apply routing rules before falling back to the mode above.</string>
     <string name="apps_route_default_server_title">Default selected server</string>
     <string name="apps_route_default_server_description">Use the server selected on Home page.</string>
-    <string name="apps_route_always_proxied_title">Always proxied</string>
-    <string name="apps_route_always_proxied_description">Use the selected server for all traffic, ignoring routing rules.</string>
-    <string name="apps_route_specific_server_heading">Use specific server</string>
-    <string name="apps_route_not_proxied_title">Not proxied</string>
-    <string name="apps_route_not_proxied_description">Use the device network.</string>
-    <string name="apps_route_bypass_tun_title">Bypass TUN</string>
-    <string name="apps_route_bypass_tun_description">Bypass the TUN interface entirely.</string>
+    <string name="apps_route_specific_server_heading">Server</string>
     <string name="apps_route_missing_server_title">Missing server</string>
     <string name="apps_route_missing_server_description">This app is assigned to a deleted configuration.</string>
     <string name="apps_server_endpoint_unknown">%1$s &#8226; unknown</string>
@@ -190,7 +190,9 @@
     <string name="routing_close_search">Close search</string>
     <string name="routing_search_found_count">Found: %1$d</string>
     <string name="apps_specific_server_section">Specific server</string>
-    <string name="apps_always_proxied_with_server">Always proxied with %1$s</string>
+    <string name="apps_default_with_server">Default &#8226; %1$s</string>
+    <string name="apps_proxy_without_rules">Proxy (no rules)</string>
+    <string name="apps_server_without_rules">%1$s (no rules)</string>
     <string name="apps_recently_installed">Recently installed apps</string>
     <string name="apps_no_results">No apps found</string>
     <string name="apps_import_from_clipboard">Import from clipboard</string>
@@ -199,8 +201,8 @@
     <string name="apps_import_action_label">Action for listed apps</string>
     <string name="apps_import_action_proxy">Proxy</string>
     <string name="apps_import_server_label">Proxy server</string>
-    <string name="apps_import_other_apps_not_proxied">Set other apps to &quot;Not proxied&quot;</string>
-    <string name="apps_import_other_apps_default_server">Set other apps to &quot;Default selected server&quot;</string>
+    <string name="apps_import_other_apps_not_proxied">Set other apps to &quot;Direct&quot;</string>
+    <string name="apps_import_other_apps_default_server">Reset other apps to default</string>
     <string name="apps_import_other_apps_description">Uncheck to update only listed apps and keep other routes unchanged.</string>
     <string name="apps_import_confirm">Import</string>
     <string name="apps_import_clipboard_empty">Clipboard does not contain a list of app package names</string>
@@ -218,8 +220,8 @@
         <item quantity="other">Updated routes for %1$d apps</item>
     </plurals>
     <string name="apps_export_dialog_title">Export app list</string>
-    <string name="apps_export_proxied_title">Proxied apps</string>
-    <string name="apps_export_not_proxied_title">Not proxied apps</string>
+    <string name="apps_export_proxied_title">Proxy apps</string>
+    <string name="apps_export_not_proxied_title">Direct apps</string>
     <string name="apps_export_copy">Copy</string>
     <string name="apps_export_clipboard_label">MaterialXray app list</string>
     <plurals name="apps_export_app_count">
@@ -230,4 +232,7 @@
         <item quantity="one">Copied %1$d app to clipboard</item>
         <item quantity="other">Copied %1$d apps to clipboard</item>
     </plurals>
+    <string name="apps_filter_all">All</string>
+    <string name="apps_filter_default">Default</string>
+    <string name="apps_filter_chip_with_count">%1$s (%2$d)</string>
 </resources>

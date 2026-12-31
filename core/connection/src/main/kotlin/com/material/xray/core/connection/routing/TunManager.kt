@@ -284,25 +284,35 @@ class TunManager internal constructor(
         cleanExistingState: Boolean = true,
         fakeDnsIpv4Pool: String? = null,
         fakeDnsIpv6Pool: String? = null,
+        blockedUids: Set<Int> = emptySet(),
     ): RoutingResult {
         val managedAppTables = appRouteTables(routeTable, managedAppRouteCount)
             .plus(appTunRoutes.map { it.routeTable })
             .distinct()
         val appUids = appTunRoutes.flatMap { it.uids }.toSet()
-        val routedProfileIds = (routeProfileIds + (bypassUids + appUids).map(::profileIdForUid))
+        val effectiveBlockedUids = blockedUids - bypassUids
+        val routedProfileIds = (routeProfileIds + (bypassUids + effectiveBlockedUids + appUids).map(::profileIdForUid))
             .filter { it >= 0 }
             .toSet()
             .ifEmpty { setOf(0) }
         val updateGuardTable = routeTable + UPDATE_GUARD_ROUTE_TABLE_OFFSET
+        val blockTable = routeTable + BLOCK_ROUTE_TABLE_OFFSET
 
         val guardResult = installRoutingUpdateGuard(updateGuardTable, routedProfileIds, bypassUids)
         if (!guardResult.success) return guardResult
 
         val uidRoutingCommands = defaultUidRoutingRuleCommands(
             routeTable = routeTable,
-            bypassUids = bypassUids + appUids,
+            bypassUids = bypassUids + effectiveBlockedUids + appUids,
             profileIds = routedProfileIds,
         ).toMutableList()
+        if (effectiveBlockedUids.isNotEmpty()) {
+            uidRoutingCommands += includedUidRoutingRuleCommands(
+                routeTable = blockTable,
+                uids = effectiveBlockedUids,
+                priority = BLOCK_UID_RULE_PRIORITY,
+            )
+        }
         appTunRoutes.forEach { route ->
             uidRoutingCommands += includedUidRoutingRuleCommands(
                 routeTable = route.routeTable,
@@ -316,10 +326,18 @@ class TunManager internal constructor(
 
         val ipv6UidRoutingCommands = defaultUidRoutingRuleCommands(
             routeTable = routeTable,
-            bypassUids = bypassUids + appUids,
+            bypassUids = bypassUids + effectiveBlockedUids + appUids,
             profileIds = routedProfileIds,
             ruleCommand = "ip -6 rule",
         ).toMutableList()
+        if (effectiveBlockedUids.isNotEmpty()) {
+            ipv6UidRoutingCommands += includedUidRoutingRuleCommands(
+                routeTable = blockTable,
+                uids = effectiveBlockedUids,
+                priority = BLOCK_UID_RULE_PRIORITY,
+                ruleCommand = "ip -6 rule",
+            )
+        }
         appTunRoutes.forEach { route ->
             ipv6UidRoutingCommands += includedUidRoutingRuleCommands(
                 routeTable = route.routeTable,
@@ -333,7 +351,7 @@ class TunManager internal constructor(
         }
 
         val bypassRoute = physicalBypassRouteCommand(bypassTable, physicalRoute)
-        val routeTables = listOf(bypassTable, routeTable) + managedAppTables
+        val routeTables = listOf(bypassTable, routeTable, blockTable) + managedAppTables
         if (cleanExistingState) {
             val setupCommands = buildList {
                 add(tetherCleanupCommand())
@@ -350,6 +368,9 @@ class TunManager internal constructor(
             add(bypassRoute.removePrefix("ip "))
             add("rule add fwmark $fwmark table $bypassTable prio 10")
             add("route replace default dev $tunName src ${DEFAULT_TUN_ADDRESS_CIDR.address()} table $routeTable")
+            if (effectiveBlockedUids.isNotEmpty()) {
+                add("route replace unreachable default table $blockTable")
+            }
             appTunRoutes.forEach { route ->
                 add("route replace default dev $tunName src ${appTunAddressCidr(route.index).address()} table ${route.routeTable}")
             }
@@ -357,6 +378,9 @@ class TunManager internal constructor(
         }
         val ipv6Setup = buildList {
             add(ipv6TunRouteCommand(tunName, DEFAULT_TUN_IPV6_ADDRESS_CIDR, routeTable, allowIpv6).removePrefix("ip -6 "))
+            if (effectiveBlockedUids.isNotEmpty()) {
+                add("route replace unreachable default table $blockTable")
+            }
             appTunRoutes.forEach { route ->
                 add(
                     ipv6TunRouteCommand(tunName, appTunIpv6AddressCidr(route.index), route.routeTable, allowIpv6)
@@ -437,8 +461,9 @@ class TunManager internal constructor(
     ): String {
         val bypassTable = routeTable + 1
         val updateGuardTable = routeTable + UPDATE_GUARD_ROUTE_TABLE_OFFSET
+        val blockTable = routeTable + BLOCK_ROUTE_TABLE_OFFSET
         val appTables = appRouteTables(routeTable, managedAppRouteCount)
-        val routeTables = listOf(bypassTable, routeTable, updateGuardTable) + appTables
+        val routeTables = listOf(bypassTable, routeTable, updateGuardTable, blockTable) + appTables
         val commands = listOf(
             tetherCleanupCommand(),
             "ip rule del fwmark $fwmark table main prio 10 2>/dev/null || true",
@@ -951,11 +976,13 @@ class TunManager internal constructor(
     companion object {
         private const val APP_ROUTE_TABLE_OFFSET = 10
         private const val UPDATE_GUARD_ROUTE_TABLE_OFFSET = 2
+        private const val BLOCK_ROUTE_TABLE_OFFSET = 3
         private const val MAX_APP_TUN_ROUTES = 64
         private const val APP_UID_RULE_PRIORITY = 12000
         private const val DEFAULT_UID_RULE_PRIORITY = 12010
         private const val UPDATE_GUARD_PRIORITY = 11999
         internal const val TETHER_RULE_PRIORITY = 11998
+        private const val BLOCK_UID_RULE_PRIORITY = 11997
         private const val TETHER_MARK_HEX = "0x10000000"
         internal const val TETHER_PREROUTING_CHAIN = "MXTP"
         private const val TETHER_PREROUTING_STAGING_CHAIN = "MXTPN"

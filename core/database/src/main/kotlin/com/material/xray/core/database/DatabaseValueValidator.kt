@@ -5,7 +5,7 @@ import androidx.sqlite.execSQL
 import com.material.xray.core.database.entity.DatabaseMetadataEntity
 
 internal object DatabaseValueValidator {
-    internal const val CURRENT_REVISION = 2
+    internal const val CURRENT_REVISION = 3
 
     fun validateIfNeeded(connection: SQLiteConnection): Boolean {
         if (!shouldValidate(readRevision(connection))) return false
@@ -175,7 +175,7 @@ internal object DatabaseValueValidator {
                 WHEN TRIM(packageName) != ''
                     AND profileId >= 0
                     AND excluded = 0
-                    AND (routeMode IS NULL OR TRIM(routeMode) = '' OR LOWER(TRIM(routeMode)) = 'server')
+                    AND (routeMode IS NULL OR TRIM(routeMode) = '' OR LOWER(TRIM(routeMode)) IN ('server', 'default_outbound'))
                     AND serverId IN (SELECT id FROM servers)
                     THEN serverId
                 ELSE NULL
@@ -186,7 +186,7 @@ internal object DatabaseValueValidator {
                 ELSE 1
             END,
             alwaysProxied = CASE
-                WHEN excluded != 0 OR LOWER(TRIM(routeMode)) IN ('bypass', 'direct', 'default_outbound') THEN 0
+                WHEN excluded != 0 OR LOWER(TRIM(routeMode)) IN ('bypass', 'direct', 'block', 'default_outbound') THEN 0
                 WHEN LOWER(TRIM(routeMode)) = 'always_proxied' THEN 1
                 WHEN alwaysProxied = 1 AND (routeMode IS NULL OR LOWER(TRIM(routeMode)) IN ('default_selected', 'server')) THEN 1
                 ELSE 0
@@ -195,6 +195,7 @@ internal object DatabaseValueValidator {
                 WHEN TRIM(packageName) = '' OR profileId < 0 THEN NULL
                 WHEN excluded != 0 OR LOWER(TRIM(routeMode)) = 'bypass' THEN 'bypass'
                 WHEN LOWER(TRIM(routeMode)) = 'direct' THEN 'direct'
+                WHEN LOWER(TRIM(routeMode)) = 'block' THEN 'block'
                 WHEN LOWER(TRIM(routeMode)) = 'default_outbound' THEN 'default_outbound'
                 WHEN LOWER(TRIM(routeMode)) = 'always_proxied' THEN 'default_selected'
                 WHEN LOWER(TRIM(routeMode)) = 'default_selected' THEN 'default_selected'
@@ -207,12 +208,12 @@ internal object DatabaseValueValidator {
             OR excluded NOT IN (0, 1)
             OR manual NOT IN (0, 1)
             OR alwaysProxied NOT IN (0, 1)
-            OR (alwaysProxied != 0 AND (excluded != 0 OR LOWER(TRIM(routeMode)) IN ('bypass', 'direct', 'default_outbound')))
+            OR (alwaysProxied != 0 AND (excluded != 0 OR LOWER(TRIM(routeMode)) IN ('bypass', 'direct', 'block', 'default_outbound')))
             OR (LOWER(TRIM(routeMode)) = 'bypass' AND excluded = 0)
             OR (routeMode IS NOT NULL AND routeMode != LOWER(TRIM(routeMode)))
-            OR (routeMode IS NOT NULL AND LOWER(TRIM(routeMode)) NOT IN ('bypass', 'direct', 'default_outbound', 'default_selected', 'always_proxied', 'server'))
+            OR (routeMode IS NOT NULL AND LOWER(TRIM(routeMode)) NOT IN ('bypass', 'direct', 'block', 'default_outbound', 'default_selected', 'always_proxied', 'server'))
             OR (serverId IS NOT NULL AND serverId NOT IN (SELECT id FROM servers))
-            OR (serverId IS NOT NULL AND (excluded != 0 OR LOWER(TRIM(routeMode)) IN ('bypass', 'direct', 'default_outbound', 'default_selected', 'always_proxied')))
+            OR (serverId IS NOT NULL AND (excluded != 0 OR LOWER(TRIM(routeMode)) IN ('bypass', 'direct', 'block', 'default_selected', 'always_proxied')))
         """.trimIndent(),
     )
 }

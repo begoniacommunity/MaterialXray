@@ -3,12 +3,11 @@ package com.material.xray.feature.routing.apps
 import com.material.xray.core.ui.R
 
 internal enum class AppListSection(val titleResource: Int) {
-    DefaultOutbound(R.string.apps_route_default_outbound_title),
-    NotProxied(R.string.apps_route_not_proxied_title),
-    Bypass(R.string.apps_route_bypass_tun_title),
-    AlwaysProxied(R.string.apps_route_always_proxied_title),
+    Proxy(R.string.apps_route_proxy_title),
     SpecificServer(R.string.apps_specific_server_section),
-    Default(R.string.apps_route_default_server_title),
+    Direct(R.string.apps_route_direct_title),
+    Block(R.string.apps_route_block_title),
+    DefaultOutbound(R.string.apps_filter_default),
 }
 
 internal data class AppListGroupKey(
@@ -21,16 +20,15 @@ internal data class AppListGroupKey(
 }
 
 internal val AppItem.listSection: AppListSection
-    get() = when {
-        alwaysProxied -> AppListSection.AlwaysProxied
-        routeKind == AppRouteKind.INHERIT -> AppListSection.DefaultOutbound
-        routeKind == AppRouteKind.DIRECT -> AppListSection.NotProxied
-        routeKind == AppRouteKind.BYPASS -> AppListSection.Bypass
-        routeKind == AppRouteKind.SERVER -> AppListSection.SpecificServer
-        else -> AppListSection.Default
+    get() = when (routeKind) {
+        AppRouteKind.DEFAULT -> AppListSection.Proxy
+        AppRouteKind.SERVER, AppRouteKind.INHERIT_SERVER -> AppListSection.SpecificServer
+        AppRouteKind.DIRECT -> AppListSection.Direct
+        AppRouteKind.BLOCK -> AppListSection.Block
+        AppRouteKind.INHERIT -> AppListSection.DefaultOutbound
     }
 
-internal fun AppItem.listGroupKey(splitDefaultByProfile: Boolean): AppListGroupKey = if (splitDefaultByProfile && listSection == AppListSection.Default) {
+internal fun AppItem.listGroupKey(splitDefaultByProfile: Boolean): AppListGroupKey = if (splitDefaultByProfile && listSection == AppListSection.DefaultOutbound) {
     AppListGroupKey(section = listSection, profileId = profileId, workProfile = workProfile)
 } else {
     AppListGroupKey(section = listSection)
