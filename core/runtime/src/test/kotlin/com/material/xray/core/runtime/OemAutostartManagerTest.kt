@@ -22,6 +22,29 @@ class OemAutostartManagerTest {
     }
 
     @Test
+    fun `Xiaomi hardware without the system security center has no MIUI autostart targets`() {
+        for (manufacturer in listOf("Xiaomi", "Redmi", "POCO")) {
+            assertTrue(oemAutostartTargets(manufacturer).installedTargets { false }.isEmpty())
+            val targets = oemAutostartTargets(manufacturer).installedTargets { it == "com.miui.securitycenter" }
+            assertEquals("com.miui.securitycenter", targets.single().packageName)
+        }
+    }
+
+    @Test
+    fun `only activities from installed OEM system packages are retained in priority order`() {
+        val targets = oemAutostartTargets("OnePlus").installedTargets { it == "com.coloros.safecenter" }
+        assertEquals(
+            listOf(
+                "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+                "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            ),
+            targets.map { it.className },
+        )
+        assertTrue(oemAutostartTargets("OnePlus").installedTargets { false }.isEmpty())
+        assertTrue(oemAutostartTargets("Google").installedTargets { true }.isEmpty())
+    }
+
+    @Test
     fun `builds and parses Xiaomi autostart app-op commands`() {
         val command = xiaomiAutostartGrantCommand("com.material.xray", userId = 10)
         assertTrue(command.contains("content query --user 10 --uri "))

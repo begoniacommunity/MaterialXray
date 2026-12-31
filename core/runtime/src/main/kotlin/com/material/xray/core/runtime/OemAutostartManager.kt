@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import com.material.xray.core.android.app.systemApplicationInfo
 import com.material.xray.core.model.profileIdForUid
 import com.material.xray.core.root.RootShell
 import com.material.xray.core.root.shellQuote
@@ -28,7 +29,10 @@ class OemAutostartManager(
     private val context: Context,
     private val rootShell: RootShell,
 ) {
-    private val targets = oemAutostartTargets(Build.MANUFACTURER)
+    private val candidates = oemAutostartTargets(Build.MANUFACTURER)
+    private val supportsXiaomiAutostart: Boolean
+        get() = candidates.any { it.packageName == XIAOMI_SECURITY_CENTER } && isEnabledSystemApp(XIAOMI_SECURITY_CENTER)
+
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val _guidance = MutableStateFlow(readGuidance())
     val guidance: StateFlow<OemAutostartGuidance> = _guidance.asStateFlow()
@@ -38,7 +42,7 @@ class OemAutostartManager(
     }
 
     suspend fun grantWithRoot(force: Boolean = false): Boolean {
-        if (!isXiaomiManufacturer(Build.MANUFACTURER)) return false
+        if (!supportsXiaomiAutostart) return false
         if (!force && readXiaomiAutostartMode(context) == AppOpsManager.MODE_ALLOWED) {
             preferences.edit().putBoolean(KEY_ROOT_GRANT_SUCCEEDED, true).apply()
             _guidance.value = readGuidance(granted = true)
@@ -66,7 +70,7 @@ class OemAutostartManager(
         grantWithRoot()
     }
 
-    suspend fun prepareForRootUpdate(): Boolean = !isXiaomiManufacturer(Build.MANUFACTURER) || grantWithRoot(force = true)
+    suspend fun prepareForRootUpdate(): Boolean = !supportsXiaomiAutostart || grantWithRoot(force = true)
 
     fun clearRootGrantAttempt() {
         preferences.edit()
@@ -77,7 +81,7 @@ class OemAutostartManager(
     }
 
     suspend fun refreshWithRoot() {
-        if (!isXiaomiManufacturer(Build.MANUFACTURER)) {
+        if (!supportsXiaomiAutostart) {
             refresh()
             return
         }
@@ -95,7 +99,7 @@ class OemAutostartManager(
     }
 
     fun openSettings() {
-        for (target in targets) {
+        for (target in candidates.installedTargets(::isEnabledSystemApp)) {
             val intent = target.toIntent()
             if (!canLaunch(intent)) continue
             if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
@@ -106,22 +110,20 @@ class OemAutostartManager(
         )
     }
 
-    private fun readGuidance(
-        granted: Boolean = readGrantedState(),
-    ): OemAutostartGuidance {
-        if (targets.isEmpty()) return OemAutostartGuidance(false, true, false)
+    private fun isEnabledSystemApp(packageName: String): Boolean = systemApplicationInfo(context.packageManager, packageName)?.enabled == true
+
+    private fun readGuidance(granted: Boolean? = null): OemAutostartGuidance {
+        val targets = candidates.installedTargets(::isEnabledSystemApp)
+        val allowed = granted ?: (targets.any { it.packageName == XIAOMI_SECURITY_CENTER } && readXiaomiGrantedState())
         return OemAutostartGuidance(
-            required = true,
-            granted = granted,
+            required = targets.isNotEmpty(),
+            granted = allowed,
             directSettingsAvailable = targets.any { canLaunch(it.toIntent()) },
         )
     }
 
-    private fun readGrantedState(): Boolean {
-        if (!isXiaomiManufacturer(Build.MANUFACTURER)) return false
-        return readXiaomiAutostartMode(context)?.let { it == AppOpsManager.MODE_ALLOWED }
-            ?: preferences.getBoolean(KEY_ROOT_GRANT_SUCCEEDED, false)
-    }
+    private fun readXiaomiGrantedState(): Boolean = readXiaomiAutostartMode(context)?.let { it == AppOpsManager.MODE_ALLOWED }
+        ?: preferences.getBoolean(KEY_ROOT_GRANT_SUCCEEDED, false)
 
     private fun canLaunch(intent: Intent): Boolean {
         val activity = context.packageManager.resolveActivity(intent, 0)?.activityInfo ?: return false
@@ -151,11 +153,19 @@ internal data class OemAutostartTarget(
         .apply { intExtras.forEach { (name, value) -> putExtra(name, value) } }
 }
 
+// Custom ROMs can retain the hardware manufacturer without shipping the OEM's autostart manager.
+internal fun List<OemAutostartTarget>.installedTargets(isSystemApp: (String) -> Boolean): List<OemAutostartTarget> {
+    val packages = mutableMapOf<String, Boolean>()
+    return filter { target ->
+        packages.getOrPut(target.packageName) { isSystemApp(target.packageName) }
+    }
+}
+
 @Suppress("CyclomaticComplexMethod")
 internal fun oemAutostartTargets(manufacturer: String): List<OemAutostartTarget> = when {
     isXiaomiManufacturer(manufacturer) -> listOf(
         OemAutostartTarget(
-            "com.miui.securitycenter",
+            XIAOMI_SECURITY_CENTER,
             "com.miui.permcenter.autostart.AutoStartManagementActivity",
         ),
     )
@@ -314,6 +324,7 @@ internal fun parseXiaomiAutostartMode(output: String): Int? = when {
     else -> null
 }
 
+private const val XIAOMI_SECURITY_CENTER = "com.miui.securitycenter"
 private const val XIAOMI_AUTOSTART_APP_OP = 10008
 private const val XIAOMI_AUTOSTART_PERMISSION_BIT = 16384
 private const val XIAOMI_PERMISSION_URI = "content://com.lbe.security.miui.permmgr/active"

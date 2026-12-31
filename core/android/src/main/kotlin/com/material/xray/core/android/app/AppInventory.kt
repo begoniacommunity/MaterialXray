@@ -111,16 +111,6 @@ class AppInventory(
         return (resolved + knownInstalled).toSet()
     }
 
-    private fun systemApplicationInfo(pm: PackageManager, packageName: String): ApplicationInfo? = runCatching {
-        @Suppress("DEPRECATION")
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
-        } else {
-            pm.getApplicationInfo(packageName, 0)
-        }
-        info.takeIf { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
-    }.getOrNull()
-
     private suspend fun loadSnapshot(
         includeUiMetadata: Boolean,
         includeRootProfileNames: Boolean = false,
@@ -315,6 +305,16 @@ class AppInventory(
         )
     }
 }
+
+fun systemApplicationInfo(pm: PackageManager, packageName: String): ApplicationInfo? = runCatching {
+    @Suppress("DEPRECATION")
+    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+    } else {
+        pm.getApplicationInfo(packageName, 0)
+    }
+    info.takeIf { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+}.getOrNull()
 
 private val USER_INFO_PATTERN = Regex("""UserInfo\{(\d+):(.+):[0-9a-fA-F]+\}""")
 private val WORK_PROFILE_SUFFIX = Regex("""[\s\-–—]+(?:profile|профиль)$""", RegexOption.IGNORE_CASE)
