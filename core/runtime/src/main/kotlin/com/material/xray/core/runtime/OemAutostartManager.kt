@@ -19,8 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.koin.core.annotation.Singleton
 
 data class OemAutostartGuidance(
-    val required: Boolean,
-    val granted: Boolean,
+    val showNotice: Boolean,
     val directSettingsAvailable: Boolean,
 )
 
@@ -72,8 +71,14 @@ class OemAutostartManager(
 
     suspend fun prepareForRootUpdate(): Boolean = !supportsXiaomiAutostart || grantWithRoot(force = true)
 
-    fun clearRootGrantAttempt() {
+    fun hideNotice() {
+        preferences.edit().putBoolean(KEY_NOTICE_HIDDEN, true).apply()
+        _guidance.value = _guidance.value.copy(showNotice = false)
+    }
+
+    fun onAutoConnectDisabled() {
         preferences.edit()
+            .remove(KEY_NOTICE_HIDDEN)
             .remove(KEY_ROOT_GRANT_ATTEMPTED)
             .remove(KEY_ROOT_GRANT_SUCCEEDED)
             .apply()
@@ -116,8 +121,7 @@ class OemAutostartManager(
         val targets = candidates.installedTargets(::isEnabledSystemApp)
         val allowed = granted ?: (targets.any { it.packageName == XIAOMI_SECURITY_CENTER } && readXiaomiGrantedState())
         return OemAutostartGuidance(
-            required = targets.isNotEmpty(),
-            granted = allowed,
+            showNotice = targets.isNotEmpty() && !allowed && !preferences.getBoolean(KEY_NOTICE_HIDDEN, false),
             directSettingsAvailable = targets.any { canLaunch(it.toIntent()) },
         )
     }
@@ -329,5 +333,6 @@ private const val XIAOMI_AUTOSTART_APP_OP = 10008
 private const val XIAOMI_AUTOSTART_PERMISSION_BIT = 16384
 private const val XIAOMI_PERMISSION_URI = "content://com.lbe.security.miui.permmgr/active"
 private const val PREFERENCES_NAME = "oem_autostart"
+private const val KEY_NOTICE_HIDDEN = "notice_hidden"
 private const val KEY_ROOT_GRANT_ATTEMPTED = "root_grant_attempted"
 private const val KEY_ROOT_GRANT_SUCCEEDED = "root_grant_succeeded"

@@ -30,7 +30,6 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -116,6 +115,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -460,6 +460,7 @@ fun SettingsScreen(
                             onOtherVpnModeChange = viewModel::setOtherVpnMode,
                             onRetryTproxyCompatibility = viewModel::retryTproxyCompatibilityCheck,
                             onAutoConnectChange = viewModel::setAutoConnect,
+                            onHideOemAutostartNotice = viewModel::hideOemAutostartNotice,
                             onOpenOemAutostartSettings = viewModel::openOemAutostartSettings,
                         ),
                     )
@@ -1251,6 +1252,7 @@ private data class SettingsServiceActions(
     val onOtherVpnModeChange: (OtherVpnMode) -> Unit,
     val onRetryTproxyCompatibility: () -> Unit,
     val onAutoConnectChange: (Boolean) -> Unit,
+    val onHideOemAutostartNotice: () -> Unit,
     val onOpenOemAutostartSettings: () -> Unit,
 )
 
@@ -1386,10 +1388,11 @@ private fun SettingsServiceSection(
         )
         Spacer(Modifier.height(SettingsItemSpacing))
         AlwaysOnVpnSetting(rootServiceActive = rootServiceActive)
-        AnimatedOptionContent(visible = settings.autoConnect && oemAutostartGuidance.required && !oemAutostartGuidance.granted) {
+        AnimatedOptionContent(visible = settings.autoConnect && oemAutostartGuidance.showNotice) {
             Spacer(Modifier.height(SettingsItemSpacing))
             OemAutostartBanner(
                 directSettingsAvailable = oemAutostartGuidance.directSettingsAvailable,
+                onHide = actions.onHideOemAutostartNotice,
                 onOpenSettings = actions.onOpenOemAutostartSettings,
             )
         }
@@ -1450,27 +1453,27 @@ private fun SettingsRadioRow(
 @Composable
 internal fun SettingsNotice(
     text: String,
-    action: @Composable (ColumnScope.() -> Unit)? = null,
+    action: @Composable (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsItemSpacing),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        action?.invoke(this)
+        action?.invoke()
     }
 }
 
 @Composable
-private fun OemAutostartBanner(directSettingsAvailable: Boolean, onOpenSettings: () -> Unit) {
+private fun OemAutostartBanner(directSettingsAvailable: Boolean, onHide: () -> Unit, onOpenSettings: () -> Unit) {
     SettingsNotice(
         text = stringResource(
             if (directSettingsAvailable) {
@@ -1480,19 +1483,29 @@ private fun OemAutostartBanner(directSettingsAvailable: Boolean, onOpenSettings:
             },
         ),
         action = {
-            TextButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.align(Alignment.End),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    stringResource(
-                        if (directSettingsAvailable) {
-                            R.string.settings_open_autostart_settings
-                        } else {
-                            R.string.settings_open_app_settings
-                        },
-                    ),
-                )
+                TextButton(
+                    onClick = onHide,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                ) {
+                    Text(stringResource(R.string.settings_hide_autostart_notice))
+                }
+                TextButton(onClick = onOpenSettings) {
+                    Text(
+                        text = stringResource(
+                            if (directSettingsAvailable) {
+                                R.string.settings_open_autostart_settings
+                            } else {
+                                R.string.settings_open_app_settings
+                            },
+                        ),
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
         },
     )

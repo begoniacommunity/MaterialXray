@@ -188,6 +188,7 @@
     <string name="settings_always_on_vpn_root_unavailable">Can\'t be used with root service</string>
     <string name="settings_oem_autostart_required">Your device may block automatic connection after reboot or app updates. Allow Material Xray in the device autostart settings.</string>
     <string name="settings_oem_autostart_external_required">Your device may require autostart to be allowed externally. Check the app battery and background-start settings.</string>
+    <string name="settings_hide_autostart_notice">Hide</string>
     <string name="settings_open_autostart_settings">Open autostart settings</string>
     <string name="settings_open_app_settings">Open app settings</string>
     <string name="settings_root_access_denied">Unable to access root on device</string>

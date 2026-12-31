@@ -193,7 +193,7 @@ class SettingsViewModel(
         if (enabled) {
             oemAutostartManager.grantWithRoot(force = true)
         } else {
-            oemAutostartManager.clearRootGrantAttempt()
+            oemAutostartManager.onAutoConnectDisabled()
         }
     }
 
@@ -206,6 +206,8 @@ class SettingsViewModel(
             oemAutostartManager.refresh()
         }
     }
+
+    fun hideOemAutostartNotice() = oemAutostartManager.hideNotice()
 
     fun openOemAutostartSettings() = oemAutostartManager.openSettings()
 
